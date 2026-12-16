@@ -285,7 +285,7 @@ export class Stage {
     if (this.gridOverlay) { this.scene.remove(this.gridOverlay); this.gridOverlay.geometry.dispose(); }
     const R = SPHERE_RADIUS + 0.22;
     // ---------- 1) continuous ground: a sphere whose vertex colours are a smooth procedural biome palette ----------
-    const geo = new THREE.SphereGeometry(R, 128, 96);
+    const geo = new THREE.SphereGeometry(R, 144, 108);
     const pos = geo.attributes.position;
     const cols = new Float32Array(pos.count * 3);
     const h2 = (x: number, y: number, s: number) => { let h = (x * 374761393 + y * 668265263 + s * 1442695041) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
@@ -296,7 +296,7 @@ export class Stage {
       return (a + (b - a) * u) + ((c + (d - c) * u) - (a + (b - a) * u)) * v;
     };
     const fbm = (x: number, y: number, s: number) => noise2(x, y, s) * 0.62 + noise2(x * 2.1, y * 2.1, s + 7) * 0.26 + noise2(x * 4.3, y * 4.3, s + 13) * 0.12;
-    const cGreenA = new THREE.Color(0x2f7a55), cGreenB = new THREE.Color(0x4f9a68), cRock = new THREE.Color(0x7e877c), cSand = new THREE.Color(0x9c9a78), cIce = new THREE.Color(0xe8f2fb);
+    const cGreenA = new THREE.Color(0x2b6f52), cGreenB = new THREE.Color(0x4a9166), cRock = new THREE.Color(0x7e877c), cSand = new THREE.Color(0x9c9a78), cIce = new THREE.Color(0xe8f2fb);
     const tmp = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
       const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
