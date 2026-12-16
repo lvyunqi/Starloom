@@ -154,7 +154,8 @@ export class UI {
     else if (this.inspectorWrap.innerHTML) { this.inspectorWrap.innerHTML = ''; this.inspectorKey = ''; }
 
     // ---- panel refresh (tech only autoupdates) ----
-    if (this.panel === 'tech' || this.panel === 'menu' || this.panel === 'victory') this.renderPanel();
+    // the tech panel patches its own DOM in place; other panels are static while open (no rebuild → buttons stay clickable)
+    if (this.panel === 'tech') this.patchTech(state);
   }
 
   private inspectorKey = '';
@@ -376,7 +377,7 @@ export class UI {
   private helpHtml(): string {
     return '<div class="sheet modal-sheet"><div class="sheet-head"><h2>❓ 玩法帮助</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body help">' +
       '<p><b>🎯 目标</b>：在星球上搭建自动化工厂，造出 100 枚太阳帆并发射升空，完成戴森球「星茧」。</p>' +
-      '<p><b>🕹 第三人称操作</b><br>· 左下摇杆：驾驶工程师机器人（或键盘 WASD / 方向键）<br>· 拖动屏幕：旋转视角（向右滑看向右方）<br>· 双指捏合：缩放 · 轻点建筑：打开面板<br>· 底部建造坞：选建筑 → 点地图放置；或开「自动放置」自动放在机器人旁边<br>· 传送带：按住并拖动连续铺设，自动拐弯；方向键切换朝向</p>' +
+      '<p><b>🕹 第三人称操作</b><br>· 左下摇杆：驾驶工程师机器人（或键盘 WASD / 方向键）<br>· 拖动屏幕：抓住星球转动视角（向右滑，世界跟着手指往右移）<br>· 双指捏合：缩放 · 轻点建筑：打开面板<br>· 底部建造坞：选建筑 → 点地图放置；或开「自动放置」自动放在机器人旁边<br>· 传送带：按住并拖动连续铺设，自动拐弯；方向键切换朝向</p>' +
       '<p><b>🏭 怎么开始</b><br>① 在蓝灰色铁矿上放一台<b>采矿机</b><br>② 放一台<b>风机</b>（没有电机器不动）<br>③ 采矿机旁边放<b>电弧熔炉</b>，选「铁锭」配方，会直接从前一级机器进料<br>④ 把熔炉的产出用<b>传送带</b>送到<b>物流货栈</b>，铁锭进入库存<br>⑤ 造出电路板等零件后，打开「科技」研究新配方（矩阵需要矩阵研究站）</p>' +
       '<p><b>⚡ 电力</b>：风机 300 kW、光伏 600 kW；采矿机 120、熔炉 180、装配机 150、研究站 240、弹射器 400。供电不足时全场按比例减速。</p>' +
       '<p><b>🚀 戴森球</b>：研究「戴森球理论」后解锁装配机「太阳帆」配方和<b>电磁弹射器</b>；把太阳帆送进弹射器，它会自动发射。右上角 ☀ 可进入星茧视图看球体成形。</p>' +

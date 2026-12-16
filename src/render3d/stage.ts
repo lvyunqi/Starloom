@@ -12,6 +12,8 @@ import {
 } from '../geo/sphere';
 import { getBuildingKit, TILE_ALT } from './geoKit';
 import { buildRobot, poseRobot, type RobotModel } from './robot';
+import { getOreKit, type OreId } from './oreKit';
+import { getFarOreGeometry } from './oreLod';
 
 // Render longitude is mirrored relative to grid x, so grid +x ("east") is screen-right when looking at the planet from outside.
 const SX = (x: number) => MAP_W - 1 - x;
@@ -47,9 +49,10 @@ export class BotCamera {
   constructor(yaw: number, pitch: number, dist: number) { this.yaw = yaw; this.pitch = pitch; this.dist = dist; }
   rotate(dx: number, dy: number) {
     const k = 0.0060 * (this.dist / 150);
-    this.yaw += dx * k;          // swipe right = look right (third-person camera)
+    // "grab the world": swipe right → the planet/view follows the finger to the right (camera orbits the other way).
+    this.yaw -= dx * k;
     this.pitch = clamp(this.pitch + dy * k, this.minPitch, this.maxPitch);
-    this.yawV = dx * k; this.pitchV = dy * k;
+    this.yawV = -dx * k; this.pitchV = dy * k;
   }
   zoomBy(factor: number) { this.dist = clamp(this.dist * factor, this.minDist, this.maxDist); }
   update(dt: number) {
@@ -274,14 +277,17 @@ export class Stage {
     this.botSmooth.copy(V(tilePoint(this.bot.x, this.bot.y, 0.1)));
   }
   // ===================================================================== terrain
-  private oreMesh: THREE.Mesh | null = null;
+  private oreMeshes: THREE.Object3D[] = [];
+  private oreGroups: { ore: OreId; tiles: { x: number; y: number }[]; mats: THREE.Matrix4[]; centres: THREE.Vector3[]; hiBody: THREE.InstancedMesh; hiGlow: THREE.InstancedMesh | null; loBody: THREE.InstancedMesh }[] = [];
+  private lodClock = -1;
   private gridOverlay: THREE.LineSegments | null = null;
 
   /** Natural (seamless) ground sphere + ore patch quads; the build grid is a separate overlay shown only in build mode. */
   buildTerrain(res: (string | null)[], seed = 1) {
     if (this.terrainMesh) { this.scene.remove(this.terrainMesh); this.terrainMesh.geometry.dispose(); }
     if (this.terrainMat) this.terrainMat.dispose();
-    if (this.oreMesh) { this.scene.remove(this.oreMesh); this.oreMesh.geometry.dispose(); }
+    for (const m of this.oreMeshes) { this.scene.remove(m); (m as any).dispose?.(); }
+    this.oreMeshes = [];
     if (this.gridOverlay) { this.scene.remove(this.gridOverlay); this.gridOverlay.geometry.dispose(); }
     const R = SPHERE_RADIUS + 0.22;
     // ---------- 1) continuous ground: a sphere whose vertex colours are a smooth procedural biome palette ----------
@@ -319,31 +325,54 @@ export class Stage {
     this.terrainMesh = new THREE.Mesh(geo, mat);
     this.scene.add(this.terrainMesh);
 
-    // ---------- 2) ore patches: flat coloured quads hugging the sphere ----------
-    const orePositions: number[] = [], oreColors: number[] = [];
+    // ---------- 2) ore deposits: hand-modelled oreKit geometry near the robot, low-poly look-alike silhouettes far away ----------
+    const kitOre = getOreKit();
+    const farKit = getFarOreGeometry();
+    const lists: Record<string, { x: number; y: number }[]> = { iron_ore: [], copper_ore: [], coal: [], stone: [] };
+    for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+      const ore = res[y * MAP_W + x]; if (!ore) continue;
+      (lists[ore] ||= []).push({ x, y });
+    }
+    const oreMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.62, metalness: 0.22, envMapIntensity: 0.75 });
+    const oreGlowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, opacity: 0.95 });
+    const dummyOre = new THREE.Object3D();
+    for (const ore of Object.keys(lists)) {
+      const tiles = lists[ore]; if (!tiles.length) continue;
+      const bodyGeo = kitOre.bodies[ore as OreId]; const glowGeo = kitOre.glows[ore as OreId];
+      const loGeo = farKit[ore as OreId];
+      const hiBody = new THREE.InstancedMesh(bodyGeo, oreMat, tiles.length); hiBody.frustumCulled = false;
+      const loBody = new THREE.InstancedMesh(loGeo, oreMat, tiles.length); loBody.frustumCulled = false;
+      const hasGlow = !!(glowGeo && glowGeo.attributes.position && glowGeo.attributes.position.count > 0);
+      const hiGlow = hasGlow ? new THREE.InstancedMesh(glowGeo, oreGlowMat, tiles.length) : null;
+      if (hiGlow) hiGlow.frustumCulled = false;
+      const mats: THREE.Matrix4[] = []; const centres: THREE.Vector3[] = [];
+      tiles.forEach((t) => {
+        const p = tilePoint(t.x, t.y, 0.08);
+        const q = tileQuat(t.x, t.y);
+        const lat = Math.abs((t.y + 0.5) / MAP_H - 0.5) * Math.PI;
+        const sx = Math.max(0.42, Math.cos(lat));
+        const hsh = Math.abs(Math.sin(t.x * 127.1 + t.y * 311.7) * 43758.5453) % 1;
+        dummyOre.position.set(p[0], p[1], p[2]);
+        dummyOre.quaternion.set(q[0], q[1], q[2], q[3]);
+        dummyOre.rotateY(((hsh * 4) | 0) * (Math.PI / 2) + (hsh - 0.5) * 0.3);
+        const sc = 0.94 + hsh * 0.12;
+        dummyOre.scale.set(sx * sc, sc, sc);
+        dummyOre.updateMatrix();
+        mats.push(dummyOre.matrix.clone());
+        centres.push(new THREE.Vector3(p[0], p[1], p[2]));
+      });
+      hiBody.count = 0; loBody.count = 0; if (hiGlow) hiGlow.count = 0;
+      this.scene.add(hiBody); this.scene.add(loBody); if (hiGlow) this.scene.add(hiGlow);
+      this.oreMeshes.push(hiBody, loBody, ...(hiGlow ? [hiGlow] : []));
+      this.oreGroups.push({ ore: ore as OreId, tiles, mats, centres, hiBody, hiGlow, loBody });
+    }
+    this.lodClock = -1;
+
+    // ---------- 3) build grid overlay (lat/lon lines), hidden unless placing a building ----------
     const pt = (gx: number, gyv: number, r: number): number[] => {
       const lon = (gx / MAP_W) * Math.PI * 2; const la = Math.PI * 0.5 - (gyv / MAP_H) * Math.PI;
       return [r * Math.cos(la) * Math.cos(lon), r * Math.sin(la), r * Math.cos(la) * Math.sin(lon)];
     };
-    const tri = (a: number[], b: number[], c: number[], col: THREE.Color) => { orePositions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); for (let k = 0; k < 3; k++) oreColors.push(col.r, col.g, col.b); };
-    for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
-      const ore = res[y * MAP_W + x]; if (!ore) continue;
-      const rx = SX(x); const r = R + 0.12;
-      const shade = 0.78 + h2(x, y, 31) * 0.42;
-      const col = new THREE.Color(ORE_COLORS[ore] || 0x888888).multiplyScalar(shade);
-      const p00 = pt(rx, y, r), p10 = pt(rx + 1, y, r), p11 = pt(rx + 1, y + 1, r), p01 = pt(rx, y + 1, r);
-      tri(p00, p10, p11, col); tri(p00, p11, p01, col);
-    }
-    if (orePositions.length) {
-      const og = new THREE.BufferGeometry();
-      og.setAttribute('position', new THREE.Float32BufferAttribute(orePositions, 3));
-      og.setAttribute('color', new THREE.Float32BufferAttribute(oreColors, 3));
-      og.computeVertexNormals();
-      this.oreMesh = new THREE.Mesh(og, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.12, envMapIntensity: 0.4, emissive: 0x0a0d12, emissiveIntensity: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-      this.scene.add(this.oreMesh);
-    }
-
-    // ---------- 3) build grid overlay (lat/lon lines), hidden unless placing a building ----------
     const Rg = R + 0.32; const gp: number[] = [];
     for (let gx = 0; gx < MAP_W; gx++) {
       for (let y = 0; y < MAP_H; y++) {
@@ -362,6 +391,29 @@ export class Stage {
   }
 
   setGridVisible(v: boolean) { if (this.gridOverlay) this.gridOverlay.visible = v; }
+
+  /** Split ore instances into detailed (near the engineer) and low-poly (far) sets. Throttled; cheap. */
+  private updateOreLod(force = false) {
+    if (!this.oreGroups.length) return;
+    if (!force && this.lodClock >= 0 && this.clock - this.lodClock < 0.3) return;
+    this.lodClock = this.clock;
+    const bp = this.surfacePoint(this.botFx, this.botFy);
+    const nearDist = this.quality === 'high' ? 175 : 110;
+    const near2 = nearDist * nearDist;
+    for (const grp of this.oreGroups) {
+      let hi = 0, lo = 0;
+      for (let i = 0; i < grp.tiles.length; i++) {
+        const d2 = grp.centres[i].distanceToSquared(bp);
+        if (d2 <= near2) {
+          grp.hiBody.setMatrixAt(hi, grp.mats[i]); if (grp.hiGlow) grp.hiGlow.setMatrixAt(hi, grp.mats[i]); hi++;
+        } else {
+          grp.loBody.setMatrixAt(lo, grp.mats[i]); lo++;
+        }
+      }
+      grp.hiBody.count = hi; if (grp.hiGlow) grp.hiGlow.count = hi; grp.loBody.count = lo;
+      grp.hiBody.instanceMatrix.needsUpdate = true; grp.loBody.instanceMatrix.needsUpdate = true; if (grp.hiGlow) grp.hiGlow.instanceMatrix.needsUpdate = true;
+    }
+  }
 
   // ===================================================================== factory meshes
   sync(state: any) {
@@ -697,6 +749,7 @@ export class Stage {
       this.updateCamera(dt);
       this.updateRobotVisual(dt);
       this.updateBotVisualOnly(dt);
+      this.updateOreLod();
       this.stars.position.copy(this.camera.position);
       this.starDust.position.copy(this.camera.position);
       if (this.quality === 'high' && !this.composer) this.setupComposer();
