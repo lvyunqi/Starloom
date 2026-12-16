@@ -1,0 +1,153 @@
+export type ItemId =
+  | 'iron_ore' | 'copper_ore' | 'coal' | 'stone'
+  | 'iron_ingot' | 'copper_ingot' | 'magnet' | 'steel' | 'graphite' | 'silicon'
+  | 'glass' | 'gear' | 'coil' | 'circuit' | 'solar_sail'
+  | 'blue_matrix' | 'red_matrix' | 'yellow_matrix' | 'purple_matrix';
+
+export type RecipeId =
+  | 'smelt_iron' | 'smelt_copper' | 'smelt_magnet' | 'smelt_steel'
+  | 'smelt_graphite' | 'smelt_silicon' | 'smelt_glass'
+  | 'gear' | 'coil' | 'circuit' | 'sail'
+  | 'blue_matrix' | 'red_matrix' | 'yellow_matrix' | 'purple_matrix';
+
+export type BuildingId =
+  | 'depot' | 'belt' | 'miner' | 'smelter' | 'assembler' | 'lab'
+  | 'wind' | 'solar' | 'ejector';
+
+export type MachineType = 'miner' | 'smelter' | 'assembler' | 'lab' | 'ejector';
+export type TechId =
+  | 'assembly' | 'matrix_lab' | 'energy_matrix' | 'structure_matrix'
+  | 'silicon' | 'info_matrix' | 'dyson_theory' | 'sail_boost';
+export type Direction = 0 | 1 | 2 | 3;
+
+export type Inventory = Partial<Record<ItemId, number>>;
+
+export interface ItemDef {
+  name: string;
+  color: string;
+  kind: 'ore' | 'ingot' | 'part' | 'sail' | 'matrix';
+  desc: string;
+}
+
+export interface Recipe {
+  name: string;
+  building: 'smelter' | 'assembler' | 'lab';
+  time: number;
+  in: Partial<Record<ItemId, number>>;
+  out: Partial<Record<ItemId, number>>;
+}
+
+export type RecipeDef = Recipe;
+
+export interface ResearchUnlocks {
+  buildings?: BuildingId[];
+  recipes?: RecipeId[];
+  effect?: string;
+}
+
+export interface Tech {
+  id: TechId;
+  name: string;
+  tag: string;
+  time: number;
+  cost: Partial<Record<ItemId, number>>;
+  desc: string;
+  unlocks: ResearchUnlocks;
+}
+
+export interface BuildingDef {
+  name: string;
+  short: string;
+  cost: Partial<Record<ItemId, number>>;
+  power: number;
+  category: 'log' | 'prod' | 'power' | 'dyson';
+  desc: string;
+  hint: string;
+}
+
+export interface BeltItem {
+  id: ItemId;
+  p: number;
+}
+
+interface TileBase {
+  x: number;
+  y: number;
+}
+
+export interface BeltTile extends TileBase {
+  type: 'belt';
+  dir: Direction;
+  items: BeltItem[];
+}
+
+export interface MachineTile extends TileBase {
+  type: MachineType;
+  recipe: RecipeId | null;
+  inbuf: Inventory;
+  outbuf: Inventory;
+  progress: number;
+  working: boolean;
+}
+
+export interface DepotTile extends TileBase {
+  type: 'depot';
+  count: number;
+  pulse: number;
+}
+
+export interface PowerTile extends TileBase {
+  type: 'wind' | 'solar';
+}
+
+export type Tile = BeltTile | MachineTile | DepotTile | PowerTile;
+
+export interface MapPatch {
+  type: ItemId;
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  name: string;
+}
+
+export interface GeneratedMap {
+  W: number;
+  H: number;
+  res: Array<ItemId | null>;
+  deco: number[];
+  patches: MapPatch[];
+  seed: number;
+}
+
+export type GameEvent =
+  | { kind: 'tech'; id: TechId }
+  | { kind: 'power' }
+  | { kind: 'launch'; x: number; y: number }
+  | { kind: 'victory' };
+
+export interface ResearchState {
+  id: TechId;
+  remaining: number;
+  total: number;
+}
+
+export interface GameState {
+  version: 1;
+  seed: number;
+  time: number;
+  inv: Inventory;
+  tiles: Record<string, Tile>;
+  done: TechId[];
+  active: ResearchState | null;
+  dyson: { sails: number };
+  flags: { victory: boolean; victoryAt: number | null; tutorial: boolean };
+  stats: { placed: number; removed: number; delivered: number; launched: number };
+  events: GameEvent[];
+  _map?: GeneratedMap;
+}
+
+export interface OperationResult {
+  ok: boolean;
+  reason?: string;
+}

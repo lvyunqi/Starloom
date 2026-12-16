@@ -1,0 +1,81 @@
+// Save envelope: format, creation, validation and summaries. Pure logic (no DOM).
+import type { GameState } from '../game/types';
+
+export const SAVE_FORMAT = 'starloom-save';
+export const SAVE_VERSION = 1;
+
+export interface SaveView { yaw: number; pitch: number; dist: number }
+
+export interface SaveEnvelope {
+  format: string;
+  version: number;
+  savedAt: string;
+  game: GameState;
+  view?: SaveView;
+}
+
+/** Strip transient fields (map cache, events) and attach the camera view. */
+export function makeEnvelope(state: GameState, view?: SaveView, now: Date = new Date()): SaveEnvelope {
+  const json = JSON.stringify(state, (k, v) => (k === 'events' || k.startsWith('_')) ? undefined : v);
+  const game = JSON.parse(json) as GameState;
+  const env: SaveEnvelope = { format: SAVE_FORMAT, version: SAVE_VERSION, savedAt: now.toISOString(), game };
+  if (view) env.view = { yaw: view.yaw, pitch: view.pitch, dist: view.dist };
+  return env;
+}
+
+export interface ValidationResult { ok: boolean; reason?: string; env?: SaveEnvelope }
+
+function isObj(v: unknown): v is Record<string, unknown> { return typeof v === 'object' && v !== null && !Array.isArray(v); }
+
+/** Validate an imported / stored envelope. Never throws. */
+export function validateEnvelope(raw: unknown): ValidationResult {
+  if (!isObj(raw)) return { ok: false, reason: '存档不是有效的 JSON 对象' };
+  if (raw.format !== SAVE_FORMAT) return { ok: false, reason: '这不是星茧的存档文件（format 不匹配）' };
+  if (typeof raw.version !== 'number' || !Number.isFinite(raw.version)) return { ok: false, reason: '存档缺少版本号' };
+  if (raw.version > SAVE_VERSION) return { ok: false, reason: '存档来自更新的游戏版本（v' + raw.version + '），当前只支持 v' + SAVE_VERSION };
+  if (raw.version < 1) return { ok: false, reason: '存档版本不受支持' };
+  if (typeof raw.savedAt !== 'string') return { ok: false, reason: '存档缺少保存时间' };
+  const g = raw.game;
+  if (!isObj(g)) return { ok: false, reason: '存档缺少游戏数据' };
+  if (typeof g.seed !== 'number' || !Number.isFinite(g.seed)) return { ok: false, reason: '存档的种子无效' };
+  if (typeof g.time !== 'number' || !Number.isFinite(g.time) || g.time < 0) return { ok: false, reason: '存档的游戏时间无效' };
+  if (!isObj(g.inv)) return { ok: false, reason: '存档缺少库存' };
+  for (const [k, v] of Object.entries(g.inv)) {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return { ok: false, reason: '库存数据无效：' + k };
+  }
+  if (!isObj(g.tiles)) return { ok: false, reason: '存档缺少建筑数据' };
+  for (const [k, t] of Object.entries(g.tiles)) {
+    if (!isObj(t)) return { ok: false, reason: '建筑数据无效：' + k };
+    if (typeof t.type !== 'string') return { ok: false, reason: '建筑类型无效：' + k };
+    if (typeof t.x !== 'number' || typeof t.y !== 'number' || !Number.isFinite(t.x) || !Number.isFinite(t.y)) return { ok: false, reason: '建筑坐标无效：' + k };
+    const [kx, ky] = k.split(',').map(Number);
+    if (kx !== t.x || ky !== t.y) return { ok: false, reason: '建筑坐标与键不一致：' + k };
+  }
+  if (!Array.isArray(g.done)) return { ok: false, reason: '科技完成列表无效' };
+  if (g.active !== null && g.active !== undefined && !isObj(g.active)) return { ok: false, reason: '正在进行的科技数据无效' };
+  if (g.dyson !== undefined && (!isObj(g.dyson) || typeof g.dyson.sails !== 'number')) return { ok: false, reason: '戴森球数据无效' };
+  if (raw.view !== undefined) {
+    const v = raw.view as unknown;
+    if (!isObj(v) || typeof v.yaw !== 'number' || typeof v.pitch !== 'number' || typeof v.dist !== 'number') return { ok: false, reason: '相机视角数据无效' };
+  }
+  return { ok: true, env: raw as unknown as SaveEnvelope };
+}
+
+export function parseEnvelope(text: string): ValidationResult {
+  if (typeof text !== 'string' || text.trim() === '') return { ok: false, reason: '存档内容为空' };
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch { return { ok: false, reason: '存档不是合法的 JSON 文本' }; }
+  return validateEnvelope(raw);
+}
+
+export interface SaveSummary { savedAt: string; seed: number; minutes: number; buildings: number; machines: number; sails: number; techs: number; placed: number }
+
+export function summarize(env: SaveEnvelope): SaveSummary {
+  const g = env.game;
+  const tiles = Object.values(g.tiles);
+  return {
+    savedAt: env.savedAt, seed: g.seed, minutes: Math.floor(g.time / 60),
+    buildings: tiles.length, machines: tiles.filter(t => t.type !== 'belt').length,
+    sails: g.dyson?.sails ?? 0, techs: g.done.length, placed: g.stats?.placed ?? 0,
+  };
+}

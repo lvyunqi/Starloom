@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+tests/e2e/artifacts/
+android/app/build/
+android/.gradle/
+android/local.properties
+*.tsbuildinfo
+playwright-report/
+test-results/
+.vite/
