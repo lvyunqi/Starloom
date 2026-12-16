@@ -113,4 +113,51 @@ describe('SaveService', () => {
     expect(a.data[SAVE_KEY]).toBeUndefined(); expect(a.data[BACKUP_KEY]).toBeUndefined();
     expect((await svc.load()).source).toBe('new');
   });
+  it('does not rotate a corrupt main save into the backup slot', async () => {
+    const a = new MemAdapter(); const svc = new SaveService(a);
+    const s = newGame(5);
+    await svc.saveNow(s); s.time += 50; await svc.saveNow(s); // backup = first valid
+    const goodBackup = a.data[BACKUP_KEY];
+    a.data[SAVE_KEY] = '{broken';
+    const out = await new SaveService(a).load();
+    expect(out.source).toBe('backup');
+    // user explicitly saves after recovery: backup must remain valid (not overwritten by corrupt text)
+    await svc.saveNow(out.state!);
+    expect(parseEnvelope(a.data[BACKUP_KEY]).ok).toBe(true);
+    expect(parseEnvelope(a.data[SAVE_KEY]).ok).toBe(true);
+  });
+  it('suspends autosave after corruption until the user saves', async () => {
+    const a = new MemAdapter(); const svc = new SaveService(a);
+    const s = newGame(5);
+    await svc.saveNow(s); await svc.saveNow(s);
+    a.data[SAVE_KEY] = 'not json';
+    const svc2 = new SaveService(a); const out = await svc2.load();
+    expect(out.suspended).toBe(true); svc2.suspended = true;
+    svc2.markDirty(); svc2.lastSaveAt = Date.now() - 60000;
+    await svc2.maybeAutosave(newGame(5), { yaw: 0, pitch: 0.3, dist: 400 });
+    expect(a.data[SAVE_KEY]).toBe('not json');
+    expect(await svc2.saveNow(newGame(5))).toBe(true);
+    expect(parseEnvelope(a.data[SAVE_KEY]).ok).toBe(true);
+  });
+  it('an import is not overwritten by a queued autosave', async () => {
+    const a = new MemAdapter(); const svc = new SaveService(a);
+    const s = newGame(1);
+    const p = svc.saveNow(s, { yaw: 0, pitch: 0.3, dist: 400 });
+    const env = { ...JSON.parse(JSON.stringify(makeEnvelope(gameWithFactory()))), savedAt: '2026-05-05T00:00:00.000Z' };
+    const p2 = svc.installEnvelope(env as any, s, { yaw: 0, pitch: 0.3, dist: 400 });
+    await Promise.all([p, p2]);
+    const out = await new SaveService(a).load();
+    expect(out.source).toBe('main'); expect(out.state?.seed).toBe(777);
+  });
+  it('rejects malformed belt / machine tiles in imported saves', () => {
+    const env = makeEnvelope(gameWithFactory());
+    const bad1 = JSON.parse(JSON.stringify(env)); bad1.game.tiles['19,20'] = { type: 'belt', x: 19, y: 20, dir: 1 };
+    expect(validateEnvelope(bad1).ok).toBe(false);
+    const bad2 = JSON.parse(JSON.stringify(env)); bad2.game.tiles['18,20'].progress = 1e9;
+    expect(validateEnvelope(bad2).ok).toBe(false);
+    const bad3 = JSON.parse(JSON.stringify(env)); bad3.game.tiles['18,20'].recipe = 123;
+    expect(validateEnvelope(bad3).ok).toBe(false);
+    const bad4 = JSON.parse(JSON.stringify(env)); bad4.game.tiles['19,20'].dir = 9;
+    expect(validateEnvelope(bad4).ok).toBe(false);
+  });
 });

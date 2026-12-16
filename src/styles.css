@@ -15,6 +15,9 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 #ui { position: absolute; inset: 0; pointer-events: none; }
 #ui > * { pointer-events: auto; }
 #guide, #toast { pointer-events: none; }
+#dyson-exit { position: absolute; top: calc(var(--sat) + 10px); left: 10px; z-index: 5; border: 1px solid var(--line); background: var(--panel);
+  border-radius: 16px; padding: 9px 14px; font-size: 13px; color: #ffe3b8; backdrop-filter: blur(8px); }
+#dyson-exit::before { content: ''; }
 
 /* ---------- top bar ---------- */
 #topbar { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px;

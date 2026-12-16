@@ -50,6 +50,21 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     if (typeof t.x !== 'number' || typeof t.y !== 'number' || !Number.isFinite(t.x) || !Number.isFinite(t.y)) return { ok: false, reason: '建筑坐标无效：' + k };
     const [kx, ky] = k.split(',').map(Number);
     if (kx !== t.x || ky !== t.y) return { ok: false, reason: '建筑坐标与键不一致：' + k };
+    if (t.x < 0 || t.x >= 44 || t.y < 0 || t.y >= 34 || !Number.isInteger(t.x) || !Number.isInteger(t.y)) return { ok: false, reason: '建筑坐标越界：' + k };
+    const type = t.type as string;
+    if (!['belt','miner','smelter','assembler','lab','wind','solar','depot','ejector'].includes(type)) return { ok: false, reason: '未知建筑类型：' + k };
+    if (type === 'belt') {
+      if (typeof t.dir !== 'number' || ![0,1,2,3].includes(t.dir)) return { ok: false, reason: '传送带方向无效：' + k };
+      if (!Array.isArray(t.items)) return { ok: false, reason: '传送带缺少物品列表：' + k };
+      for (const it of t.items as unknown[]) {
+        if (!isObj(it) || typeof it.id !== 'string' || typeof it.p !== 'number' || !Number.isFinite(it.p) || it.p < -0.001 || it.p > 1.001) return { ok: false, reason: '传送带物品数据无效：' + k };
+      }
+    }
+    if (type === 'miner' || type === 'smelter' || type === 'assembler' || type === 'lab' || type === 'ejector') {
+      if (typeof t.progress !== 'number' || !Number.isFinite(t.progress) || t.progress < 0 || t.progress > 1000) return { ok: false, reason: '机器进度无效：' + k };
+      if (!isObj(t.inbuf) || !isObj(t.outbuf)) return { ok: false, reason: '机器缓冲无效：' + k };
+      if (t.recipe !== null && t.recipe !== undefined && typeof t.recipe !== 'string') return { ok: false, reason: '机器配方无效：' + k };
+    }
   }
   if (!Array.isArray(g.done)) return { ok: false, reason: '科技完成列表无效' };
   if (g.active !== null && g.active !== undefined && !isObj(g.active)) return { ok: false, reason: '正在进行的科技数据无效' };

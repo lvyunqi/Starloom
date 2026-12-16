@@ -31,7 +31,7 @@
 
 - **3D 星球**：球面光照、星空、大气层、程序化低多边形建筑（InstancedMesh 实例化）、球面传送带、带上的物品在两个格心间球面插值滑动、弹射粒子、星茧视图。
 - **触摸 & 鼠标**：Pointer Events 手势识别（非依赖 OrbitControls），解析 ray-sphere 拾取格子的 O(1) 算法。
-- **自动存档**：每 3 秒防抖自动保存（另有 10 秒兜底），切后台 / 关闭页面立即保存。
+- **自动存档**：每 3 秒防抖自动保存（另有 10 秒兜底），切后台 / 关闭页面立即保存。所有存储写入串行排队；主存档损坏时自动从备份恢复并暂停自动保存，直到用户手动保存/重置，避免覆盖唯一的好档。
   - Web：`localStorage`
   - Android App：`@capacitor/preferences`（原生 SharedPreferences，不随浏览器缓存清理）
   - 主槽 + 上一份备份快照，坏档自动回退备份；存档带版本号与格式校验。
@@ -46,7 +46,7 @@
 ```bash
 npm install
 npm run dev          # Vite 开发服务器（--host 已开，手机可局域网访问）
-npm test             # Vitest：模拟核心、存档、球面几何（28 个）
+npm test             # Vitest：模拟核心、存档、球面几何（32 个）
 npm run build        # tsc --noEmit && vite build → dist/web（PWA）
 npm run test:e2e     # Playwright 手机视口端到端（需先 build；CHROMIUM_PATH 指向 Chromium）
 ```
@@ -90,7 +90,7 @@ android/       Capacitor 生成的 Gradle 工程
 - `tests/geo.test.ts`：经纬↔方向往返、经度环绕、四元数朝向、ray-sphere 拾取、slerp。
 - `tests/save.test.ts`：信封、校验、摘要、防抖、双槽备份回滚、导入安装、写入失败。
 - `tests/progression.test.ts`：研究→装配机→研究站→蓝矩阵闭环。
-- `tests/e2e/run-e2e.mjs`（390×844 手机视口，Chromium WebGL）：26 项断言全通过——首次引导、点按放置、检查面板、拖动铺带并拐弯入库、旋转/缩放、科技研究解锁、自动存档刷新恢复、导出下载、导入替换、非法导入拒绝、星茧视图、横屏、零 console 错误。
+- `tests/e2e/run-e2e.mjs`（390×844 手机视口，Chromium WebGL）：30 项断言全通过——首次引导、点按放置、检查面板、拖动铺带并拐弯入库、旋转/缩放、科技研究解锁与滚动位置保持、自动存档刷新恢复、导出下载、导入替换、非法导入拒绝、星茧视图与返回按钮、横屏、零 console 错误。
 
 ## 已知限制（v1）
 

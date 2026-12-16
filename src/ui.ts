@@ -52,6 +52,7 @@ export class UI {
       <div id="inspector"></div>
       <div id="buildbar"></div>
       <div id="toast"></div>
+      <button id="dyson-exit" class="hidden" data-action="toggle-dyson">🪐 返回星球</button>
       <div id="modal" class="hidden"></div>`;
     this.top = root.querySelector('#topbar')!;
     this.guideEl = root.querySelector('#guide')!;
@@ -109,6 +110,8 @@ export class UI {
       </div>`;
     if (this.top.innerHTML !== topHtml) this.top.innerHTML = topHtml;
     this.top.classList.toggle('hidden', info.dysonMode);
+    const de = this.root.querySelector('#dyson-exit') as HTMLElement;
+    de.classList.toggle('hidden', !info.dysonMode);
 
     // ---- guide / tutorial line ----
     const g = info.dysonMode ? '星茧视图 · 点击右上角 ☀ 返回星球' : info.buildMode === 'belt'
@@ -202,6 +205,11 @@ export class UI {
     else if (p === 'save') html = this.saveHtml(state, info);
     else if (p === 'help') html = this.helpHtml();
     else if (p === 'victory') html = this.victoryHtml(state);
+    if (p === 'tech' && this.modal.querySelector('.tech-list')) {
+      // update in place so the scroll position is preserved while research ticks
+      this.modal.querySelector('.sheet-body')!.innerHTML = html.slice(html.indexOf('<div class="sheet-body">') + '<div class="sheet-body">'.length, html.lastIndexOf('</div></div>'));
+      return;
+    }
     this.modal.innerHTML = html;
   }
 

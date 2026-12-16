@@ -248,13 +248,13 @@ export class Stage {
     const SUB = 2;
     for (let y = 0; y < MAP_H; y++) {
       for (let x = 0; x < MAP_W; x++) {
-        const ore = res[y * MAP_W + x];
+        const ore = res[y * MAP_W + SX(x)];
         const col = ore ? new THREE.Color(ORE_COLORS[ore] || 0x888888) : cA.clone().lerp(cB, hash(x, y));
         // subtle per-tile brightness jitter
         const j = 0.92 + hash(x + 31, y + 17) * 0.16; col.multiplyScalar(j);
         const lift = ore ? 0.85 : TILE_LIFT;
-        // sample corners in grid space (tile spans x..x+1, y..y+1), shrink around centre
-        const cx = x + 0.5, cy = y + 0.5, half = 0.5 * TILE_SHRINK;
+        // sample corners in RENDER longitude space (mirrored): the tile for grid x covers lon of SX(x)
+        const cx = SX(x) + 0.5, cy = y + 0.5, half = 0.5 * TILE_SHRINK;
         const at = (gx: number, gy: number): number[] => {
           const lon = (gx / MAP_W) * Math.PI * 2;
           const lat = ((gy / MAP_H) - 0.5) * (96 * Math.PI / 180);

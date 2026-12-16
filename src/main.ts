@@ -20,6 +20,7 @@ async function boot() {
   const adapter = await getAdapter();
   const save = new SaveService(adapter);
   const outcome = await save.load();
+  if (outcome.suspended) save.suspended = true;
   let state: GameState = outcome.state ?? newGame();
   let victoryShown = state.flags.victory;
   let firstRun = state.flags.tutorial;
@@ -142,33 +143,40 @@ async function boot() {
     if (buildMode !== 'belt') return prev;
     const t = tileAt(px, py);
     if (!t) return prev;
-    if (prev && t.x === prev.x && t.y === prev.y) return prev;
-    if (prev) {
-      // determine grid direction from prev → t (with longitude wrap)
-      let dx = t.x - prev.x; if (dx > 1) dx -= MAP_W; if (dx < -1) dx += MAP_W;
-      const dy = t.y - prev.y;
-      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) return prev; // not adjacent → ignore (teleport)
-      const dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
+    if (!prev) { tryBuild(t.x, t.y); return t; }
+    if (prev.x === t.x && prev.y === t.y) return prev;
+    // walk from prev toward t one cardinal step at a time (handles fast diagonal / skipped samples)
+    let cur = prev;
+    let steps = 0;
+    while ((cur.x !== t.x || cur.y !== t.y) && steps < 12) {
+      let dx = t.x - cur.x; if (dx > MAP_W / 2) dx -= MAP_W; if (dx < -MAP_W / 2) dx += MAP_W;
+      const dy = t.y - cur.y;
+      const stepX = Math.abs(dx) >= Math.abs(dy) && dx !== 0 ? Math.sign(dx) : 0;
+      const stepY = stepX === 0 && dy !== 0 ? Math.sign(dy) : 0;
+      if (stepX === 0 && stepY === 0) break;
+      const dir = stepX !== 0 ? (stepX > 0 ? 1 : 3) : (stepY > 0 ? 2 : 0);
+      const nextX = (cur.x + stepX + MAP_W) % MAP_W, nextY = cur.y + stepY;
+      if (nextY < 0 || nextY >= 34) break;
       beltDir = dir;
-      // the previous belt on the stroke turns to face the tile we just moved onto
-      const pb = state.tiles[prev.x + ',' + prev.y];
-      if (pb && pb.type === 'belt' && pb.dir !== dir) { const rr = setBeltDir(state, prev.x, prev.y, dir); if (rr.ok) stage.signature = ''; }
-      const existing = state.tiles[t.x + ',' + t.y];
+      // previous belt turns toward the new tile (only if the new tile gets placed)
+      const pb = state.tiles[cur.x + ',' + cur.y];
+      const existing = state.tiles[nextX + ',' + nextY];
       if (existing) {
         if (existing.type === 'belt') {
-          if (existing.dir !== dir) { const rr = setBeltDir(state, t.x, t.y, dir); if (!rr.ok) return prev; stage.signature = ''; }
-          return t;
+          if (existing.dir !== dir) { const rr = setBeltDir(state, nextX, nextY, dir); if (rr.ok) stage.signature = ''; }
+          if (pb && pb.type === 'belt' && pb.dir !== dir) { const rr = setBeltDir(state, cur.x, cur.y, dir); if (rr.ok) stage.signature = ''; }
+          cur = { x: nextX, y: nextY }; steps++; continue;
         }
-        return prev; // occupied by another building → stop
+        return cur; // blocked by a building → stop the stroke here
       }
-      const r = place(state, 'belt', t.x, t.y, { dir });
-      if (!r.ok) return prev;
-      ui.haptic?.();
+      const r = place(state, 'belt', nextX, nextY, { dir });
+      if (!r.ok) return cur;
+      if (pb && pb.type === 'belt' && pb.dir !== dir) { const rr = setBeltDir(state, cur.x, cur.y, dir); if (rr.ok) stage.signature = ''; }
+      stage.signature = '';
       refreshUI();
-    } else {
-      tryBuild(t.x, t.y);
+      cur = { x: nextX, y: nextY }; steps++;
     }
-    return t;
+    return cur;
   }
 
   let paintLast: { x: number; y: number } | null = null;
@@ -277,7 +285,7 @@ async function boot() {
       case 'rotate-belt': if (selected) { rotateBelt(state, selected.x, selected.y); stage.signature = ''; save.markDirty(); refreshUI(); } break;
       case 'close-inspector': selected = null; refreshUI(); break;
       case 'close-panel': ui.closePanel(); if (state.flags.tutorial) { state.flags.tutorial = false; firstRun = false; save.markDirty(); } refreshUI(); break;
-      case 'save-now': await save.saveNow(state, getView()); ui.toast(save.lastError ? '保存失败：' + save.lastError : '已保存', save.lastError ? 'warn' : 'good'); refreshUI(); break;
+      case 'save-now': save.suspended = false; await save.saveNow(state, getView()); ui.toast(save.lastError ? '保存失败：' + save.lastError : '已保存', save.lastError ? 'warn' : 'good'); refreshUI(); break;
       case 'export-file': {
         const text = await save.exportText(state, getView());
         const d = new Date(); const pad = (n: number) => String(n).padStart(2, '0');
