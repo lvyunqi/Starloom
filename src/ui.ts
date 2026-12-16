@@ -141,9 +141,12 @@ export class UI {
     const btnFly = this.root.querySelector('#btn-fly') as HTMLElement | null;
     const btnBoost = this.root.querySelector('#btn-boost') as HTMLElement | null;
     if (btnFly) {
-      btnFly.classList.toggle('hidden', info.dysonMode || !info.flightUnlocked);
+      // the flight button is ALWAYS shown bottom-right (even before the jetpack is researched) so players can find it
+      btnFly.classList.toggle('hidden', info.dysonMode);
       btnFly.classList.toggle('on', !!fl?.flying);
-      const lbl = btnFly.querySelector('.act-lbl'); if (lbl) lbl.textContent = fl?.flying ? '降落' : '飞行';
+      btnFly.classList.toggle('locked', !info.flightUnlocked);
+      const lbl = btnFly.querySelector('.act-lbl'); if (lbl) lbl.textContent = !info.flightUnlocked ? '未解锁' : (fl?.flying ? '降落' : '飞行');
+      const ic = btnFly.querySelector('.act-ic'); if (ic) ic.textContent = !info.flightUnlocked ? '🔒' : '🚀';
     }
     if (btnBoost) {
       btnBoost.classList.toggle('hidden', info.dysonMode || !info.flightUnlocked || !fl?.flying);

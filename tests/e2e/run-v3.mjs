@@ -26,7 +26,8 @@ await page.waitForTimeout(1200);
 if (await page.locator('[data-action="close-panel"]').count()) await page.click('[data-action="close-panel"]');
 await page.waitForTimeout(600);
 const dims = await page.evaluate(() => { const s = window.__starloom; const m = window.__starloom.state.tiles; return { w: Object.keys(s.state.tiles).length, bot: { ...s.bot }, tier: s.flightTierNow(), btnFlyHidden: document.querySelector('#btn-fly').classList.contains('hidden') }; });
-ok(dims.tier === 0 && dims.btnFlyHidden, 'starts on foot: flight button hidden until jetpack is researched');
+ok(dims.tier === 0 && !dims.btnFlyHidden, 'starts on foot: flight button visible but locked until jetpack is researched');
+ok(await page.locator('#btn-fly').evaluate(el => el.classList.contains('locked')), 'locked flight button shows 🔒 未解锁');
 ok(await page.evaluate(() => window.__starloom.stage.setFlying(true) === false), 'cannot take off without the jetpack tech');
 const mapDims = await page.evaluate(() => { const m = window.__starloom.state._map; return m ? { w: m.W, h: m.H, patches: m.patches?.length || 0 } : null; });
 ok(mapDims && mapDims.w === 128 && mapDims.h === 64, 'planet map is 128×64: ' + JSON.stringify(mapDims));
@@ -58,10 +59,13 @@ ok(b3.x < b1.x - 20 && Math.abs((b3.x + b3.width / 2) - (tx + 60)) > 1, 'ring pa
 ok(!(await page.evaluate(() => window.__starloom.joystick.value.active)), 'joystick releases to neutral');
 
 console.log('3. jetpack flight (unlocked by tech) + boost + speed tiers');
+await page.click('#btn-fly'); await page.waitForTimeout(400);
+ok(await page.locator('[data-action="close-panel"]').count() > 0 && await page.evaluate(() => window.__starloom.stage.botFlying === false), 'tapping the locked flight button opens the tech panel (does not take off)');
+await page.click('[data-action="close-panel"]'); await page.waitForTimeout(300);
 // simulate finishing the jetpack research (state mutation equivalent of the tech completing)
 await page.evaluate(() => { const s = window.__starloom; s.state.done.push('jetpack'); s.syncFlightTier(); s.refreshUI(); });
 await page.waitForTimeout(500);
-ok(await page.evaluate(() => !document.querySelector('#btn-fly').classList.contains('hidden')), '🚀 flight button appears after jetpack is researched');
+ok(await page.evaluate(() => !document.querySelector('#btn-fly').classList.contains('locked')), '🚀 flight button unlocks after jetpack is researched');
 ok(await page.evaluate(() => window.__starloom.stage.flightCap() === 34), 'tier 1 cap is 34');
 await page.click('#btn-fly'); await page.waitForTimeout(300);
 ok(await page.evaluate(() => window.__starloom.stage.botFlying === true), 'tap 🚀 engages the jetpack');
@@ -138,6 +142,7 @@ ok(!gearLocked, 'gear is tech-gated before assembly (expected for a fresh save)'
 
 console.log('5. models: polished buildings + robot jet');
 ok(await page.evaluate(() => !!window.__starloom.stage.botModel.jet), 'robot has jet flame group');
+ok(await page.evaluate(() => window.__starloom.stage.rotors.length > 0), 'animated moving parts (animKit rotors) are instantiated');
 const kitInfo = await page.evaluate(() => { const k = window.__starloom.stage.kit; return Object.keys(k.bodies).map(n => n + ':' + Math.round(k.bodies[n].attributes.position.count / 3)); });
 ok(kitInfo.length >= 8, '9 polished building geometries loaded: ' + kitInfo.join(' '));
 await shot('v3-16-end');

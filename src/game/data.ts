@@ -161,7 +161,7 @@ export const FLIGHT_TIERS: { speed: number; label: string; tech: TechId }[] = [
   { speed: 56, label: 'Lv.2 离子推进', tech: 'ion_drive' },
   { speed: 84, label: 'Lv.3 光帆翼', tech: 'solar_wing' },
 ];
-export const WALK_SPEED = 14;
+export const WALK_SPEED = 19;
 
 /** Backpack handcrafting: turn raw ore into parts anytime, anywhere. (id = result item id) */
 export interface HandRecipe { id: ItemId; name: string; time: number; in: Partial<Record<ItemId, number>>; out: number; need?: TechId[] }

@@ -163,6 +163,7 @@ async function boot() {
       return false;
     }
     holdInvalid(null);
+    stage.placePulse(tx, ty, buildMode === 'belt' ? 0x6ff2ff : 0xffd27a);
     if (buildMode !== 'belt') save.markDirty();
     else save.markDirty();
     refreshUI();
@@ -201,6 +202,7 @@ async function boot() {
       }
       const r = place(state, 'belt', nextX, nextY, { dir });
       if (!r.ok) return cur;
+      stage.placePulse(nextX, nextY, 0x6ff2ff);
       if (pb && pb.type === 'belt' && pb.dir !== dir) { const rr = setBeltDir(state, cur.x, cur.y, dir); if (rr.ok) stage.signature = ''; }
       stage.signature = '';
       refreshUI();
@@ -353,7 +355,7 @@ async function boot() {
       case 'toggle-dyson': setDyson(stage.mode !== 'dyson'); break;
       case 'fly': {
         const wasFlying = stage.botFlying;
-        if (!stage.setFlying(!wasFlying)) { ui.toast('还没有喷气背包 —— 先在科技树研究「喷气背包」', 'warn'); break; }
+        if (!stage.setFlying(!wasFlying)) { ui.toast('还没有喷气背包 —— 先点 ⚛ 研究「喷气背包」', 'warn'); ui.openPanel('tech'); break; }
         if (wasFlying) { ui.toast('降落中…'); }
         else ui.toast('喷气背包启动 · 按住 ⏩ 或 Shift 加速');
         stage.landDenied = false;
@@ -503,6 +505,9 @@ async function boot() {
     window.removeEventListener('pointerdown', tryLockLandscape);
   };
   window.addEventListener('pointerdown', tryLockLandscape);
+
+  // mark native app so CSS can pad the HUD away from display cutouts even when env(safe-area-inset-*) is unavailable
+  if (isNative()) document.documentElement.classList.add('native-app');
 
   // ---------- first-run messaging ----------
   refreshUI();

@@ -1,0 +1,17 @@
+import { chromium } from 'playwright-core';
+import { startServer } from './serve.mjs';
+import path from 'node:path';
+const srv = await startServer(path.resolve('dist/web'), 4198);
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'zh-CN', screen: { width: 844, height: 390 } });
+const page = await ctx.newPage();
+const logs = []; page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') logs.push('[' + m.type() + '] ' + m.text().slice(0, 200)); }); page.on('pageerror', e => logs.push('PE ' + e.message + ' ' + (e.stack||'').split('\n')[1]));
+await page.goto('http://127.0.0.1:4198/', { waitUntil: 'load' });
+await page.waitForFunction(() => !!window.__starloom, null, { timeout: 30000 });
+await page.waitForTimeout(1200);
+if (await page.locator('[data-action="close-panel"]').count()) await page.click('[data-action="close-panel"]');
+await page.waitForTimeout(800);
+await page.screenshot({ path: 'tests/e2e/artifacts/v4-00-hud.png' });
+console.log('fly btn visible:', await page.locator('#btn-fly').isVisible(), 'rotors:', await page.evaluate(() => window.__starloom.stage.rotors.length));
+console.log('logs', logs.slice(0, 6).join(' | '));
+await browser.close(); srv.close();

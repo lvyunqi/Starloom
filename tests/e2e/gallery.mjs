@@ -22,11 +22,12 @@ await page.evaluate(() => {
   window.__starloom.refreshUI();
 });
 await page.waitForTimeout(400);
-const place = async (id, x, y) => {
+const place = async (id, x, y, dir) => {
   await page.evaluate(([x, y]) => { const s = window.__starloom.stage; s.setBot(x + 0.5, y + 0.2); s.cam.yaw = 0; s.cam.pitch = 1.0; s.cam.dist = 300; s.cam.yawV = 0; s.cam.pitchV = 0; }, [x, y]);
   await page.waitForTimeout(350);
   await page.click('[data-action="build-button"][data-id="' + id + '"]');
   await page.waitForTimeout(200);
+  if (dir !== undefined) { await page.click('[data-action="dir-button"][data-id="' + dir + '"]').catch(() => {}); await page.waitForTimeout(80); }
   const p = await page.evaluate(([x, y]) => window.__starloom.stage.projectDir(x, y, 0), [x, y]);
   await page.mouse.click(p.px, p.py); await page.waitForTimeout(300);
   await page.click('[data-action="cancel-build"]').catch(() => {});
@@ -41,7 +42,7 @@ await place('wind', 27, 21);
 await place('solar', 30, 21);
 await place('depot', 33, 21);
 await place('ejector', 36, 21);
-await place('belt', 19, 22); await place('belt', 20, 22); await place('belt', 21, 22); await place('belt', 22, 22);
+await place('belt', 16, 21, 1); await place('belt', 17, 21, 1); await place('belt', 19, 21, 1); await place('belt', 20, 21, 1); await place('belt', 19, 22, 1); await place('belt', 20, 22, 1); await place('belt', 21, 22, 1); await place('belt', 22, 22, 1);
 const tl = await page.evaluate(() => Object.values(window.__starloom.state.tiles).map(t => t.type + '@' + t.x + ',' + t.y));
 console.log('tiles:', tl.join(' '));
 // overview close-ish
@@ -60,5 +61,9 @@ await view(30, 21, 34, 0.36, -0.7, 'gallery-04b-solar.png');
 await view(33, 21, 36, 0.36, -0.7, 'gallery-05a-depot.png');
 await view(36, 21, 44, 0.36, -0.7, 'gallery-05b-ejector.png');
 await view(20.5, 22, 46, 0.5, 0.45, 'gallery-06-belts.png');
+await page.evaluate(() => { const s = window.__starloom.stage; s.setBot(18.2, 22.7); s.cam.yaw = 0.15; s.cam.pitch = 0.55; s.cam.dist = 40; s.cam.yawV = 0; s.cam.pitchV = 0; });
+await page.waitForTimeout(1300);
+await page.screenshot({ path: 'tests/e2e/artifacts/gallery-07-ports.png' });
+console.log('port meshes', await page.evaluate(() => window.__starloom.stage.portMeshes.map(m => m.count)));
 console.log('logs', logs.slice(0, 6).join(' | '));
 await browser.close(); srv.close();

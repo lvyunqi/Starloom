@@ -3,14 +3,16 @@
   --line: rgba(120, 180, 255, 0.16); --text: #e8eef8; --muted: #8fa1bb; --amber: #ffb347; --cyan: #63d4ff;
   --green: #62e6a6; --red: #ff7b7b; --purple: #c68bff;
   --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #04070f; color: var(--text);
   font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, 'Segoe UI', sans-serif;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; font-size: 14px; }
 button { font-family: inherit; color: inherit; cursor: pointer; }
 .hidden { display: none !important; }
-#app { position: fixed; inset: 0; }
+#app { position: fixed; inset: 0; background: #04070f; }
+body { background: #04070f; }
 #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #ui { position: absolute; inset: 0; pointer-events: none; }
 #ui > * { pointer-events: auto; }
@@ -327,3 +329,40 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
   .tech-card { padding: 7px 10px; margin-bottom: 5px; } .tech-desc { font-size: 11px; }
   .menu-grid { gap: 5px; margin: 2px 0 4px; } .menu-btn { padding: 8px 4px; }
 }
+
+/* ---------------- v4: true full-screen (edge-to-edge) + right-bottom action cluster ---------------- */
+#gl, #ui { width: 100%; height: 100%; }
+#gl { touch-action: none; }
+/* keep HUD clear of the notch / gesture bar but let the 3D canvas fill the whole display */
+#topbar { padding-left: calc(10px + var(--sal)); padding-right: calc(10px + var(--sar)); }
+#buildbar { padding-left: calc(4px + var(--sal)); padding-right: calc(4px + var(--sar)); }
+#actions { right: calc(12px + var(--sar)); bottom: calc(var(--sab) + 58px); }
+#joy { left: 0; }
+#speed { left: calc(10px + var(--sal)); }
+#rotate-hint { padding: calc(24px + var(--sat)) calc(24px + var(--sar)) calc(24px + var(--sab)) calc(24px + var(--sal)); }
+
+/* action cluster: 🚀 big, ⏩ beside it, ⚡ auto-place on top — all thumb-reachable above the build bar */
+#actions { align-items: flex-end; gap: 8px; }
+#actions .act { width: 58px; height: 58px; }
+#actions .act .act-ic { font-size: 22px; }
+#actions .act .act-lbl { font-size: 9.5px; }
+#btn-fly.on { animation: flyPulse 1.6s ease-in-out infinite; }
+@keyframes flyPulse { 0%,100% { box-shadow: 0 0 12px rgba(90, 190, 255, 0.5); } 50% { box-shadow: 0 0 22px rgba(120, 220, 255, 0.95); } }
+#btn-boost { background: rgba(8, 18, 32, 0.82); }
+#btn-boost.on { background: linear-gradient(180deg, #ffd479, #ff9d2e); border-color: #ffe7b0; color: #241300; }
+
+@media (orientation: landscape) and (max-height: 500px) {
+  #actions { bottom: calc(var(--sab) + 52px); gap: 6px; }
+  #actions .act { width: 52px; height: 52px; }
+  #actions .act .act-ic { font-size: 20px; }
+  #actions .act .act-lbl { font-size: 9px; }
+  #auto-place { font-size: 10px; padding: 5px 7px; }
+}
+/* portrait: the game asks for landscape, but keep things usable if the user ignores it */
+@media (orientation: portrait) { #actions { bottom: calc(var(--sab) + 62px); } }
+#btn-fly.locked { opacity: 0.62; border-style: dashed; }
+#btn-fly.locked .act-lbl { color: #ffcf8a; }
+/* native app: WebView may not expose env(safe-area-inset-*) even in edge-to-edge mode → keep the HUD off the cutout */
+html.native-app #topbar { padding-left: calc(10px + max(var(--sal), 26px)); padding-right: calc(10px + max(var(--sar), 18px)); }
+html.native-app #speed { left: calc(10px + max(var(--sal), 26px)); }
+html.native-app #actions { right: calc(12px + max(var(--sar), 18px)); }

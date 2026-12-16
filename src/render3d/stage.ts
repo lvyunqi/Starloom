@@ -14,6 +14,7 @@ import { getBuildingKit, TILE_ALT } from './geoKit';
 import { buildRobot, poseRobot, type RobotModel } from './robot';
 import { getOreKit, type OreId } from './oreKit';
 import { getFarOreGeometry } from './oreLod';
+import { getAnimKit, type RotorPart } from './animKit';
 
 // Render longitude is mirrored relative to grid x, so grid +x ("east") is screen-right when looking at the planet from outside.
 const SX = (x: number) => MAP_W - 1 - x;
@@ -281,6 +282,10 @@ export class Stage {
   private oreMeshes: THREE.Object3D[] = [];
   private oreGroups: { ore: OreId; tiles: { x: number; y: number }[]; mats: THREE.Matrix4[]; centres: THREE.Vector3[]; hiBody: THREE.InstancedMesh; hiGlow: THREE.InstancedMesh | null; loBody: THREE.InstancedMesh }[] = [];
   private lodClock = -1;
+  private rotors: { part: RotorPart; mesh: THREE.InstancedMesh; tiles: { x: number; y: number; phase: number }[]; index: number }[] = [];
+  private placeFx: { mesh: THREE.Mesh; age: number; life: number; scale: number }[] = [];
+  private portMeshes: THREE.InstancedMesh[] = [];
+  private baseFovKick = 0;
   private gridOverlay: THREE.LineSegments | null = null;
 
   /** Natural (seamless) ground sphere + ore patch quads; the build grid is a separate overlay shown only in build mode. */
@@ -423,6 +428,10 @@ export class Stage {
     this.signature = sig;
     for (const m of this.buildingMeshes) { this.scene.remove(m); (m as any).dispose?.(); }
     this.buildingMeshes = [];
+    for (const r of this.rotors) { this.scene.remove(r.mesh); r.mesh.dispose(); }
+    this.rotors = [];
+    for (const pm of this.portMeshes) { this.scene.remove(pm); pm.dispose(); }
+    this.portMeshes = [];
     if (this.beltMesh) { this.scene.remove(this.beltMesh); this.beltMesh.dispose(); this.beltMesh = null; }
     if (this.windBodyMesh) { this.scene.remove(this.windBodyMesh); this.windBodyMesh.dispose(); this.windBodyMesh = null; }
     if (this.windBladeMesh) { this.scene.remove(this.windBladeMesh); this.windBladeMesh.dispose(); this.windBladeMesh = null; }
@@ -456,6 +465,55 @@ export class Stage {
       const body = this.kit.bodies[type]; if (!body) continue;
       addInstanced(body, groups[type], this.matBody);
       const glow = this.kit.lights[type]; if (glow) addInstanced(glow, groups[type], this.matGlow);
+    }
+    // animated moving parts for every machine type (animKit): gears, fans, orbit rings, gantry swings...
+    const animKit = getAnimKit();
+    for (const type of Object.keys(animKit)) {
+      const tiles = groups[type]; const parts = animKit[type as keyof typeof animKit];
+      if (!tiles || !tiles.length || !parts) continue;
+      for (const part of parts) {
+        const mesh = new THREE.InstancedMesh(part.geometry, part.glow ? this.matGlow : this.matBody, tiles.length);
+        mesh.frustumCulled = false; mesh.count = 0;
+        this.scene.add(mesh);
+        this.rotors.push({ part, mesh, tiles: tiles.map((t, i) => ({ x: t.x, y: t.y, phase: (part.phase ?? 0) + i * 1.7 })), index: 0 });
+      }
+    }
+
+
+    // ---- conveyor port markers: glowing socket + arrow where a belt meets a machine (cyan = input, amber = output) ----
+    {
+      const machineTypes = new Set(['miner', 'smelter', 'assembler', 'lab', 'ejector']);
+      const ins: { x: number; y: number; dir: number }[] = [];
+      const outs: { x: number; y: number; dir: number }[] = [];
+      for (const k in state.tiles) {
+        const t = state.tiles[k]; if (!machineTypes.has(t.type)) continue;
+        for (let dir = 0; dir < 4; dir++) {
+          const nb = nbTile(t.x, t.y, dir); if (!nb) continue;
+          const node = state.tiles[nb.x + ',' + nb.y]; if (!node) continue;
+          if (node.type === 'belt') {
+            if (node.dir === (dir + 2) % 4) ins.push({ x: t.x, y: t.y, dir }); else outs.push({ x: t.x, y: t.y, dir });
+          } else if (node.type === 'depot' || node.type === 'ejector') {
+            outs.push({ x: t.x, y: t.y, dir });
+          }
+        }
+      }
+      const portGeo = makePortGeometry();
+      const mkPorts = (list: { x: number; y: number; dir: number }[], color: number) => {
+        if (!list.length) return;
+        const mesh = new THREE.InstancedMesh(portGeo, new THREE.MeshBasicMaterial({ color, toneMapped: false, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending }), list.length);
+        mesh.frustumCulled = false; mesh.renderOrder = 6;
+        list.forEach((p, i) => {
+          const c = tilePoint(p.x, p.y, TILE_ALT + 0.9);
+          const qq = beltQuat(p.x, p.y, p.dir);
+          dummy.position.set(c[0], c[1], c[2]); dummy.quaternion.set(qq[0], qq[1], qq[2], qq[3]);
+          dummy.scale.set(BSCALE, BSCALE, BSCALE);
+          dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        this.scene.add(mesh); this.portMeshes.push(mesh);
+      };
+      mkPorts(ins, 0x4fe4ff);
+      mkPorts(outs, 0xffb347);
     }
     if (belts.length) {
       const beltGeo = makeBeltGeometry();
@@ -500,6 +558,32 @@ export class Stage {
         this.windBladeMesh!.setMatrixAt(i, M);
       });
       this.windBladeMesh.instanceMatrix.needsUpdate = true;
+    }
+    // ----- animated sub-parts (animKit) -----
+    if (this.rotors.length) {
+      const T = new THREE.Matrix4(), R = new THREE.Matrix4(), S = new THREE.Matrix4(), H = new THREE.Matrix4(), M = new THREE.Matrix4();
+      const q = new THREE.Quaternion(), qr = new THREE.Quaternion(), e = new THREE.Euler();
+      for (const rr of this.rotors) {
+        const part = rr.part;
+        const mesh = rr.mesh; const tiles = rr.tiles;
+        for (let i = 0; i < tiles.length; i++) {
+          const t = tiles[i];
+          const p = tilePoint(t.x, t.y, TILE_ALT);
+          const qq = tileQuat(t.x, t.y);
+          q.set(qq[0], qq[1], qq[2], qq[3]);
+          R.makeRotationFromQuaternion(q); T.makeTranslation(p[0], p[1], p[2]); S.makeScale(1.18, 1.18, 1.18);
+          const ang = part.pendulum !== undefined
+            ? Math.sin(this.clock * part.speed + t.phase) * part.pendulum
+            : this.clock * part.speed + t.phase;
+          e.set(part.axis === 'x' ? ang : 0, part.axis === 'y' ? ang : 0, part.axis === 'z' ? ang : 0);
+          qr.setFromEuler(e);
+          H.makeTranslation(part.pivot.x, part.pivot.y, part.pivot.z);
+          M.copy(T).multiply(R).multiply(S).multiply(H).multiply(new THREE.Matrix4().makeRotationFromQuaternion(qr));
+          mesh.setMatrixAt(i, M);
+        }
+        mesh.count = tiles.length;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
     }
     if (this.itemsMesh) {
       let n = 0;
@@ -594,6 +678,7 @@ export class Stage {
   /** Horizontal flight speed currently built up (world units/s). */
   flightSpeed = 0;
   boosting = false;
+  private walkCur = 0;
   static HOVER_ALT = 34;
   static WALK_SPEED = WALK_SPEED;
   flightCap(): number { return FLIGHT_TIERS[this.flightTier]?.speed ?? 0; }
@@ -716,9 +801,12 @@ export class Stage {
       }
     } else {
       this.flightSpeed = 0;
+      if (mag <= 0.08) this.walkCur = 0;
       if (mag > 0.08) {
         const dir = sb.right.clone().multiplyScalar(mx).addScaledVector(sb.up, my);
-        const spd = Stage.WALK_SPEED * Math.min(1, mag);
+        const targetSpd = Stage.WALK_SPEED * Math.min(1, mag);
+        this.walkCur += (targetSpd - this.walkCur) * Math.min(1, dt * 10);
+        const spd = Math.max(0.01, this.walkCur);
         moved = this.moveBot(dir, dt, spd, false);
         if (!moved) {
           // slide along the blocking building: try each axis separately
@@ -857,6 +945,34 @@ export class Stage {
     return { px: (v.x * 0.5 + 0.5) * this.width, py: (0.5 - v.y * 0.5) * this.height, visible: v.z < 1 };
   }
 
+  /** Place-effect: expanding glowing ring + floating diamond at a tile (called when the player paints a belt / place a building). */
+  placePulse(x: number, y: number, color = 0x6ff2ff) {
+    const ringGeo = new THREE.RingGeometry(3.0, 4.6, 32); ringGeo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    const mesh = new THREE.Mesh(ringGeo, mat);
+    const p = tilePoint(x, y, 1.2); const q = tileQuat(x, y);
+    mesh.position.set(p[0], p[1], p[2]); mesh.quaternion.set(q[0], q[1], q[2], q[3]); mesh.scale.setScalar(0.6); mesh.renderOrder = 9;
+    this.scene.add(mesh);
+    this.placeFx.push({ mesh, age: 0, life: 0.75, scale: 1.9 });
+    // floating diamond spark above the tile
+    const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 2.4, 2.6), toneMapped: false, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
+    spark.position.copy(mesh.position).add(new THREE.Vector3(p[0], p[1], p[2]).normalize().multiplyScalar(3.2));
+    this.scene.add(spark);
+    this.placeFx.push({ mesh: spark, age: 0, life: 0.95, scale: 1.8 });
+  }
+  private updatePlaceFx(dt: number) {
+    for (let i = this.placeFx.length - 1; i >= 0; i--) {
+      const fx = this.placeFx[i]; fx.age += dt;
+      const u = fx.age / fx.life;
+      if (u >= 1) { this.scene.remove(fx.mesh); (fx.mesh.material as any).dispose?.(); this.placeFx.splice(i, 1); continue; }
+      const ease = 1 - Math.pow(1 - u, 2);
+      fx.mesh.scale.setScalar(0.6 + ease * fx.scale);
+      (fx.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - u) * 0.95;
+      if (fx.mesh.geometry.type === 'OctahedronGeometry') fx.mesh.rotation.y += dt * 4;
+      fx.mesh.position.addScaledVector(fx.mesh.userData.up ?? new THREE.Vector3(0, 0, 0), dt * 0.5);
+    }
+  }
+
   // ===================================================================== frame
   render(state: any, dt: number, view?: RenderHints) {
     this.time += dt;
@@ -870,6 +986,7 @@ export class Stage {
       this.updateRobotVisual(dt);
       this.updateBotVisualOnly(dt);
       this.updateOreLod();
+      this.updatePlaceFx(dt);
       this.stars.position.copy(this.camera.position);
       this.starDust.position.copy(this.camera.position);
       if (this.quality === 'high' && !this.composer) this.setupComposer();
@@ -966,4 +1083,23 @@ function makeBeltGeometry(): THREE.BufferGeometry {
   const g = mergeGeometries(parts, false)!;
   g.computeBoundingSphere();
   return g;
+}
+
+function nbTile(x: number, y: number, dir: number): { x: number; y: number } | null {
+  const d = DIRS[dir] || DIRS[0]; const ny = y + d[1]; if (ny < 0 || ny >= MAP_H) return null;
+  return { x: ((x + d[0]) % MAP_W + MAP_W) % MAP_W, y: ny };
+}
+/** Socket + chevron marker for a machine port: local +Z points OUT of the machine toward the belt. */
+function makePortGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const flat = (g: THREE.BufferGeometry, color: number) => {
+    const gg = g.index ? g.toNonIndexed() : g; const c = new THREE.Color(color); const n = gg.attributes.position.count; const arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; } gg.setAttribute('color', new THREE.BufferAttribute(arr, 3)); parts.push(gg); return gg;
+  };
+  // socket ring lying flat near the tile edge facing the belt (+Z ~ 3.4), plus a chevron pointing forward
+  const ring = new THREE.TorusGeometry(1.05, 0.22, 8, 20); ring.rotateX(Math.PI / 2); ring.translate(0, 0.3, 3.7); flat(ring, 0xffffff);
+  const a = new THREE.BoxGeometry(1.5, 0.18, 0.34); a.rotateY(Math.PI / 4); a.translate(0.38, 0.3, 3.0); flat(a, 0xffffff);
+  const b = new THREE.BoxGeometry(1.5, 0.18, 0.34); b.rotateY(-Math.PI / 4); b.translate(-0.38, 0.3, 3.0); flat(b, 0xffffff);
+  const dot = new THREE.CircleGeometry(0.32, 12); dot.rotateX(-Math.PI / 2); dot.translate(0, 0.32, 3.7); flat(dot, 0xffffff);
+  const g = mergeGeometries(parts, false)!; g.computeVertexNormals(); g.computeBoundingSphere(); return g;
 }

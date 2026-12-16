@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="starloom_bg">#04070F</color>
+    <color name="starloom_panel">#0B1528</color>
+    <color name="colorPrimary">#070b16</color>
+    <color name="colorPrimaryDark">#04070f</color>
+    <color name="colorAccent">#ffb347</color>
+</resources>
