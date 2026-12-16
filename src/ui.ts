@@ -1,7 +1,7 @@
 // DOM UI layer: HUD, build bar, inspector, tech tree, inventory, save panel, help, toasts.
 import {
   ITEMS, RECIPES, BUILDINGS, BUILD_ORDER, TECHS, TECH_REQUIRES, DIR_NAMES, DIRS, SAIL_GOAL, RECIPE_BY_BUILDING,
-  unlocked, powerStats, canResearch, summarize,
+  unlocked, powerStats, canResearch, summarize, FLIGHT_TIERS, HAND_RECIPES, handcraftInfo,
 } from './index-reexports';
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary } from './index-reexports';
 
@@ -17,12 +17,15 @@ export interface UIInfo {
   storageKind: string;
   showVictory: boolean;
   autoPlace?: boolean;
+  flight?: { tier: number; flying: boolean; airborne: boolean; speed: number; cap: number; boost: boolean };
+  hand?: { id: string; remaining: number; total: number; queue: number } | null;
+  flightUnlocked?: boolean;
 }
 
 const ICON: Record<BuildingId, string> = {
   belt: '📦', miner: '⛏️', smelter: '🔥', assembler: '⚙️', lab: '🔬', wind: '🌀', solar: '🔆', depot: '🏠', ejector: '🚀',
 };
-const TECH_ICON: Record<string, string> = { assembly: '⚙️', matrix_lab: '🔬', energy_matrix: '🔴', structure_matrix: '🟡', silicon: '💎', info_matrix: '🟣', dyson_theory: '☀️', sail_boost: '🚀' };
+const TECH_ICON: Record<string, string> = { assembly: '⚙️', matrix_lab: '🔬', energy_matrix: '🔴', structure_matrix: '🟡', silicon: '💎', info_matrix: '🟣', dyson_theory: '☀️', sail_boost: '🚀', jetpack: '🎒', ion_drive: '⚡', solar_wing: '🪽' };
 const fmt = (n: number) => (Math.round(n * 10) / 10).toString();
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
@@ -33,7 +36,7 @@ function costChips(cost: Partial<Record<ItemId, number>>, inv: Partial<Record<It
   }).join('');
 }
 
-type Panel = 'tech' | 'inv' | 'menu' | 'save' | 'help' | 'victory' | null;
+type Panel = 'tech' | 'inv' | 'menu' | 'save' | 'help' | 'victory' | 'bag' | null;
 
 export class UI {
   root: HTMLElement;
@@ -54,8 +57,13 @@ export class UI {
       <div id="buildbar"></div>
       <div id="toast"></div>
       <button id="dyson-exit" class="hidden" data-action="toggle-dyson">🪐 返回星球</button>
-      <div id="joy" aria-label="移动摇杆"><div id="joy-base"><div id="joy-knob"></div></div></div>
-      <button id="auto-place" data-action="auto-place" title="自动在机器人旁放下当前建筑">⚡ 自动放置</button>
+      <div id="joy" aria-label="移动摇杆"><div id="joy-base"><div id="joy-knob"></div><span class="joy-dir">▲</span></div></div>
+      <div id="actions">
+        <button id="btn-fly" class="act hidden" data-action="fly" title="喷气背包：起飞 / 降落 (Space)"><span class="act-ic">🚀</span><span class="act-lbl">飞行</span></button>
+        <button id="btn-boost" class="act hidden" data-action="boost" title="加速 (Shift)"><span class="act-ic">⏩</span><span class="act-lbl">加速</span></button>
+        <button id="auto-place" data-action="auto-place" title="自动在机器人旁放下当前建筑">⚡<span>自动放置</span></button>
+      </div>
+      <div id="speed" class="hidden"></div>
       <div id="rotate-hint"><div class="rot-ic">📱</div><b>请横屏游玩</b><span>转动手机，让指挥官展开整片星空</span></div>
       <div id="modal" class="hidden"></div>`;
     this.top = root.querySelector('#topbar')!;
@@ -70,6 +78,13 @@ export class UI {
       const action = el.dataset.action!;
       if (action === 'panel') { this.openPanel(el.dataset.panel as Panel); }
       else this.handler(action, el.dataset.id, el.dataset.value);
+    });
+    window.addEventListener('keydown', (ev) => {
+      if (ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      const tag = (ev.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (ev.code === 'KeyF' || ev.code === 'KeyE') { if (this.panel) this.closePanel(); else this.openPanel('bag'); this.handler('panel-refresh'); }
+      if (ev.code === 'KeyT') { if (this.panel) this.closePanel(); else this.openPanel('tech'); this.handler('panel-refresh'); }
     });
     root.addEventListener('change', (ev) => {
       const t = ev.target as HTMLInputElement;
@@ -96,7 +111,7 @@ export class UI {
     const inv = state.inv;
     const ps = powerStats(state);
     const u = unlocked(state);
-    // ---- topbar ----
+    // ---- topbar (compact) ----
     const powerCls = ps.eff < 0.999 ? 'bad' : 'good';
     const active = state.active;
     const canAny = TECHS.some(t => canResearch(state, t.id).ok);
@@ -108,9 +123,9 @@ export class UI {
         <button class="pill sail" data-action="toggle-dyson" title="星茧视图">☀ ${sails}<em>/${SAIL_GOAL}</em></button>
       </div>
       <div class="topbtns">
-        <button class="tbtn ${canAny && !active ? 'pulse' : ''}" data-action="panel" data-panel="tech">⚛<span>科技</span></button>
-        <button class="tbtn" data-action="panel" data-panel="inv">🎒<span>库存</span></button>
-        <button class="tbtn" data-action="panel" data-panel="menu">☰<span>菜单</span></button>
+        <button class="tbtn ${canAny && !active ? 'pulse' : ''}" data-action="panel" data-panel="tech" title="科技研究">⚛</button>
+        <button class="tbtn" data-action="panel" data-panel="bag" title="背包 · 合成">🎒</button>
+        <button class="tbtn" data-action="panel" data-panel="menu" title="菜单">☰</button>
       </div>`;
     if (this.top.innerHTML !== topHtml) this.top.innerHTML = topHtml;
     this.top.classList.toggle('hidden', info.dysonMode);
@@ -121,8 +136,35 @@ export class UI {
     const ap = this.root.querySelector('#auto-place') as HTMLElement | null;
     if (ap) ap.classList.toggle('on', !!(info as any).autoPlace);
 
-    // ---- guide / tutorial line ----
-    const g = info.dysonMode ? '星茧视图 · 点击右上角 ☀ 返回星球' : info.buildMode === 'belt'
+    // ---- flight / boost buttons + speed strip ----
+    const fl = info.flight;
+    const btnFly = this.root.querySelector('#btn-fly') as HTMLElement | null;
+    const btnBoost = this.root.querySelector('#btn-boost') as HTMLElement | null;
+    if (btnFly) {
+      btnFly.classList.toggle('hidden', info.dysonMode || !info.flightUnlocked);
+      btnFly.classList.toggle('on', !!fl?.flying);
+      const lbl = btnFly.querySelector('.act-lbl'); if (lbl) lbl.textContent = fl?.flying ? '降落' : '飞行';
+    }
+    if (btnBoost) {
+      btnBoost.classList.toggle('hidden', info.dysonMode || !info.flightUnlocked || !fl?.flying);
+      btnBoost.classList.toggle('on', !!fl?.boost);
+    }
+    const sp = this.root.querySelector('#speed') as HTMLElement | null;
+    if (sp) {
+      sp.classList.toggle('hidden', info.dysonMode);
+      if (fl) {
+        const cap = Math.max(1, fl.cap);
+        const pct = Math.round(Math.min(1, fl.speed / cap) * 100);
+        const tierName = FLIGHT_TIERS[fl.tier]?.label ?? '步行';
+        const html = fl.airborne
+          ? '<b>✈ ' + fl.speed.toFixed(0) + '<em> / ' + cap + '</em></b><div class="sp-bar"><i style="width:' + pct + '%"></i></div><span>' + esc(tierName) + (fl.boost ? ' · 加速' : '') + '</span>'
+          : '<b>🚶 步行</b><span>' + (info.flightUnlocked ? esc(tierName) + ' · 点 🚀 起飞' : '步行中') + '</span>';
+        if (sp.dataset.sig !== html) { sp.dataset.sig = html; sp.innerHTML = html; }
+      }
+    }
+
+    // ---- guide / tutorial line (only when there is something to say; hidden in build mode on small screens handled by CSS) ----
+    const g = info.dysonMode ? '星茧视图 · 点击左上角 🪐 返回星球' : info.buildMode === 'belt'
       ? '按住并拖动铺传送带 · 点方向键切换朝向 · 松手结束'
       : info.guide;
     const dirs = info.buildMode && !info.dysonMode
@@ -132,7 +174,7 @@ export class UI {
     if (this.guideEl.innerHTML !== guideHtml) this.guideEl.innerHTML = guideHtml;
     this.guideEl.classList.toggle('hidden', info.dysonMode || !g);
 
-    // ---- buildbar ----
+    // ---- buildbar: compact icon tiles; costs only in a tooltip row for the selected/affordable state ----
     const bb = `
       <div class="bb-scroll">
         ${BUILD_ORDER.map(id => {
@@ -141,10 +183,10 @@ export class UI {
           const sel = info.buildMode === id;
           const badge = id === 'ejector' ? '<i class="bb-count">' + sails + '</i>' : '';
           return '<button class="bb ' + (sel ? 'sel ' : '') + (has ? (affordable ? '' : 'poor ') : 'locked ') + '" data-action="build-button" data-id="' + id + '" title="' + esc(b.name) + '">' +
-            '<span class="bb-ic">' + (has ? ICON[id] : '🔒') + badge + '</span><span class="bb-nm">' + esc(b.short) + '</span>' +
-            '<span class="bb-cost">' + (has ? costLine(b.cost, inv) : '未解锁') + '</span></button>';
+            '<span class="bb-ic">' + (has ? ICON[id] : '🔒') + badge + '</span><span class="bb-nm">' + esc(b.short) + '</span></button>';
         }).join('')}
-      </div>`;
+      </div>
+      <div class="bb-hint">${info.buildMode ? esc(BUILDINGS[info.buildMode].hint) : '选一个建筑放置 · 传送带按住拖动'}<span class="bb-costline">${info.buildMode ? costLine(BUILDINGS[info.buildMode].cost, inv) : ''}</span></div>`;
     if (this.buildbar.innerHTML !== bb) this.buildbar.innerHTML = bb;
     this.buildbar.classList.toggle('hidden', info.dysonMode);
 
@@ -156,6 +198,7 @@ export class UI {
     // ---- panel refresh (tech only autoupdates) ----
     // the tech panel patches its own DOM in place; other panels are static while open (no rebuild → buttons stay clickable)
     if (this.panel === 'tech') this.patchTech(state);
+    if (this.panel === 'bag') this.patchBag(state);
   }
 
   private inspectorKey = '';
@@ -237,6 +280,7 @@ export class UI {
     let html = '';
     if (p === 'tech') html = this.techHtml(state);
     else if (p === 'inv') html = this.invHtml(state, info);
+    else if (p === 'bag') html = this.bagHtml(state, info);
     else if (p === 'menu') html = this.menuHtml(state, info);
     else if (p === 'save') html = this.saveHtml(state, info);
     else if (p === 'help') html = this.helpHtml();
@@ -268,6 +312,9 @@ export class UI {
       for (const b of (t.unlocks.buildings || [])) unlocks.push(BUILDINGS[b].name);
       for (const r of (t.unlocks.recipes || [])) unlocks.push(RECIPES[r].name + '配方');
       if (t.unlocks.effect === 'ejector_speed') unlocks.push('弹射速度 ×2');
+      if (t.unlocks.effect === 'flight_1') unlocks.push('解锁飞行 · 速度上限 Lv.1 (34)');
+      if (t.unlocks.effect === 'flight_2') unlocks.push('速度上限 → Lv.2 (56)');
+      if (t.unlocks.effect === 'flight_3') unlocks.push('速度上限 → Lv.3 (84)');
       return '<div class="tech-card ' + (done ? 'done ' : '') + (isAct ? 'active ' : '') + (rb.ok ? 'ready' : '') + '" data-tech="' + t.id + '">' +
         '<div class="tech-head"><span class="tech-ic">' + (TECH_ICON[t.id] || '🧪') + '</span><span class="tech-name">' + esc(t.name) + '</span><span class="tag">' + esc(t.tag) + ' · ' + t.time + 's</span></div>' +
         '<div class="tech-desc">' + esc(t.desc) + '</div>' +
@@ -329,6 +376,94 @@ export class UI {
     }
   }
 
+  /** Backpack: inventory + handcrafting. Mirrors DSP's inventory/crafting panel: item list on the left, recipes on the right. */
+  private bagHtml(state: GameState, info: UIInfo): string {
+    const inv = state.inv;
+    const h = state.hand;
+    const itemCell = (id: ItemId) => {
+      const n = inv[id] || 0; const it = ITEMS[id];
+      return '<div class="bag-item ' + (n > 0 ? '' : 'zero') + '" data-item="' + id + '" title="' + esc(it.desc) + '"><i style="background:' + it.color + '"></i><b>' + n + '</b><span>' + esc(it.name) + '</span></div>';
+    };
+    const groups: { title: string; kinds: string[] }[] = [
+      { title: '原料', kinds: ['ore'] }, { title: '材料', kinds: ['ingot'] }, { title: '零件 · 矩阵', kinds: ['part', 'sail', 'matrix'] },
+    ];
+    let itemsHtml = '';
+    for (const g of groups) {
+      const ids = (Object.keys(ITEMS) as ItemId[]).filter(id => g.kinds.includes(ITEMS[id].kind) && ((inv[id] || 0) > 0 || id === 'iron_ore' || id === 'copper_ore' || id === 'coal' || id === 'stone'));
+      itemsHtml += '<div class="bag-gt">' + g.title + '</div><div class="bag-grid">' + ids.map(itemCell).join('') + '</div>';
+    }
+    const canUnlock = (t: typeof TECHS[number]) => t.id === 'jetpack' ? state.done.includes('assembly') : true;
+    const recipes = HAND_RECIPES.map(r => {
+      const infoR = handcraftInfo(state, r.id)!;
+      const isCur = h?.recipe === r.id;
+      const outItem = ITEMS[r.id];
+      const ins = Object.entries(r.in).map(([k, n]) => '<span class="' + ((inv[k as ItemId] || 0) >= (n as number) ? '' : 'lack') + '">' + ITEMS[k as ItemId].name + ' ' + n + '</span>').join(' + ');
+      const cls = (isCur ? 'cur ' : '') + (!infoR.unlocked ? 'locked ' : infoR.have ? 'ok ' : 'poor ');
+      return '<button class="recipe ' + cls + '" data-action="handcraft" data-id="' + r.id + '"' + (!infoR.unlocked ? ' disabled' : '') + ' title="' + esc(outItem?.desc || '') + '">' +
+        '<span class="rc-ic"><i style="background:' + outItem.color + '"></i></span>' +
+        '<span class="rc-main"><b>' + esc(r.name) + '<em>' + r.time.toFixed(1) + 's</em></b><span class="rc-in">' + (infoR.unlocked ? ins : '🔒 需要科技：' + infoR.need.map(n => TECHS.find(x => x.id === n)?.name || n).join('、')) + '</span></span>' +
+        (isCur ? '<span class="rc-cnt">×' + (1 + (h?.queue || 0)) + '</span>' : '<span class="rc-plus">＋</span>') + '</button>';
+    }).join('');
+    void canUnlock;
+    return '<div class="sheet bag-sheet"><div class="sheet-head"><h2>🎒 背包 · 随身合成</h2><button class="x" data-action="close-panel">✕</button></div>' +
+      '<div class="bag-cols"><div class="bag-left">' + itemsHtml + '</div>' +
+      '<div class="bag-right"><div class="bag-craft-head">随身合成 <span>点配方排队 · 矿石可直接在背包里炼成锭和零件</span></div>' +
+      '<div class="bag-queue" data-dyn="queue">' + this.handQueueHtml(state) + '</div>' +
+      '<div class="bag-recipes">' + recipes + '</div></div></div></div>';
+  }
+
+  private handQueueHtml(state: GameState): string {
+    const h = state.hand;
+    if (!h) return '<span class="hq-idle">空闲 —— 选一个配方开始合成</span>';
+    const rec = HAND_RECIPES.find(r => r.id === h.recipe);
+    const pct = Math.max(0, Math.min(100, Math.round((1 - h.remaining / h.total) * 100)));
+    return '<div class="hq-main"><b>合成中：' + esc(rec?.name || h.recipe) + '</b><span>' + h.remaining.toFixed(1) + 's' + (h.queue > 0 ? '（队列还剩 ' + h.queue + ' 个）' : '') + '</span></div><div class="bar"><i style="width:' + pct + '%"></i></div>' +
+      '<button class="btn ghost tiny" data-action="handcraft-cancel">取消并退回材料</button>';
+  }
+
+  /** Update the bag panel in place: counts, affordability and craft progress. */
+  private patchBag(state: GameState) {
+    if (!this.modal.querySelector('.bag-sheet')) return;
+    const inv = state.inv;
+    for (const cell of Array.from(this.modal.querySelectorAll('.bag-item'))) {
+      const el = cell as HTMLElement; const id = el.dataset.item as ItemId; const n = inv[id] || 0;
+      const b = el.querySelector('b'); if (b) b.textContent = String(n);
+      el.classList.toggle('zero', n <= 0);
+    }
+    const h = state.hand;
+    for (const btn of Array.from(this.modal.querySelectorAll('.recipe'))) {
+      const el = btn as HTMLElement; const id = el.dataset.id as ItemId;
+      const infoR = handcraftInfo(state, id); if (!infoR) continue;
+      el.classList.toggle('cur', h?.recipe === id);
+      el.classList.toggle('ok', infoR.unlocked && infoR.have);
+      el.classList.toggle('poor', infoR.unlocked && !infoR.have);
+      el.classList.toggle('locked', !infoR.unlocked);
+      const cnt = el.querySelector('.rc-cnt'), plus = el.querySelector('.rc-plus');
+      if (h?.recipe === id) {
+        if (cnt) cnt.textContent = '×' + (1 + h.queue);
+        else { const sp = el.querySelector('.rc-plus'); if (sp) { sp.classList.remove('rc-plus'); sp.classList.add('rc-cnt'); sp.textContent = '×' + (1 + h.queue); } }
+        void plus;
+      } else if (cnt) { cnt.classList.remove('rc-cnt'); cnt.classList.add('rc-plus'); cnt.textContent = '＋'; }
+      const ins = el.querySelectorAll('.rc-in span');
+      const entries = Object.entries(infoR.in);
+      ins.forEach((sp, i) => { const e = entries[i]; if (e) sp.classList.toggle('lack', (inv[e[0] as ItemId] || 0) < (e[1] as number)); });
+    }
+    const q = this.modal.querySelector('[data-dyn="queue"]') as HTMLElement | null;
+    if (q) {
+      const h2 = state.hand;
+      const key = h2 ? 'job:' + h2.recipe : 'idle';
+      if (q.dataset.sig !== key) { q.dataset.sig = key; q.innerHTML = this.handQueueHtml(state); }
+      if (h2) {
+        const rec = HAND_RECIPES.find(r => r.id === h2.recipe);
+        const pct = Math.max(0, Math.min(100, Math.round((1 - h2.remaining / h2.total) * 100)));
+        const timeEl = q.querySelector('.hq-main span') as HTMLElement | null;
+        if (timeEl) { const t = h2.remaining.toFixed(1) + 's' + (h2.queue > 0 ? '（队列还剩 ' + h2.queue + ' 个）' : ''); if (timeEl.textContent !== t) timeEl.textContent = t; }
+        const bar = q.querySelector('.bar i') as HTMLElement | null; if (bar) bar.style.width = pct + '%';
+        const nm = q.querySelector('.hq-main b') as HTMLElement | null; const want = '合成中：' + (rec?.name || h2.recipe); if (nm && nm.textContent !== want) nm.textContent = want;
+      }
+    }
+  }
+
   private invHtml(state: GameState, info: UIInfo): string {
     const groups: { title: string; kinds: string[] }[] = [
       { title: '原料', kinds: ['ore'] }, { title: '锭与材料', kinds: ['ingot'] }, { title: '零件', kinds: ['part', 'sail'] }, { title: '科技矩阵', kinds: ['matrix'] },
@@ -377,7 +512,8 @@ export class UI {
   private helpHtml(): string {
     return '<div class="sheet modal-sheet"><div class="sheet-head"><h2>❓ 玩法帮助</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body help">' +
       '<p><b>🎯 目标</b>：在星球上搭建自动化工厂，造出 100 枚太阳帆并发射升空，完成戴森球「星茧」。</p>' +
-      '<p><b>🕹 第三人称操作</b><br>· 左下摇杆：驾驶工程师机器人（或键盘 WASD / 方向键）<br>· 拖动屏幕：抓住星球转动视角（向右滑，世界跟着手指往右移）<br>· 双指捏合：缩放 · 轻点建筑：打开面板<br>· 底部建造坞：选建筑 → 点地图放置；或开「自动放置」自动放在机器人旁边<br>· 传送带：按住并拖动连续铺设，自动拐弯；方向键切换朝向</p>' +
+      '<p><b>🕹 第三人称操作</b><br>· 左下任意处按住拖动：摇杆会出现在手指下方，只动内圈（跟手摇杆）；也支持 WASD / 方向键<br>· 拖动屏幕：抓住星球转动视角；双指捏合：缩放 · 轻点建筑：打开面板<br>· 底部小图标：选建筑 → 点地图放置；或开「⚡ 自动放置」边走边放<br>· 传送带：按住并拖动连续铺设，自动拐弯；方向键切换朝向<br>· 🚀 飞行（需研究「喷气背包」）：点一下起飞/降落，按住 ⏩ / Shift 加速，越飞越快，上限由「离子推进」「光帆翼」逐步提升</p>' +
+      '<p><b>🎒 背包 · 随身合成（F 键）</b>：点右上 🎒 打开；矿石直接炼成锭、齿轮、线圈、电路板；前期大部分材料都能在背包里手搓，不用先建厂。点配方排队，进度显示在背包顶部。</p>' +
       '<p><b>🏭 怎么开始</b><br>① 在蓝灰色铁矿上放一台<b>采矿机</b><br>② 放一台<b>风机</b>（没有电机器不动）<br>③ 采矿机旁边放<b>电弧熔炉</b>，选「铁锭」配方，会直接从前一级机器进料<br>④ 把熔炉的产出用<b>传送带</b>送到<b>物流货栈</b>，铁锭进入库存<br>⑤ 造出电路板等零件后，打开「科技」研究新配方（矩阵需要矩阵研究站）</p>' +
       '<p><b>⚡ 电力</b>：风机 300 kW、光伏 600 kW；采矿机 120、熔炉 180、装配机 150、研究站 240、弹射器 400。供电不足时全场按比例减速。</p>' +
       '<p><b>🚀 戴森球</b>：研究「戴森球理论」后解锁装配机「太阳帆」配方和<b>电磁弹射器</b>；把太阳帆送进弹射器，它会自动发射。右上角 ☀ 可进入星茧视图看球体成形。</p>' +

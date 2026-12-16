@@ -3,13 +3,15 @@ import { startServer } from './serve.mjs';
 import path from 'node:path';
 const srv = await startServer(path.resolve('dist/web'), 4185);
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'zh-CN' });
+const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'zh-CN', screen: { width: 844, height: 390 } });
 const page = await ctx.newPage();
 const logs = []; page.on('console', m => { if (m.type() === 'error') logs.push('[err] ' + m.text().slice(0, 200)); }); page.on('pageerror', e => logs.push('[pageerror] ' + e.message));
 await page.goto('http://127.0.0.1:4185/', { waitUntil: 'load' });
 await page.waitForFunction(() => !!window.__starloom, null, { timeout: 30000 });
 await page.waitForTimeout(800);
 if (await page.locator('[data-action="close-panel"]').count()) await page.click('[data-action="close-panel"]');
+await page.evaluate(() => window.__starloom.stage.setQuality('low'));
+await page.waitForTimeout(400);
 // unlock everything + tons of resources via direct state mutation
 const ids = await page.evaluate(() => Object.keys(window.__starloom.state.inv));
 await page.evaluate(() => {
@@ -44,20 +46,19 @@ const tl = await page.evaluate(() => Object.values(window.__starloom.state.tiles
 console.log('tiles:', tl.join(' '));
 // overview close-ish
 const view = async (x, y, dist, pitch, yaw, name) => {
-  // stand the robot south of the subject so the subject is framed above it
-  await page.evaluate(([x, y, dist, pitch, yaw]) => { const s = window.__starloom.stage; s.setBot(x, y + 2.35); s.cam.yaw = yaw; s.cam.pitch = pitch; s.cam.dist = dist; s.cam.yawV = 0; s.cam.pitchV = 0; }, [x, y, dist, pitch, yaw]);
-  await page.waitForTimeout(900);
+  await page.evaluate(([x, y, dist, pitch, yaw]) => { const s = window.__starloom.stage; s.setBot(x, y + 1.35); s.cam.yaw = yaw; s.cam.pitch = pitch; s.cam.dist = dist; s.cam.yawV = 0; s.cam.pitchV = 0; }, [x, y, dist, pitch, yaw]);
+  await page.waitForTimeout(1100);
   await page.screenshot({ path: 'tests/e2e/artifacts/' + name });
 };
-await view(24, 19.2, 150, 0.72, 0.0, 'gallery-01-row.png');
-await view(15, 21, 62, 0.5, 0.28, 'gallery-02a-miner.png');
-await view(18, 21, 58, 0.5, 0.28, 'gallery-02b-smelter.png');
-await view(21, 21, 58, 0.5, 0.28, 'gallery-03a-assembler.png');
-await view(24, 21, 58, 0.5, 0.28, 'gallery-03b-lab.png');
-await view(27, 21, 84, 0.45, 0.28, 'gallery-04a-wind.png');
-await view(30, 21, 62, 0.5, 0.28, 'gallery-04b-solar.png');
-await view(33, 21, 62, 0.5, 0.28, 'gallery-05a-depot.png');
-await view(36, 21, 68, 0.5, 0.28, 'gallery-05b-ejector.png');
-await view(20.5, 22, 68, 0.62, 0.45, 'gallery-06-belts.png');
+await view(24, 20.3, 150, 0.72, 0.0, 'gallery-01-row.png');
+await view(15, 21, 34, 0.38, -0.5, 'gallery-02a-miner.png');
+await view(18, 21, 34, 0.36, -0.7, 'gallery-02b-smelter.png');
+await view(21, 21, 34, 0.36, -0.7, 'gallery-03a-assembler.png');
+await view(24, 21, 36, 0.36, -0.7, 'gallery-03b-lab.png');
+await view(27, 21, 58, 0.34, -0.6, 'gallery-04a-wind.png');
+await view(30, 21, 34, 0.36, -0.7, 'gallery-04b-solar.png');
+await view(33, 21, 36, 0.36, -0.7, 'gallery-05a-depot.png');
+await view(36, 21, 44, 0.36, -0.7, 'gallery-05b-ejector.png');
+await view(20.5, 22, 46, 0.5, 0.45, 'gallery-06-belts.png');
 console.log('logs', logs.slice(0, 6).join(' | '));
 await browser.close(); srv.close();

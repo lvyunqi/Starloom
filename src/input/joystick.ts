@@ -1,34 +1,59 @@
-// Virtual joystick for the third-person robot. Pointer Events, works with mouse + touch.
+// Touch joystick that follows the finger: the base spawns under the touch point and stays put while sliding.
+// Also supports WASD / arrow keys and a Shift "boost" modifier.
 export interface JoyValue { x: number; y: number; active: boolean }
 
 export class Joystick {
   value: JoyValue = { x: 0, y: 0, active: false };
-  el: HTMLElement;
-  private base: HTMLElement;
-  private knob: HTMLElement;
+  /** true while Shift (or the boost button in the UI) is held */
+  boostHeld = false;
+  zone: HTMLElement;
+  base: HTMLElement;
+  knob: HTMLElement;
   private pointerId: number | null = null;
-  private cx = 0; private cy = 0; private radius = 46;
+  private cx = 0; private cy = 0;
+  private radius = 52;
   private keys = new Set<string>();
-  private bound: Array<[string, EventListener]> = [];
+  private restLeft = 0; private restTop = 0;
 
-  constructor(root: HTMLElement) {
-    this.el = root;
-    this.base = root.querySelector('#joy-base') as HTMLElement;
-    this.knob = root.querySelector('#joy-knob') as HTMLElement;
+  constructor(zone: HTMLElement, base: HTMLElement, knob: HTMLElement) {
+    this.zone = zone; this.base = base; this.knob = knob;
+    this.radius = Math.max(38, Math.min(base.offsetWidth, base.offsetHeight) * 0.36 || 52);
     const down = (e: PointerEvent) => this.down(e);
     const move = (e: PointerEvent) => this.move(e);
     const up = (e: PointerEvent) => this.up(e);
-    root.addEventListener('pointerdown', down);
-    root.addEventListener('pointermove', move);
-    root.addEventListener('pointerup', up);
-    root.addEventListener('pointercancel', up);
-    window.addEventListener('keydown', (e) => { if (['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) { this.keys.add(e.code); this.syncKeys(); } }, { passive: true });
-    window.addEventListener('keyup', (e) => { if (this.keys.delete(e.code)) this.syncKeys(); }, { passive: true });
-    window.addEventListener('blur', () => { this.keys.clear(); this.syncKeys(); });
-    this.bound.push(['pointerdown', down as EventListener]);
+    zone.addEventListener('pointerdown', down);
+    zone.addEventListener('pointermove', move);
+    zone.addEventListener('pointerup', up);
+    zone.addEventListener('pointercancel', up);
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.boostHeld = true;
+      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) { this.keys.add(e.code); this.syncKeys(); }
+    }, { passive: true });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.boostHeld = false;
+      if (this.keys.delete(e.code)) this.syncKeys();
+    }, { passive: true });
+    window.addEventListener('blur', () => { this.keys.clear(); this.syncKeys(); this.boostHeld = false; });
+    this.park();
   }
-  setVisible(v: boolean) { this.el.classList.toggle('hidden', !v); if (!v) this.reset(); }
-  private reset() { this.pointerId = null; this.value.x = 0; this.value.y = 0; this.value.active = false; this.knob.style.transform = 'translate(-50%,-50%)'; }
+
+  setVisible(v: boolean) { this.zone.classList.toggle('hidden', !v); if (!v) this.reset(); }
+  /** Put the base back at its resting corner and hide the ring. */
+  private park() {
+    const r = this.zone.getBoundingClientRect();
+    const b = this.base.getBoundingClientRect();
+    const pad = 14;
+    this.restLeft = pad;
+    this.restTop = Math.max(pad, r.height - b.height - pad);
+    this.base.style.left = this.restLeft + 'px';
+    this.base.style.top = this.restTop + 'px';
+    this.base.classList.add('idle');
+  }
+  private reset() {
+    this.pointerId = null; this.value.x = 0; this.value.y = 0; this.value.active = false;
+    this.knob.style.transform = 'translate(-50%,-50%)';
+    this.park();
+  }
   private syncKeys() {
     if (this.pointerId !== null) return;
     let x = 0, y = 0;
@@ -38,26 +63,47 @@ export class Joystick {
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) y -= 1;
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
     this.value.x = x; this.value.y = y; this.value.active = l > 0;
-    if (!this.value.active) this.knob.style.transform = 'translate(-50%,-50%)';
+    if (this.value.active) { this.base.classList.remove('idle'); this.knob.style.transform = 'translate(calc(-50% + ' + (x * this.radius).toFixed(1) + 'px), calc(-50% + ' + (-y * this.radius).toFixed(1) + 'px))'; }
+    else { this.knob.style.transform = 'translate(-50%,-50%)'; this.base.classList.add('idle'); }
   }
   private down(e: PointerEvent) {
+    if (e.pointerId !== undefined && e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
     if (this.pointerId !== null) return;
     e.preventDefault(); e.stopPropagation();
     this.pointerId = e.pointerId; this.value.active = true;
-    const r = this.el.getBoundingClientRect(); this.cx = r.left + r.width / 2; this.cy = r.top + r.height / 2; this.radius = r.width * 0.36;
-    try { this.el.setPointerCapture(e.pointerId); } catch { /* */ }
+    const r = this.zone.getBoundingClientRect();
+    const b = this.base.getBoundingClientRect();
+    const w = b.width || 120, h = b.height || 120;
+    // spawn the ring under the finger, clamped inside the touch zone
+    let left = e.clientX - r.left - w / 2;
+    let top = e.clientY - r.top - h / 2;
+    left = Math.max(6, Math.min(r.width - w - 6, left));
+    top = Math.max(6, Math.min(r.height - h - 6, top));
+    this.base.style.left = left + 'px';
+    this.base.style.top = top + 'px';
+    this.base.classList.remove('idle');
+    this.cx = r.left + left + w / 2;
+    this.cy = r.top + top + h / 2;
+    this.radius = Math.max(38, Math.min(w, h) * 0.36);
+    try { this.zone.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     this.move(e);
   }
   private move(e: PointerEvent) {
     if (e.pointerId !== this.pointerId) return;
     e.preventDefault(); e.stopPropagation();
+    // the base never moves while dragging — only the knob inside it
     let dx = e.clientX - this.cx, dy = e.clientY - this.cy;
-    const max = this.radius, l = Math.hypot(dx, dy); if (l > max) { dx = dx / l * max; dy = dy / l * max; }
+    const l = Math.hypot(dx, dy);
+    if (l > this.radius) { dx = dx / l * this.radius; dy = dy / l * this.radius; }
     this.knob.style.transform = 'translate(calc(-50% + ' + dx.toFixed(1) + 'px), calc(-50% + ' + dy.toFixed(1) + 'px))';
-    this.value.x = dx / max; this.value.y = -dy / max; this.value.active = true;
+    this.value.x = dx / this.radius; this.value.y = -dy / this.radius; this.value.active = true;
   }
   private up(e: PointerEvent) {
     if (e.pointerId !== this.pointerId) return;
-    this.pointerId = null; this.reset(); this.syncKeys();
+    this.pointerId = null;
+    this.value.x = 0; this.value.y = 0; this.value.active = false;
+    this.knob.style.transform = 'translate(-50%,-50%)';
+    this.park();
+    this.syncKeys();
   }
 }

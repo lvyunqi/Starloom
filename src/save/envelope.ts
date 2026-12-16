@@ -1,5 +1,6 @@
 // Save envelope: format, creation, validation and summaries. Pure logic (no DOM).
 import type { GameState } from '../game/types';
+import { MAP_W, MAP_H } from '../game/data';
 
 export const SAVE_FORMAT = 'starloom-save';
 export const SAVE_VERSION = 1;
@@ -50,7 +51,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     if (typeof t.x !== 'number' || typeof t.y !== 'number' || !Number.isFinite(t.x) || !Number.isFinite(t.y)) return { ok: false, reason: '建筑坐标无效：' + k };
     const [kx, ky] = k.split(',').map(Number);
     if (kx !== t.x || ky !== t.y) return { ok: false, reason: '建筑坐标与键不一致：' + k };
-    if (t.x < 0 || t.x >= 44 || t.y < 0 || t.y >= 34 || !Number.isInteger(t.x) || !Number.isInteger(t.y)) return { ok: false, reason: '建筑坐标越界：' + k };
+    if (t.x < 0 || t.x >= MAP_W || t.y < 0 || t.y >= MAP_H || !Number.isInteger(t.x) || !Number.isInteger(t.y)) return { ok: false, reason: '建筑坐标越界：' + k };
     const type = t.type as string;
     if (!['belt','miner','smelter','assembler','lab','wind','solar','depot','ejector'].includes(type)) return { ok: false, reason: '未知建筑类型：' + k };
     if (type === 'belt') {
@@ -72,8 +73,8 @@ export function validateEnvelope(raw: unknown): ValidationResult {
   if (raw.view !== undefined) {
     const v = raw.view as unknown;
     if (!isObj(v) || typeof v.yaw !== 'number' || typeof v.pitch !== 'number' || typeof v.dist !== 'number') return { ok: false, reason: '相机视角数据无效' };
-    if (v.bx !== undefined && (typeof v.bx !== 'number' || !Number.isFinite(v.bx) || v.bx < 0 || v.bx >= 96)) return { ok: false, reason: '机器人位置数据无效' };
-    if (v.by !== undefined && (typeof v.by !== 'number' || !Number.isFinite(v.by) || v.by < 0 || v.by >= 48)) return { ok: false, reason: '机器人位置数据无效' };
+    if (v.bx !== undefined && (typeof v.bx !== 'number' || !Number.isFinite(v.bx) || v.bx < 0 || v.bx >= MAP_W)) return { ok: false, reason: '机器人位置数据无效' };
+    if (v.by !== undefined && (typeof v.by !== 'number' || !Number.isFinite(v.by) || v.by < 0 || v.by >= MAP_H)) return { ok: false, reason: '机器人位置数据无效' };
   }
   return { ok: true, env: raw as unknown as SaveEnvelope };
 }

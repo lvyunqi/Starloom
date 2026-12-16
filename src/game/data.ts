@@ -3,8 +3,8 @@ import type { BuildingDef, BuildingId, ItemDef, ItemId, Recipe, RecipeId, Tech, 
 
 export const GAME_NAME = '星茧';
 export const GAME_TITLE = '星茧 Starloom';
-export const MAP_W = 96;
-export const MAP_H = 48;
+export const MAP_W = 128;
+export const MAP_H = 64;
 export const SAIL_GOAL = 100;
 export const DIRS: Readonly<[readonly [number, number], readonly [number, number], readonly [number, number], readonly [number, number]]> = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 export const DIR_NAMES: readonly string[] = ['↑', '→', '↓', '←'];
@@ -135,13 +135,53 @@ export const TECHS: Tech[] = [
     unlocks: { buildings: ['ejector'], recipes: ['sail'] } },
   { id: 'sail_boost', name: '光子推进', tag: '星茧', time: 28, cost: { purple_matrix: 12, solar_sail: 12 },
     desc: '优化弹射轨道：所有电磁弹射器的弹射速度翻倍。', unlocks: { effect: 'ejector_speed' } },
+  // ---- flight progression: speed cap grows with each tier ----
+  { id: 'jetpack', name: '喷气背包', tag: '机动', time: 14, cost: { iron_ingot: 24, gear: 8, circuit: 8, coil: 6 },
+    desc: '背包装上矢量喷口：点「飞行」升空越过矿脉与建筑。飞行速度上限 Lv.1（34 m/s）。',
+    unlocks: { effect: 'flight_1' } },
+  { id: 'ion_drive', name: '离子推进', tag: '机动', time: 24, cost: { blue_matrix: 10, gear: 12, steel: 8 },
+    desc: '离子环流加速起飞响应，飞行速度上限提升到 Lv.2（56 m/s）。',
+    unlocks: { effect: 'flight_2' } },
+  { id: 'solar_wing', name: '光帆翼', tag: '机动', time: 32, cost: { yellow_matrix: 12, purple_matrix: 10, solar_sail: 8 },
+    desc: '将星帆的光压化作升力：飞行速度上限提升到 Lv.3（84 m/s）。',
+    unlocks: { effect: 'flight_3' } },
 ];
 
 export const TECH_REQUIRES: Record<TechId, TechId[]> = {
   assembly: [], matrix_lab: ['assembly'], energy_matrix: ['matrix_lab'],
   structure_matrix: ['energy_matrix'], silicon: ['energy_matrix'],
   info_matrix: ['structure_matrix', 'silicon'], dyson_theory: ['info_matrix'], sail_boost: ['dyson_theory'],
+  jetpack: ['assembly'], ion_drive: ['jetpack', 'matrix_lab'], solar_wing: ['ion_drive', 'structure_matrix'],
 };
+
+/** Flight speed tiers unlocked by the three mobility techs (world units/s). Tier 0 = on foot only. */
+export const FLIGHT_TIERS: { speed: number; label: string; tech: TechId }[] = [
+  { speed: 0, label: '步行', tech: 'jetpack' },
+  { speed: 34, label: 'Lv.1 喷气背包', tech: 'jetpack' },
+  { speed: 56, label: 'Lv.2 离子推进', tech: 'ion_drive' },
+  { speed: 84, label: 'Lv.3 光帆翼', tech: 'solar_wing' },
+];
+export const WALK_SPEED = 14;
+
+/** Backpack handcrafting: turn raw ore into parts anytime, anywhere. (id = result item id) */
+export interface HandRecipe { id: ItemId; name: string; time: number; in: Partial<Record<ItemId, number>>; out: number; need?: TechId[] }
+export const HAND_RECIPES: HandRecipe[] = [
+  { id: 'iron_ingot',   name: '铁锭',   time: 1.2, in: { iron_ore: 1 }, out: 1 },
+  { id: 'copper_ingot', name: '铜锭',   time: 1.2, in: { copper_ore: 1 }, out: 1 },
+  { id: 'magnet',       name: '磁铁',   time: 1.6, in: { iron_ore: 2 }, out: 1 },
+  { id: 'steel',        name: '钢材',   time: 2.0, in: { iron_ingot: 3 }, out: 1 },
+  { id: 'graphite',     name: '石墨',   time: 1.6, in: { coal: 2 }, out: 1, need: ['energy_matrix'] },
+  { id: 'glass',        name: '玻璃',   time: 1.6, in: { stone: 2 }, out: 1, need: ['structure_matrix'] },
+  { id: 'silicon',      name: '晶格硅', time: 2.0, in: { stone: 2 }, out: 1, need: ['silicon'] },
+  { id: 'gear',         name: '齿轮',   time: 1.0, in: { iron_ingot: 1 }, out: 1, need: ['assembly'] },
+  { id: 'coil',         name: '磁线圈', time: 1.6, in: { magnet: 2, copper_ingot: 2 }, out: 1, need: ['assembly'] },
+  { id: 'circuit',      name: '电路板', time: 1.6, in: { iron_ingot: 2, copper_ingot: 1 }, out: 1, need: ['assembly'] },
+  { id: 'blue_matrix',  name: '电磁矩阵', time: 2.4, in: { coil: 1, circuit: 1 }, out: 1, need: ['matrix_lab'] },
+  { id: 'red_matrix',   name: '能量矩阵', time: 2.8, in: { graphite: 2, magnet: 1 }, out: 1, need: ['energy_matrix'] },
+  { id: 'yellow_matrix', name: '结构矩阵', time: 3.0, in: { gear: 2, steel: 1 }, out: 1, need: ['structure_matrix'] },
+  { id: 'purple_matrix', name: '信息矩阵', time: 3.2, in: { circuit: 2, silicon: 1 }, out: 1, need: ['info_matrix'] },
+  { id: 'solar_sail',   name: '太阳帆', time: 3.2, in: { circuit: 1, steel: 1, glass: 1 }, out: 1, need: ['dyson_theory'] },
+];
 
 export const RECIPE_BY_BUILDING: Partial<Record<'smelter' | 'assembler' | 'lab', RecipeId[]>> = {
   smelter: ['smelt_iron', 'smelt_copper', 'smelt_magnet', 'smelt_steel', 'smelt_graphite', 'smelt_silicon', 'smelt_glass'],

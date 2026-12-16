@@ -17,7 +17,8 @@ export type BuildingId =
 export type MachineType = 'miner' | 'smelter' | 'assembler' | 'lab' | 'ejector';
 export type TechId =
   | 'assembly' | 'matrix_lab' | 'energy_matrix' | 'structure_matrix'
-  | 'silicon' | 'info_matrix' | 'dyson_theory' | 'sail_boost';
+  | 'silicon' | 'info_matrix' | 'dyson_theory' | 'sail_boost'
+  | 'jetpack' | 'ion_drive' | 'solar_wing';
 export type Direction = 0 | 1 | 2 | 3;
 
 export type Inventory = Partial<Record<ItemId, number>>;
@@ -124,12 +125,21 @@ export type GameEvent =
   | { kind: 'tech'; id: TechId }
   | { kind: 'power' }
   | { kind: 'launch'; x: number; y: number }
-  | { kind: 'victory' };
+  | { kind: 'victory' }
+  | { kind: 'craft'; id: string };
 
 export interface ResearchState {
   id: TechId;
   remaining: number;
   total: number;
+}
+
+export interface HandcraftState {
+  recipe: ItemId;
+  remaining: number;
+  total: number;
+  /** additional units queued (ingredients already paid) */
+  queue: number;
 }
 
 export interface GameState {
@@ -144,6 +154,7 @@ export interface GameState {
   flags: { victory: boolean; victoryAt: number | null; tutorial: boolean };
   stats: { placed: number; removed: number; delivered: number; launched: number };
   events: GameEvent[];
+  hand?: HandcraftState | null;
   _map?: GeneratedMap;
 }
 

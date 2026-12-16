@@ -7,6 +7,7 @@ import {
 } from './game/index';
 import type { GameState, BuildingId, RecipeId, ItemId, Tile } from './game/index';
 import { Stage } from './render3d/stage';
+import { handcraft, cancelHandcraft } from './game/index';
 import { Gestures } from './input/gestures';
 import { Joystick } from './input/joystick';
 import { UI, type UIInfo } from './ui';
@@ -54,6 +55,7 @@ async function boot() {
   const rebuildTerrain = () => { stage.buildTerrain(getMap(state).res, state.seed); stage.signature = ''; };
 
   rebuildTerrain();
+  syncFlightTier();
   if (outcome.view) { applyView(outcome.view); if (typeof (outcome.view as any).bx === 'number') { stage.setBot((outcome.view as any).bx, (outcome.view as any).by); } else { stage.cam.yaw = 0; } }
   stage.blocked = (x, y) => { const t = state.tiles[x + ',' + y]; return !!t && t.type !== 'belt'; };
 
@@ -93,7 +95,9 @@ async function boot() {
 
   // ---------- UI ----------
   const ui = new UI(uiRoot, (action, id, value) => { void onAction(action, id, value); }, (file) => { void onFile(file); });
-  const joystick = new Joystick(uiRoot.querySelector('#joy') as HTMLElement);
+  const joystick = new Joystick(uiRoot.querySelector('#joy') as HTMLElement, uiRoot.querySelector('#joy-base') as HTMLElement, uiRoot.querySelector('#joy-knob') as HTMLElement);
+  let boosting = false;  // pressed state of the ⏩ button
+  const btnBoost = uiRoot.querySelector('#btn-boost') as HTMLElement;
   let autoPlace = false;
   let botFx = START_X, botFy = START_Y;
   let cameraMode: 'third' | 'overview' = 'third';
@@ -103,9 +107,20 @@ async function boot() {
     return {
       buildMode, beltDir, selected, hoverTile, ghostOk, guide: guideText(), dysonMode: stage.mode === 'dyson',
       lastSavedISO: save.lastSavedISO, storageKind: adapter.kind, showVictory: state.flags.victory, autoPlace,
+      flightUnlocked: flightTierNow() >= 1,
+      flight: { tier: flightTierNow(), flying: stage.botFlying, airborne: stage.isAirborne(), speed: stage.flightSpeed, cap: stage.flightCap(), boost: boosting || joystick.boostHeld },
+      hand: state.hand ? { id: state.hand.recipe, remaining: state.hand.remaining, total: state.hand.total, queue: state.hand.queue } : null,
     };
   }
   function refreshUI() { ui.updateState(state, currentInfo()); }
+  /** 0..3 from completed mobility techs (jetpack → ion_drive → solar_wing). */
+  function flightTierNow(): number {
+    if (state.done.includes('solar_wing')) return 3;
+    if (state.done.includes('ion_drive')) return 2;
+    if (state.done.includes('jetpack')) return 1;
+    return 0;
+  }
+  function syncFlightTier() { stage.setFlightTier(flightTierNow()); }
 
   function clampSelection() {
     if (selected && !state.tiles[selected.x + ',' + selected.y]) selected = null;
@@ -126,6 +141,12 @@ async function boot() {
     }
     refreshUI();
   }
+  const setBoost = (v: boolean) => { boosting = v; btnBoost.classList.toggle('on', v); };
+  btnBoost.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); setBoost(true); try { btnBoost.setPointerCapture(e.pointerId); } catch { /* */ } });
+  const endBoost = (e: Event) => { void e; setBoost(false); };
+  btnBoost.addEventListener('pointerup', endBoost); btnBoost.addEventListener('pointercancel', endBoost); btnBoost.addEventListener('lostpointercapture', endBoost);
+  btnBoost.addEventListener('contextmenu', (e) => e.preventDefault());
+
   let _invalid: { x: number; y: number; reason: string } | null = null;
   function holdInvalid(v: { x: number; y: number; reason: string } | null) { _invalid = v; }
 
@@ -219,6 +240,11 @@ async function boot() {
     isPaintMode: () => buildMode === 'belt' && stage.mode === 'planet',
   });
 
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    const tg = (e.target as HTMLElement | null)?.tagName; if (tg === 'INPUT' || tg === 'TEXTAREA') return;
+    if (e.code === 'Space') { e.preventDefault(); void onAction('fly'); }
+  });
   function setDyson(on: boolean) {
     stage.mode = on ? 'dyson' : 'planet';
     if (on) { buildMode = null; selected = null; ui.closePanel(); }
@@ -228,6 +254,8 @@ async function boot() {
   function applyLoaded(newState: GameState, view?: { yaw: number; pitch: number; dist: number; bx?: number; by?: number }) {
     state = newState;
     state.events = [];
+    if (state.hand === undefined) state.hand = null;
+    syncFlightTier();
     if (!state.dyson) state.dyson = { sails: 0 };
     if (!state.stats) state.stats = { placed: 0, removed: 0, delivered: 0, launched: 0 };
     if (!state.active) state.active = null;
@@ -323,6 +351,23 @@ async function boot() {
         ui.closePanel(); ui.toast('已重置，新的星球在等你'); break;
       }
       case 'toggle-dyson': setDyson(stage.mode !== 'dyson'); break;
+      case 'fly': {
+        const wasFlying = stage.botFlying;
+        if (!stage.setFlying(!wasFlying)) { ui.toast('还没有喷气背包 —— 先在科技树研究「喷气背包」', 'warn'); break; }
+        if (wasFlying) { ui.toast('降落中…'); }
+        else ui.toast('喷气背包启动 · 按住 ⏩ 或 Shift 加速');
+        stage.landDenied = false;
+        refreshUI();
+        break;
+      }
+      case 'handcraft': {
+        const r = handcraft(state, id as ItemId);
+        if (!r.ok) ui.toast(r.reason || '无法合成', 'warn'); else { save.markDirty(); ui.haptic(); }
+        refreshUI();
+        break;
+      }
+      case 'handcraft-cancel': cancelHandcraft(state); save.markDirty(); refreshUI(); break;
+      case 'panel-refresh': refreshUI(); break;
       case 'auto-place': autoPlace = !autoPlace; if (autoPlace && !buildMode) { ui.toast('先选一个建筑，再开自动放置', 'warn'); autoPlace = false; } else ui.toast(autoPlace ? '自动放置已开：机器人走到哪就放到哪' : '自动放置已关'); refreshUI(); break;
       case 'view-dyson': ui.closePanel(); setDyson(true); break;
       case 'dismiss-victory': victoryShown = true; ui.closePanel(); refreshUI(); break;
@@ -337,8 +382,12 @@ async function boot() {
     const evs = drainEvents(state);
     for (const ev of evs) {
       if (ev.kind === 'tech') {
+        syncFlightTier();
         const t = techById(ev.id);
         ui.toast('✅ 研究完成：' + (t?.name || ev.id) + (t ? '（' + t.desc.slice(0, 18) + '…）' : ''), 'good');
+      } else if (ev.kind === 'craft') {
+        const nm = (ITEMS as Record<string, { name: string }>)[ev.id]?.name || ev.id;
+        ui.toast('背包合成完成：' + nm, 'good');
       } else if (ev.kind === 'launch') {
         stage.spawnLaunch(ev.x, ev.y);
         try { if (navigator.vibrate) navigator.vibrate(4); } catch { /* */ }
@@ -354,7 +403,8 @@ async function boot() {
   const STEP = 1 / 30;
   let acc = 0, uiAcc = 0, autoAcc = 0, lastT = performance.now(), raf = 0;
   let lastSig = '';
-  function paused(): boolean { return ui.panel !== null; }
+  // panels that must freeze the world: destructive/save dialogs. Bag / tech / inventory keep the factory + handcraft running.
+  function paused(): boolean { return ui.panel === 'save' || ui.panel === 'help' || ui.panel === 'victory'; }
   function frame(now: number) {
     raf = requestAnimationFrame(frame);
     const dtReal = Math.min(0.1, Math.max(0, (now - lastT) / 1000)); lastT = now;
@@ -369,7 +419,10 @@ async function boot() {
     // third-person robot: joystick drives the engineer; auto-place lays the current building on the tile the robot stands on
     if (stage.mode === 'planet' && !paused()) {
       const j = joystick.value;
-      stage.updateBot(dtReal, j.active ? j.x : 0, j.active ? j.y : 0);
+      stage.updateBot(dtReal, j.active ? j.x : 0, j.active ? j.y : 0, boosting || joystick.boostHeld);
+      if (stage.landDenied) { stage.landDenied = false; ui.toast('下方有建筑，先飞开一点再降落', 'warn'); }
+      // grounded landing auto-disables the button state when a flight tier is lost etc.
+      if (!stage.botFlying && boosting) setBoost(false);
       if (autoPlace && buildMode) {
         const bt = stage.botTile();
         if (!lastBotTile || bt.x !== lastBotTile.x || bt.y !== lastBotTile.y) {
@@ -458,7 +511,7 @@ async function boot() {
   else if (outcome.source === 'backup') ui.toast('已从备份恢复', 'good');
 
   // expose for debugging / e2e
-  (window as any).__starloom = { get state() { return state; }, stage, ui, save, get buildMode() { return buildMode; }, get selected() { return selected; }, setBuildMode: (b: BuildingId | null) => { buildMode = b; refreshUI(); }, applyLoaded, onTap, getView, setDyson, refreshUI, joystick, get bot() { return { x: stage.botFx, y: stage.botFy }; }, get autoPlace() { return autoPlace; } };
+  (window as any).__starloom = { get state() { return state; }, stage, ui, save, get buildMode() { return buildMode; }, get selected() { return selected; }, setBuildMode: (b: BuildingId | null) => { buildMode = b; refreshUI(); }, applyLoaded, onTap, getView, setDyson, refreshUI, joystick, get bot() { return { x: stage.botFx, y: stage.botFy }; }, get autoPlace() { return autoPlace; }, get boosting() { return boosting; }, setBoost, flightTierNow, syncFlightTier };
 
   requestAnimationFrame((t) => { lastT = t; frame(t); });
 }

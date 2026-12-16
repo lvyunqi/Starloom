@@ -5,6 +5,7 @@ import {
   BUILDINGS,
   DIRS,
   EJECTOR_CAP,
+  HAND_RECIPES,
   ITEMS,
   MACHINE_IN_CAP,
   MACHINE_OUT_CAP,
@@ -86,6 +87,7 @@ export function newGame(seed = 20261216): GameState {
     flags: { victory: false, victoryAt: null, tutorial: true },
     stats: { placed: 0, removed: 0, delivered: 0, launched: 0 },
     events: [],
+    hand: null,
   };
   state.tiles[key(START_X, START_Y)] = {
     type: 'depot', x: START_X, y: START_Y, count: 0, pulse: 0,
@@ -485,6 +487,65 @@ export function tick(state: GameState, dt: number): void {
     state.active.remaining -= dt;
     if (state.active.remaining <= 0) completeResearch(state);
   }
+  if (state.hand) {
+    const h = state.hand;
+    h.remaining -= dt;
+    if (h.remaining <= 0) {
+      // finish one unit → add to inventory; start next queued unit if any
+      addItem(state, h.recipe);
+      state.events.push({ kind: 'craft', id: h.recipe });
+      if (h.queue > 0) {
+        // queue units were pre-paid; just start the next one
+        h.queue -= 1; h.remaining = h.total;
+      } else state.hand = null;
+    }
+  }
+}
+
+function addItem(state: GameState, id: ItemId): void {
+  state.inv[id] = (state.inv[id] ?? 0) + 1;
+}
+
+/** Can the player handcraft the given item right now? Returns whether the recipe is unlocked, affordable and its per-unit cost. */
+export function handcraftInfo(state: GameState, id: ItemId): { unlocked: boolean; have: boolean; time: number; in: Partial<Record<ItemId, number>>; need: TechId[] } | null {
+  const rec = HAND_RECIPES.find((r) => r.id === id);
+  if (!rec) return null;
+  const need = rec.need ?? [];
+  const okHech = need.every((n) => state.done.includes(n));
+  const have = Object.entries(rec.in).every(([k, n]) => (state.inv[k as ItemId] ?? 0) >= (n as number));
+  return { unlocked: okHech, have, time: rec.time, in: rec.in, need };
+}
+
+/** Start (or queue another unit of) handcrafting in the backpack. Ingredients are consumed immediately. */
+export function handcraft(state: GameState, id: ItemId): { ok: boolean; reason?: string } {
+  const info = handcraftInfo(state, id);
+  if (!info) return { ok: false, reason: '没有这个配方' };
+  if (!info.unlocked) return { ok: false, reason: '需要先完成对应科技' };
+  if (!info.have) return { ok: false, reason: '材料不足' };
+  if (state.hand && state.hand.recipe !== id) return { ok: false, reason: '背包正在合成其他物品' };
+  for (const [k, n] of Object.entries(info.in)) state.inv[k as ItemId] = (state.inv[k as ItemId] ?? 0) - (n as number);
+  if (state.hand) state.hand.queue += 1;
+  else state.hand = { recipe: id, remaining: info.time, total: info.time, queue: 0 };
+  return { ok: true };
+}
+
+/** Handcraft a batch of units; ingredients for every unit must be available. */
+export function handcraftMany(state: GameState, id: ItemId, units: number): { ok: boolean; made: number; reason?: string } {
+  let made = 0;
+  for (let i = 0; i < units; i++) {
+    const r = handcraft(state, id);
+    if (!r.ok) return { ok: false, made, reason: r.reason };
+    made++;
+  }
+  return { ok: true, made };
+}
+
+export function cancelHandcraft(state: GameState): void {
+  if (!state.hand) return;
+  const rec = HAND_RECIPES.find((r) => r.id === state.hand!.recipe);
+  const pending = state.hand.queue + 1; // current + queued
+  if (rec) for (const [k, n] of Object.entries(rec.in)) state.inv[k as ItemId] = (state.inv[k as ItemId] ?? 0) + (n as number) * pending;
+  state.hand = null;
 }
 
 /** Fast-forward helper used by offline progress and tests. */

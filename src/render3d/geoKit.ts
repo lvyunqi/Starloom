@@ -1,6 +1,7 @@
 // Procedural low-poly building and robot geometries for Starloom. Pure three.js.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 export const TILE_ALT = 0.35;
 
@@ -9,6 +10,8 @@ export const PAL = {
   white: 0xe9eef4, light: 0xbfcbd9, steel: 0x8899ad, slate: 0x51627a, dark: 0x263244,
   blue: 0x2f7bf0, cobalt: 0x1f4fa8, teal: 0x24b6c9, cyan: 0x53e6ff, orange: 0xff9a3c, amber: 0xffc457,
   red: 0xff5a4d, green: 0x4be08f, purple: 0x9b7bff, pink: 0xff6b9a, gold: 0xf2c14e, brick: 0x7b5148,
+  cream: 0xf2e4c8, rust: 0x994d38, navy: 0x152c55, gunmetal: 0x34404d, yellow: 0xf2bd38,
+  olive: 0x829b58, copper: 0xc87842, violet: 0x7655c7, silver: 0xd6e0e9, charcoal: 0x202933,
 };
 
 function setColor(g: THREE.BufferGeometry, hex: number, boost = 1): THREE.BufferGeometry {
@@ -37,8 +40,9 @@ function box(w: number, h: number, d: number, hex: number, pos: V3 = [0, 0, 0], 
   return paint(tf(new THREE.BoxGeometry(w, h, d), pos, rot), hex, boost);
 }
 /** Rounded box (bevelled style) for a softer, manufactured look. */
-function rbox(w: number, h: number, d: number, hex: number, pos: V3 = [0, 0, 0], rot?: V3, boost = 1, r = 0.35, seg = 2): THREE.BufferGeometry {
-  return paint(tf(new THREE.BoxGeometry(w, h, d), pos, rot), hex, boost);
+function rbox(w: number, h: number, d: number, hex: number, pos: V3 = [0, 0, 0], rot?: V3, boost = 1, r = 0.26): THREE.BufferGeometry {
+  const radius = Math.min(r, w * 0.45, h * 0.45, d * 0.45);
+  return paint(tf(new RoundedBoxGeometry(w, h, d, 1, radius), pos, rot), hex, boost);
 }
 function cyl(rt: number, rb: number, h: number, hex: number, pos: V3 = [0, 0, 0], rot?: V3, seg = 12, boost = 1): THREE.BufferGeometry {
   return paint(tf(new THREE.CylinderGeometry(rt, rb, h, seg), pos, rot), hex, boost);
@@ -51,6 +55,28 @@ function sph(r: number, hex: number, pos: V3 = [0, 0, 0], ws = 14, hs = 10, boos
 }
 function torus(R: number, r: number, hex: number, pos: V3 = [0, 0, 0], rot?: V3, boost = 1, rs = 8, ts = 20): THREE.BufferGeometry {
   return paint(tf(new THREE.TorusGeometry(R, r, rs, ts), pos, rot), hex, boost);
+}
+
+const sides = [-1, 1];
+const horizontal: V3 = [Math.PI / 2, 0, 0];
+
+/** Keep the trim and lamps in the same local frame as a moving or tilted assembly. */
+function place(parts: THREE.BufferGeometry[], pos: V3, rot: V3) {
+  return parts.map(g => tf(g, pos, rot));
+}
+
+function strut(a: V3, b: V3, radius: number, hex: number) {
+  const start = new THREE.Vector3(...a);
+  const axis = new THREE.Vector3(...b).sub(start);
+  const mid = start.addScaledVector(axis, 0.5);
+  return cyl(radius, radius, axis.length(), hex, undefined, undefined, 8)
+    .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize()))
+    .translate(mid.x, mid.y, mid.z);
+}
+
+/** Repeat a detail facing outwards from a vertical axis. */
+function radial(count: number, radius: number, detail: () => THREE.BufferGeometry) {
+  return Array.from({ length: count }, (_, i) => detail().translate(0, 0, radius).rotateY(i * 2 * Math.PI / count));
 }
 
 export interface BuildingKit {
@@ -79,189 +105,386 @@ export function getBuildingKit(): BuildingKit {
 
   // ---------------------------------------------------------------- miner
   bodies.miner = merge([
-    cyl(5.0, 5.4, 1.1, PAL.slate, [0, 0.55, 0], undefined, 10),
-    cyl(4.2, 4.6, 0.7, PAL.steel, [0, 1.45, 0], undefined, 10),
-    // drill tower with four struts
-    box(0.55, 5.6, 0.55, PAL.light, [-1.9, 4.3, -1.9]), box(0.55, 5.6, 0.55, PAL.light, [1.9, 4.3, -1.9]),
-    box(0.55, 5.6, 0.55, PAL.light, [-1.9, 4.3, 1.9]), box(0.55, 5.6, 0.55, PAL.light, [1.9, 4.3, 1.9]),
-    box(4.6, 0.7, 4.6, PAL.blue, [0, 7.1, 0]),
-    cyl(1.35, 1.0, 6.2, PAL.dark, [0, 4.4, 0], undefined, 10),
-    // helical bit rings
-    cyl(2.05, 1.25, 0.5, PAL.steel, [0, 2.0, 0], undefined, 10),
-    cyl(1.85, 1.1, 0.5, PAL.steel, [0, 3.1, 0], undefined, 10),
-    cyl(1.6, 0.95, 0.5, PAL.steel, [0, 4.2, 0], undefined, 10),
-    cone(1.05, 2.4, PAL.orange, [0, 8.6, 0], undefined, 10),
-    // ore chute toward +Z
-    box(2.2, 0.5, 3.4, PAL.dark, [0, 2.2, 4.2], [0.42, 0, 0]),
-    box(2.6, 1.9, 0.9, PAL.steel, [3.6, 1.6, 3.4], [0, 0.5, 0]),
+    cyl(4.95, 5.1, 1.1, PAL.charcoal, [0, 0.55, 0], undefined, 10),
+    cyl(4.2, 4.55, 0.7, PAL.gunmetal, [0, 1.45, 0], undefined, 10),
+    cyl(4.75, 4.75, 0.14, PAL.yellow, [0, 1.08, 0], undefined, 10),
+    cyl(4.05, 4.25, 0.18, PAL.steel, [0, 1.86, 0], undefined, 10),
+    cyl(2.36, 2.48, 0.14, PAL.charcoal, [0, 1.98, 0], undefined, 16),
+    ...radial(10, 4.07, () => box(1.26, 0.45, 0.76, PAL.yellow, [0, 1.49, 0])),
+    ...radial(10, 3.72, () => cyl(0.18, 0.18, 0.14, PAL.light, [0, 2, 0], undefined, 6)),
+    // Braced gantry and striped top crossmembers.
+    ...sides.flatMap(s => [
+      ...sides.flatMap(t => [
+        rbox(0.64, 5.22, 0.64, PAL.cream, [s * 1.9, 4.35, t * 1.9]),
+        rbox(0.95, 1.08, 0.95, PAL.yellow, [s * 1.9, 2.38, t * 1.9]),
+        box(0.83, 0.52, 0.83, PAL.dark, [s * 1.9, 6.44, t * 1.9]),
+        cyl(0.18, 0.18, 0.18, PAL.silver, [s * 1.86, 7.55, t * 1.86], undefined, 6),
+      ]),
+      strut([s * 2.12, 2.7, -1.9], [s * 2.12, 6.45, 1.9], 0.16, PAL.yellow),
+      ...Array.from({ length: 7 }, (_, i) => box(0.3, 0.62, 0.07, PAL.charcoal, [(i - 3) * 0.58, 7.1, s * 2.35], [0, 0, -0.48])),
+    ]),
+    rbox(4.8, 0.84, 4.7, PAL.yellow, [0, 7.1, 0], undefined, 1, 0.14),
+    rbox(3.22, 0.25, 3.22, PAL.charcoal, [0, 7.57, 0]),
+    cyl(1.34, 1.5, 0.5, PAL.steel, [0, 7.91, 0]),
+    cyl(1.11, 1.36, 0.46, PAL.yellow, [0, 8.37, 0]),
+    cone(0.86, 1.3, PAL.orange, [0, 9.15, 0]),
+    cyl(1.32, 0.91, 5, PAL.dark, [0, 4.3, 0]),
+    ...[2.32, 3.36, 4.4, 5.44].map((y, i) => cyl(1.96 - i * 0.13, 1.1, 0.52, i % 2 ? PAL.yellow : PAL.silver, [0, y, 0], [0, 0, 0.14])),
+    // Ribbed ore chute and access ladder.
+    ...place([
+      rbox(2.44, 0.44, 3.4, PAL.charcoal),
+      ...sides.map(s => box(0.22, 0.46, 3.26, PAL.yellow, [s * 1.1, 0.29, 0])),
+      ...Array.from({ length: 7 }, (_, i) => box(1.92, 0.1, 0.18, PAL.steel, [0, 0.23, (i - 3) * 0.45])),
+    ], [0, 2.34, 3.36], [0.36, 0, 0]),
+    ...[1.54, 2.26].map(x => box(0.12, 4.96, 0.15, PAL.dark, [x, 4.32, 2.34])),
+    ...Array.from({ length: 9 }, (_, i) => box(0.82, 0.11, 0.16, PAL.yellow, [1.9, 2.4 + i * 0.47, 2.4])),
+    cyl(0.1, 0.14, 1.66, PAL.slate, [-1.86, 8.29, -1.86], undefined, 8),
   ]);
   lights.miner = merge([
-    box(0.35, 2.2, 0.35, PAL.cyan, [2.45, 4.4, 0], undefined, 3.2),
-    box(0.35, 1.2, 0.35, PAL.cyan, [-2.45, 3.6, 0], undefined, 3.2),
-    torus(1.12, 0.14, PAL.amber, [0, 6.3, 0], undefined, 3.0, 6, 16),
+    ...sides.map(s => box(0.22, 2.56, 0.12, PAL.cyan, [s * 1.9, 4.48, -2.22], undefined, 3.2)),
+    torus(1.32, 0.13, PAL.amber, [0, 6.28, 0], horizontal, 3, 6, 16),
+    sph(0.21, PAL.orange, [-1.86, 9.19, -1.86], 8, 5, 3.4),
+    ...sides.map(s => box(0.14, 0.25, 0.18, PAL.cyan, [s * 1.11, 2.09, 5.02], undefined, 3)),
   ]);
 
   // ---------------------------------------------------------------- smelter
   bodies.smelter = merge([
-    rbox(8.0, 2.4, 8.0, PAL.brick, [0, 1.2, 0]),
-    box(7.2, 0.5, 7.2, PAL.steel, [0, 2.65, 0]),
-    // upper furnace housing
-    rbox(5.6, 2.6, 5.6, PAL.light, [0, 4.2, 0]),
-    box(5.0, 0.5, 5.0, PAL.blue, [0, 5.75, 0]),
-    // chimney
-    cyl(1.05, 1.3, 6.4, PAL.steel, [-2.2, 8.4, -2.2], undefined, 12),
-    torus(1.15, 0.28, PAL.dark, [-2.2, 11.4, -2.2], undefined, 1, 6, 16),
-    // pipes
-    cyl(0.42, 0.42, 4.2, PAL.orange, [2.9, 5.4, -2.0], [0, 0, 0], 8),
-    cyl(0.42, 0.42, 3.2, PAL.orange, [2.9, 7.1, -0.6], [Math.PI / 2, 0, 0], 8),
-    // side vents
-    box(0.5, 1.8, 2.2, PAL.slate, [-4.15, 1.5, 1.6]), box(0.5, 1.8, 2.2, PAL.slate, [4.15, 1.5, 1.6]),
-    // output ramp
-    box(1.9, 0.4, 2.8, PAL.dark, [0, 1.9, 5.1], [0.40, 0, 0]),
+    rbox(8.18, 0.56, 8.18, PAL.gunmetal, [0, 0.28, 0]),
+    rbox(8, 2.02, 8, PAL.rust, [0, 1.42, 0]),
+    rbox(7.48, 0.52, 7.48, PAL.copper, [0, 2.64, 0]),
+    rbox(5.6, 2.6, 5.6, PAL.brick, [0, 4.18, 0]),
+    rbox(5.98, 0.48, 5.98, PAL.cream, [0, 5.46, 0]),
+    rbox(5.48, 0.44, 5.48, PAL.gunmetal, [0, 5.87, 0]),
+    // Front firebox, hot roof vent and tapping apron.
+    rbox(3.72, 2.16, 0.46, PAL.dark, [0, 4.1, 2.88]),
+    rbox(3.22, 1.72, 0.25, PAL.copper, [0, 4.1, 3.17]),
+    ...[-0.91, 0, 0.91].map(x => box(0.14, 1.45, 0.15, PAL.charcoal, [x, 4.1, 3.43])),
+    cyl(1.4, 1.64, 0.46, PAL.rust, [0, 6.24, 0.66]),
+    torus(1.08, 0.2, PAL.dark, [0, 6.46, 0.66], horizontal, 1, 6, 16),
+    ...[-0.5, 0, 0.5].map(x => box(0.16, 0.14, 1.99, PAL.gunmetal, [x, 6.62, 0.66])),
+    rbox(2.74, 1.52, 0.35, PAL.charcoal, [0, 1.54, 4]),
+    ...place([
+      box(2.25, 0.25, 1.56, PAL.dark),
+      ...sides.map(s => box(0.22, 0.44, 1.56, PAL.copper, [s, 0.15, 0])),
+    ], [0, 1.32, 4.34], [0.38, 0, 0]),
+    ...sides.flatMap(s => [
+      rbox(0.56, 1.74, 3.3, PAL.gunmetal, [s * 4.12, 1.48, 1.35]),
+      ...[0.92, 1.28, 1.64, 2].map(y => box(0.26, 0.14, 2.75, PAL.steel, [s * 4.4, y, 1.35])),
+      ...sides.map(t => rbox(0.62, 2.45, 0.62, PAL.rust, [s * 2.61, 4.08, t * 2.61])),
+      ...[-1.38, 0, 1.38].map(z => box(0.28, 2.42, 0.24, PAL.copper, [s * 2.87, 4.05, z])),
+    ]),
+    // Banded stack with a recessed throat and a return pipe on the far side.
+    cyl(1.01, 1.33, 6.5, PAL.gunmetal, [-2.2, 8.4, -2.2], undefined, 16),
+    ...[6.45, 9.72, 10.92].map(y => cyl(1.36, 1.36, 0.34, PAL.rust, [-2.2, y, -2.2], undefined, 16)),
+    cyl(1.34, 1.1, 0.5, PAL.copper, [-2.2, 11.62, -2.2], undefined, 16),
+    cyl(1.19, 1.19, 0.12, PAL.charcoal, [-2.2, 11.89, -2.2], undefined, 16),
+    torus(1.2, 0.17, PAL.steel, [-2.2, 11.96, -2.2], horizontal, 1, 6, 16),
+    ...[-1.89, 1.6].flatMap(z => [
+      cyl(0.42, 0.42, 4.45, PAL.copper, [3.17, 5.01, z]),
+      sph(0.43, PAL.copper, [3.17, 7.22, z], 10, 6),
+      ...[3.05, 6.57].map(y => cyl(0.55, 0.55, 0.24, PAL.steel, [3.17, y, z])),
+    ]),
+    cyl(0.42, 0.42, 3.49, PAL.copper, [3.17, 7.22, -0.145], horizontal),
   ]);
   lights.smelter = merge([
-    box(4.6, 0.42, 0.3, PAL.orange, [0, 3.5, 2.83], undefined, 4.5),
-    box(4.6, 0.42, 0.3, PAL.orange, [0, 3.5, -2.83], undefined, 4.5),
-    box(0.3, 0.42, 4.6, PAL.orange, [2.83, 3.5, 0], undefined, 4.5),
-    box(0.3, 0.42, 4.6, PAL.orange, [-2.83, 3.5, 0], undefined, 4.5),
-    cyl(0.75, 0.75, 0.25, PAL.red, [0, 6.05, 0], undefined, 10, 3.6),
+    ...sides.flatMap(s => [
+      ...[3.44, 4.67].map(y => box(0.12, 0.23, 4.65, 0xff631d, [s * 2.81, y, 0], undefined, 3.9)),
+      box(4.6, 0.25, 0.14, PAL.orange, [0, 4.05 + s * 0.64, -2.82], undefined, 3.3),
+    ]),
+    box(2.78, 1.26, 0.1, 0xff5b18, [0, 4.1, 3.3], undefined, 3.6),
+    box(2.75, 0.42, 0.08, PAL.amber, [0, 3.83, 3.36], undefined, 3),
+    box(1.86, 0.36, 0.08, PAL.orange, [0, 1.86, 4.18], undefined, 3.6),
+    cyl(0.94, 0.94, 0.12, PAL.orange, [0, 6.47, 0.66], undefined, 16, 3.2),
+    torus(0.89, 0.08, 0xff541c, [-2.2, 11.96, -2.2], horizontal, 3.2, 5, 16),
   ]);
 
   // ---------------------------------------------------------------- assembler
   bodies.assembler = merge([
-    rbox(8.2, 2.2, 8.2, PAL.slate, [0, 1.1, 0]),
-    rbox(7.2, 0.9, 7.2, PAL.steel, [0, 2.65, 0]),
-    rbox(6.4, 1.5, 6.4, PAL.light, [0, 3.85, 0]),
-    // gear housing + gears
-    cyl(2.5, 2.5, 0.8, PAL.dark, [-1.8, 5.3, 0.4], undefined, 16),
-    cyl(2.15, 2.15, 0.5, PAL.gold, [-1.8, 5.85, 0.4], undefined, 16),
-    cyl(0.75, 0.75, 0.7, PAL.dark, [-1.8, 6.1, 0.4], undefined, 10),
-    cyl(1.75, 1.75, 0.8, PAL.dark, [2.0, 5.05, -0.2], undefined, 16),
-    cyl(1.45, 1.45, 0.5, PAL.cyan, [2.0, 5.55, -0.2], undefined, 16),
-    // robotic arm
-    box(0.6, 3.4, 0.6, PAL.light, [0.4, 6.1, -2.3], [0.35, 0, 0.3]),
-    box(2.4, 0.55, 0.55, PAL.orange, [1.5, 7.7, -1.7], [0, 0, -0.45]),
-    sph(0.55, PAL.dark, [2.65, 7.15, -1.7], 10, 8),
-    // side cooler fins
-    box(0.9, 2.2, 3.0, PAL.steel, [-4.4, 2.0, 0]), box(0.9, 2.2, 3.0, PAL.steel, [4.4, 2.0, 0]),
+    rbox(8.2, 0.56, 8.2, PAL.dark, [0, 0.28, 0]),
+    rbox(8.2, 1.7, 8.2, PAL.navy, [0, 1.34, 0]),
+    rbox(7.62, 0.44, 7.62, PAL.cobalt, [0, 2.42, 0]),
+    rbox(7.25, 0.18, 7.25, PAL.gold, [0, 2.72, 0]),
+    rbox(7.05, 1.46, 7.05, PAL.cream, [0, 3.52, 0]),
+    rbox(6.66, 0.2, 6.66, PAL.cobalt, [0, 4.33, 0]),
+    ...sides.flatMap(s => [
+      rbox(0.34, 1.5, 3.7, PAL.slate, [s * 3.8, 2.0, 0]),
+      ...[-1.24, 1.24].map(z => rbox(0.12, 1.04, 1.65, PAL.silver, [s * 3.99, 2.03, z])),
+      ...sides.map(t => rbox(1.2, 0.45, 0.7, PAL.gunmetal, [s * 2.95, 2.0, t * 2.9])),
+    ]),
+    ...[-1.8, 2].flatMap((x, i): THREE.BufferGeometry[] => [
+      cyl(i ? 1.72 : 2.28, i ? 1.72 : 2.28, 0.65, PAL.dark, [x, 5.06, i ? -0.35 : 0.32], undefined, 16),
+      cyl(i ? 1.94 : 2.46, i ? 1.94 : 2.46, 0.26, i ? PAL.cobalt : PAL.copper, [x, 5.44, i ? -0.35 : 0.32], undefined, 16),
+      torus(i ? 1.28 : 1.79, 0.11, PAL.gold, [x, 5.61, i ? -0.35 : 0.32], horizontal, 1, 8, 20),
+      ...Array.from({ length: 8 }, (_, j) => {
+        const a = j * Math.PI / 4;
+        return cyl(0.12, 0.12, 0.16, PAL.silver, [x + Math.sin(a) * (i ? 1.57 : 1.99), 5.59, (i ? -0.35 : 0.32) + Math.cos(a) * (i ? 1.57 : 1.99)], undefined, 8);
+      }),
+    ]),
+    cyl(0.73, 0.82, 0.94, PAL.slate, [-1.8, 5.75, 0.32], undefined, 12),
+    cyl(0.44, 0.44, 0.52, PAL.gold, [-1.8, 6.45, 0.32], undefined, 12),
+    // Shoulder plates and cable loops on the articulated arm.
+    ...place([
+      rbox(0.78, 2.7, 0.78, PAL.silver, [0, 1.35, 0]),
+      cyl(0.52, 0.52, 0.38, PAL.gold, [0, 0.22, 0], horizontal),
+      cyl(0.48, 0.48, 0.24, PAL.dark, [0, 2.5, 0], horizontal),
+    ], [0.38, 5.65, -2.2], [0, 0, 0.28]),
+    ...place([
+      rbox(0.66, 2.52, 0.68, PAL.copper, [0, 1.26, 0]),
+      box(0.14, 1.88, 0.7, PAL.gold, [0, 1.28, 0]),
+      torus(0.45, 0.12, PAL.silver, [0, 0.23, 0], horizontal, 1, 6, 12),
+    ], [1.36, 6.95, -1.74], [0, 0, -0.45]),
+    sph(0.56, PAL.charcoal, [2.45, 6.34, -1.74], 12, 8),
+    cyl(0.52, 0.52, 0.2, PAL.copper, [2.45, 6.36, -1.74], horizontal, 12),
+    ...sides.flatMap((s): THREE.BufferGeometry[] => [
+      rbox(0.9, 2.3, 3.1, PAL.gunmetal, [s * 4.33, 1.88, 0]),
+      ...[-1.2, -0.6, 0, 0.6, 1.2].map(z => rbox(0.16, 1.94, 0.22, PAL.silver, [s * 4.82, 1.91, z])),
+      box(0.64, 0.3, 0.22, PAL.cobalt, [s * 4.34, 3.14, 1.2]),
+    ]),
+    ...[-2.4, 2.4].flatMap(x => [-2.4, 2.4].map(z => sph(0.12, PAL.gold, [x, 4.52, z], 8, 5))),
   ]);
   lights.assembler = merge([
-    torus(1.75, 0.13, PAL.cyan, [2.0, 5.85, -0.2], [-Math.PI / 2, 0, 0], 3.0, 6, 20),
-    box(5.2, 0.22, 0.25, PAL.cyan, [0, 4.65, 3.25], undefined, 3.0),
-    sph(0.35, PAL.amber, [2.75, 7.15, -1.7], 8, 6, 3.2),
+    torus(1.88, 0.12, PAL.cyan, [2, 5.68, -0.35], horizontal, 3, 6, 20),
+    ...sides.flatMap(s => [
+      box(5.3, 0.2, 0.22, PAL.cyan, [0, 4.17, s * 3.6], undefined, 3),
+      ...[-1.2, 0, 1.2].map(x => sph(0.16, PAL.amber, [x, 2.55, s * 3.94], 8, 6, 3.2)),
+    ]),
+    sph(0.32, PAL.cyan, [2.45, 6.36, -2.05], 8, 6, 3.6),
+    sph(0.2, PAL.amber, [2.7, 5.72, -1.74], 8, 6, 3.2),
   ]);
 
   // ---------------------------------------------------------------- lab
   bodies.lab = merge([
-    rbox(8.0, 2.0, 8.0, PAL.slate, [0, 1.0, 0]),
-    rbox(6.8, 1.2, 6.8, PAL.light, [0, 2.6, 0]),
-    cyl(3.0, 3.3, 2.0, PAL.steel, [0, 4.1, 0], undefined, 20),
-    cyl(2.6, 2.6, 0.5, PAL.cobalt, [0, 5.35, 0], undefined, 20),
-    // orbit rings (two tilted)
-    torus(2.6, 0.22, PAL.gold, [0, 7.8, 0], [1.15, 0.3, 0], 1, 8, 28),
-    torus(2.6, 0.22, PAL.cyan, [0, 7.8, 0], [1.15, 1.9, 0.4], 1, 8, 28),
-    // corner pylons
-    box(0.8, 3.8, 0.8, PAL.steel, [-3.2, 4.3, -3.2]), box(0.8, 3.8, 0.8, PAL.steel, [3.2, 4.3, -3.2]),
-    box(0.8, 3.8, 0.8, PAL.steel, [-3.2, 4.3, 3.2]), box(0.8, 3.8, 0.8, PAL.steel, [3.2, 4.3, 3.2]),
+    rbox(8, 0.54, 8, PAL.navy, [0, 0.27, 0]),
+    rbox(8, 1.18, 8, PAL.dark, [0, 1.13, 0]),
+    rbox(7.38, 0.25, 7.38, PAL.cobalt, [0, 1.8, 0]),
+    ...sides.flatMap(s => [
+      rbox(6.8, 0.28, 0.52, PAL.silver, [0, 2.0, s * 3.31]),
+      ...sides.map(t => cyl(0.3, 0.36, 0.26, PAL.gold, [s * 3.43, 2.1, t * 3.43], undefined, 10)),
+    ]),
+    cyl(3.3, 3.54, 0.72, PAL.teal, [0, 2.36, 0], undefined, 20),
+    cyl(3.12, 3.3, 1.78, PAL.gunmetal, [0, 3.62, 0], undefined, 20),
+    cyl(3.38, 3.38, 0.2, PAL.silver, [0, 4.57, 0], undefined, 20),
+    cyl(2.88, 2.88, 0.54, PAL.navy, [0, 4.92, 0], undefined, 20),
+    cyl(2.56, 2.62, 0.48, PAL.violet, [0, 5.34, 0], undefined, 20),
+    torus(2.8, 0.08, PAL.copper, [0, 5.26, 0], horizontal, 1, 8, 28),
+    // Raised pylon stems and illuminated instrument sockets.
+    ...[[-3.2, -3.2], [3.2, -3.2], [-3.2, 3.2], [3.2, 3.2]].flatMap(([x, z]) => [
+      rbox(0.96, 0.24, 0.96, PAL.steel, [x, 0.66, z]),
+      rbox(0.72, 3.32, 0.72, PAL.silver, [x, 4.58, z]),
+      box(0.16, 2.5, 0.16, PAL.violet, [x, 4.62, z]),
+      sph(0.18, PAL.gold, [x, 6.34, z], 8, 6),
+    ]),
+    // Three interleaved, broad alloy hoops around the floating core.
+    torus(2.6, 0.15, PAL.copper, [0, 7.74, 0], [1.15, 0.3, 0], 1, 8, 36),
+    torus(2.6, 0.13, PAL.violet, [0, 7.74, 0], [1.15, 1.9, 0.4], 1, 8, 36),
+    torus(2.35, 0.09, PAL.teal, [0, 7.74, 0], [0.35, 0.8, 0.2], 1, 8, 32),
+    ...radial(8, 2.95, () => box(0.28, 1.1, 0.4, PAL.dark, [0, 3.4, 0])),
+    ...radial(8, 3.1, () => cyl(0.1, 0.1, 0.12, PAL.silver, [0, 2.44, 0], undefined, 8)),
+    box(0.12, 2.1, 0.12, PAL.copper, [3.68, 4.25, 1.85]),
+    box(0.12, 0.9, 0.12, PAL.copper, [3.68, 5.72, 1.85]),
+    cyl(0.25, 0.25, 0.38, PAL.slate, [3.68, 6.29, 1.85]),
   ]);
   lights.lab = merge([
-    sph(1.95, PAL.purple, [0, 7.8, 0], 18, 12, 2.2),
-    sph(0.7, 0xcfe6ff, [0.5, 8.3, 1.1], 10, 8, 2.6),
-    box(0.3, 1.5, 0.3, PAL.purple, [0, 4.6, 3.3], undefined, 2.6),
-    torus(3.05, 0.12, PAL.cyan, [0, 3.15, 0], [Math.PI / 2, 0, 0], 2.6, 6, 24),
+    sph(1.76, PAL.violet, [0, 7.74, 0], 20, 14, 2.55),
+    sph(0.62, 0xe6f5ff, [0.45, 8.17, 0.86], 12, 8, 2.8),
+    torus(0.9, 0.085, PAL.pink, [0, 7.74, 0], [1.2, 0.4, 0], 2.8, 6, 22),
+    ...sides.map(s => box(6.05, 0.08, 0.08, PAL.cyan, [0, 2.32, s * 3.93], undefined, 2.7)),
+    ...[[-3.2, -3.2], [3.2, -3.2], [-3.2, 3.2], [3.2, 3.2]].map(([x, z]) => sph(0.22, PAL.cyan, [x, 6.45, z], 8, 6, 3)),
+    sph(0.16, PAL.cyan, [3.68, 6.58, 1.85], 8, 6, 2.8),
   ]);
 
   // ---------------------------------------------------------------- wind turbine (tower only)
   bodies.wind = merge([
-    cyl(1.9, 2.3, 1.2, PAL.slate, [0, 0.6, 0], undefined, 12),
-    cyl(1.1, 1.9, 1.6, PAL.light, [0, 1.9, 0], undefined, 12),
-    cyl(0.62, 0.95, 13.0, PAL.white, [0, 8.6, 0], undefined, 12),
-    cyl(0.75, 0.75, 0.5, PAL.blue, [0, 7.2, 0], undefined, 12),
-    cyl(0.75, 0.75, 0.5, PAL.teal, [0, 3.4, 0], undefined, 12),
-    rbox(1.9, 1.7, 3.4, PAL.light, [0, 15.6, 0.4], undefined, 1, 0.3),
-    rbox(1.6, 1.4, 1.2, PAL.blue, [0, 15.6, -1.4], undefined, 1, 0.3),
-    cyl(0.6, 0.6, 1.3, PAL.dark, [0, 15.6, 2.3], [Math.PI / 2, 0, 0], 12),
+    cyl(1.9, 2.3, 1.2, PAL.slate, [0, 0.6, 0], undefined, 16),
+    cyl(1.08, 1.9, 1.6, PAL.silver, [0, 1.94, 0], undefined, 16),
+    cyl(1.96, 1.96, 0.2, PAL.teal, [0, 1.15, 0], undefined, 16),
+    ...radial(8, 1.96, () => box(0.4, 0.66, 0.42, PAL.light, [0, 0.4, 0])),
+    rbox(1.04, 1.64, 0.85, PAL.white, [0, 1.75, 1.42]),
+    rbox(0.72, 1.2, 0.14, PAL.navy, [0, 1.77, 1.84]),
+    cyl(0.62, 0.95, 13, PAL.white, [0, 8.6, 0], undefined, 16),
+    ...[3.4, 7.2, 11.4].flatMap((y, i) => [
+      cyl(1 - i * 0.1, 1 - i * 0.1, 0.46, PAL.teal, [0, y, 0], undefined, 16),
+      cyl(0.99 - i * 0.1, 0.99 - i * 0.1, 0.12, PAL.slate, [0, y - 0.27, 0], undefined, 16),
+    ]),
+    // The ladder follows the taper on the service side of the tower.
+    ...sides.map(s => strut([s * 0.3, 2.45, -1.04], [s * 0.3, 14.9, -0.73], 0.055, PAL.steel)),
+    ...Array.from({ length: 22 }, (_, i) => box(0.66, 0.085, 0.1, PAL.slate, [0, 2.7 + i * 0.56, -1.03 + i * 0.014])),
+    cyl(1, 0.8, 0.72, PAL.slate, [0, 14.7, 0]),
+    rbox(1.98, 1.74, 3.5, PAL.white, [0, 15.6, 0.34], undefined, 1, 0.36),
+    rbox(1.74, 1.52, 1.45, PAL.teal, [0, 15.6, -1.38]),
+    ...sides.flatMap(s => [
+      box(0.12, 0.32, 2.56, PAL.teal, [s * 0.96, 15.44, 0.28]),
+      ...[-1.83, -1.57, -1.31].map(z => box(0.14, 0.74, 0.14, PAL.navy, [s * 0.86, 15.57, z], [0.2, 0, 0])),
+    ]),
+    cyl(0.61, 0.74, 0.9, PAL.dark, [0, 15.6, 2.28], horizontal),
+    cyl(0.32, 0.38, 0.24, PAL.slate, [0, 16.5, 0.3]),
   ]);
   lights.wind = merge([
-    sph(0.32, PAL.red, [0, 16.75, 0.3], 8, 6, 3.2),
-    box(0.22, 1.6, 0.22, PAL.cyan, [0, 12.4, 0.7], undefined, 2.4),
+    sph(0.32, PAL.orange, [0, 16.75, 0.3], 8, 6, 3.2),
+    box(0.44, 0.14, 0.08, PAL.cyan, [0, 2.08, 1.92], undefined, 2.8),
+    ...sides.map(s => box(0.08, 0.14, 1.38, PAL.cyan, [s * 1.02, 15.44, 0.62], undefined, 2.9)),
+    torus(0.91, 0.064, PAL.cyan, [0, 7.2, 0], horizontal, 2.4, 5, 16),
   ]);
-  const bladeParts: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 3; i++) {
-    const b = merge([
-      box(0.85, 6.6, 0.22, PAL.white, [0, 3.6, 0]),
-      box(0.5, 2.0, 0.3, PAL.blue, [0, 6.6, 0]),
-    ]);
-    b.rotateZ((i * 2 * Math.PI) / 3);
-    bladeParts.push(b);
+
+  // Sweep and narrow each blade continuously through the painted tip bands.
+  function bladeSection(start: number, end: number, hex: number) {
+    const g = box(1, end - start, 0.22, hex, [0, (start + end) / 2, 0]);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const t = (p.getY(i) - 1.2) / 5.25;
+      const chord = 1.12 - t * 0.74;
+      const offset = p.getX(i) * chord;
+      p.setX(i, offset + t * 0.54);
+      p.setZ(i, p.getZ(i) + offset * 0.24);
+    }
+    g.computeVertexNormals();
+    return g;
   }
-  bladeParts.push(cyl(0.95, 0.95, 0.9, PAL.steel, [0, 0, 0], [Math.PI / 2, 0, 0], 12));
-  const blades = merge(bladeParts);
+  const blades = merge([
+    ...[0, 1, 2].flatMap(i => place([
+      cyl(0.34, 0.24, 0.98, PAL.steel, [0, 1, 0]),
+      cyl(0.39, 0.39, 0.22, PAL.teal, [0, 1.13, 0]),
+      bladeSection(1.22, 5.14, PAL.white),
+      bladeSection(5.14, 5.92, PAL.teal),
+      bladeSection(5.92, 6.14, PAL.white),
+      bladeSection(6.14, 6.45, PAL.orange),
+    ], [0, 0, 0], [0, 0, i * 2 * Math.PI / 3])),
+    cyl(0.88, 1, 0.84, PAL.orange, [0, 0, 0], horizontal, 16),
+    cyl(0.42, 0.7, 0.34, PAL.white, [0, 0, 0.56], horizontal, 16),
+    cyl(0.27, 0.27, 0.1, PAL.teal, [0, 0, 0.74], horizontal, 12),
+  ]);
 
   // ---------------------------------------------------------------- solar panel
+  const panelCenter: V3 = [0, 4.6, 0];
+  const panelTilt: V3 = [-0.45, 0, 0];
+  const cells: THREE.BufferGeometry[] = [];
+  for (let col = 0; col < 8; col++) {
+    for (let row = 0; row < 4; row++) {
+      const x = (col - 3.5) * 1.15;
+      const z = (row - 1.5) * 1.56;
+      const blue = [0x143979, 0x214995, 0x173572, 0x1e418b][(col + row * 3) % 4];
+      cells.push(rbox(1.1, 0.1, 1.49, blue, [x, 0.213, z]));
+    }
+  }
   bodies.solar = merge([
-    rbox(3.2, 0.6, 3.2, PAL.slate, [0, 0.3, 0]),
-    cyl(0.42, 0.6, 3.2, PAL.light, [0, 1.8, 0], undefined, 10),
-    // panel frame (tilted toward +Z)
-    rbox(10.0, 0.35, 7.2, PAL.light, [0, 4.6, 0], [-0.45, 0, 0]),
-    rbox(9.2, 0.2, 6.4, PAL.cobalt, [0, 4.85, 0.12], [-0.45, 0, 0]),
-    // grid lines on panel
-    box(0.14, 0.16, 6.2, PAL.cyan, [-3.2, 4.96, 0.17], [-0.45, 0, 0]),
-    box(0.14, 0.16, 6.2, PAL.cyan, [0, 4.96, 0.17], [-0.45, 0, 0]),
-    box(0.14, 0.16, 6.2, PAL.cyan, [3.2, 4.96, 0.17], [-0.45, 0, 0]),
-    box(0.2, 0.2, 3.6, PAL.dark, [0, 3.3, 1.3], [0.6, 0, 0]),
+    rbox(3.2, 0.6, 3.2, PAL.navy, [0, 0.3, 0]),
+    cyl(1.04, 1.3, 0.35, PAL.slate, [0, 0.74, 0]),
+    cyl(0.42, 0.66, 3.3, PAL.silver, [0, 2.47, 0]),
+    cyl(0.72, 0.72, 0.24, PAL.orange, [0, 1.1, 0]),
+    ...sides.map(s => strut([0, 1.8, 0], [s * 1.75, 4.02, 0], 0.13, PAL.steel)),
+    rbox(1.06, 0.54, 0.6, PAL.light, [0.84, 0.82, 1.16]),
+    ...place([
+      // Drive axle and underside spars support the two banks of cells.
+      cyl(0.45, 0.45, 4.4, PAL.dark, [0, -0.55, 0], [0, 0, Math.PI / 2]),
+      rbox(10, 0.34, 7.2, PAL.silver),
+      box(9.46, 0.07, 6.52, PAL.navy, [0, 0.16, 0]),
+      ...cells,
+      ...Array.from({ length: 8 }, (_, i) => box(0.029, 0.018, 6.15, 0x78a3d0, [(i - 3.5) * 1.15, 0.267, 0])),
+      ...[-2.3, 0, 2.3].map(x => box(0.085, 0.14, 6.48, PAL.light, [x, 0.225, 0])),
+      ...sides.flatMap(s => [
+        rbox(0.32, 0.4, 5.86, PAL.slate, [s * 1.9, -0.32, 0]),
+        box(9.44, 0.16, 0.14, PAL.steel, [0, 0.2, s * 3.22]),
+        rbox(0.4, 0.44, 1.26, PAL.teal, [s * 4.83, 0, 0]),
+        ...sides.map(t => box(0.75, 0.1, 0.34, PAL.orange, [s * 4.47, 0.18, t * 3.39])),
+      ]),
+    ], panelCenter, panelTilt),
   ]);
   lights.solar = merge([
-    box(8.2, 0.08, 0.2, PAL.teal, [0, 5.2, 2.8], [-0.45, 0, 0], 1.8),
-    sph(0.2, PAL.green, [0.9, 0.65, 1.3], 6, 5, 2.6),
+    box(0.58, 0.16, 0.08, PAL.green, [0.84, 0.83, 1.46], undefined, 2.5),
+    ...place(sides.flatMap(s => [
+      box(5.85, 0.075, 0.11, PAL.cyan, [0, 0.18, s * 3.42], undefined, 2.1),
+      box(0.14, 0.08, 0.86, PAL.cyan, [s * 4.84, 0.22, 0], undefined, 2.6),
+    ]), panelCenter, panelTilt),
   ]);
 
   // ---------------------------------------------------------------- depot
   bodies.depot = merge([
-    rbox(10.6, 1.2, 10.6, PAL.slate, [0, 0.6, 0]),
-    rbox(9.4, 3.6, 9.4, PAL.steel, [0, 3.0, 0]),
+    rbox(10.2, 1.2, 10.2, PAL.gunmetal, [0, 0.6, 0]),
+    rbox(9.4, 3.6, 9.4, PAL.cream, [0, 3.0, 0]),
     rbox(9.8, 0.8, 9.8, PAL.blue, [0, 5.2, 0]),
-    rbox(8.4, 0.6, 8.4, PAL.light, [0, 5.9, 0]),
+    rbox(8.4, 0.6, 8.4, PAL.silver, [0, 5.9, 0]),
+    // lower bumper, corner guards and wall panels
+    rbox(9.6, 0.18, 9.6, PAL.copper, [0, 1.24, 0]),
+    ...[-4.1, 4.1].flatMap((x) => [
+      rbox(0.3, 2.5, 1.3, PAL.gunmetal, [x, 3.0, -2.9]),
+      rbox(0.3, 2.5, 1.3, PAL.gunmetal, [x, 3.0, 2.9]),
+    ]),
+    ...[-2.0, 0, 2.0].flatMap((x) => [
+      rbox(1.5, 1.8, 0.12, PAL.olive, [x, 3.0, 4.72]),
+      box(0.08, 1.4, 0.08, PAL.cream, [x - 0.48, 3.0, 4.81]),
+      box(0.08, 1.4, 0.08, PAL.cream, [x + 0.48, 3.0, 4.81]),
+    ]),
     // cargo crates on roof
-    box(2.2, 1.4, 2.2, PAL.orange, [-2.6, 6.9, -2.4]), box(1.7, 1.0, 1.7, PAL.amber, [2.4, 6.7, -2.0]),
-    box(2.0, 1.2, 2.0, PAL.teal, [2.6, 6.8, 2.4]), box(1.5, 0.9, 1.5, PAL.white, [-2.2, 6.65, 2.4]),
+    rbox(2.2, 1.4, 2.2, PAL.copper, [-2.6, 6.9, -2.4]), rbox(1.7, 1.0, 1.7, PAL.yellow, [2.4, 6.7, -2.0]),
+    rbox(2.0, 1.2, 2.0, PAL.olive, [2.6, 6.8, 2.4]), rbox(1.5, 0.9, 1.5, PAL.cream, [-2.2, 6.65, 2.4]),
+    ...[[-2.6, 6.9, -2.4, 2.2, 1.4], [2.4, 6.7, -2.0, 1.7, 1.0], [2.6, 6.8, 2.4, 2.0, 1.2]].flatMap(([x, y, z, w, h]) => [
+      box(0.12, h * 0.72, 0.12, PAL.dark, [x - w * 0.36, y, z + w * 0.51]),
+      box(0.12, h * 0.72, 0.12, PAL.dark, [x + w * 0.36, y, z + w * 0.51]),
+      box(w * 0.72, 0.1, 0.1, PAL.gold, [x, y, z + w * 0.53]),
+    ]),
     // front loading bay
-    box(5.2, 0.5, 1.9, PAL.dark, [0, 1.3, 5.4], [0.3, 0, 0]),
+    rbox(5.2, 0.5, 1.9, PAL.dark, [0, 1.3, 4.15], [0.3, 0, 0]),
+    box(4.4, 0.08, 1.45, PAL.yellow, [0, 1.58, 4.15], [0.3, 0, 0]),
     box(5.6, 2.6, 0.4, PAL.cobalt, [0, 2.9, 4.75]),
+    rbox(4.6, 2.1, 0.14, PAL.gunmetal, [0, 2.9, 4.99]),
+    ...[-1.6, 0, 1.6].map((x) => box(0.12, 1.7, 0.08, PAL.silver, [x, 2.9, 5.08])),
     // gantry crane
     cyl(0.22, 0.22, 5.6, PAL.gold, [3.9, 6.7, 0.6], [0, 0, 0], 8),
-    box(4.4, 0.3, 0.3, PAL.gold, [1.9, 9.3, 0.6]), box(0.3, 1.2, 0.3, PAL.dark, [-0.1, 8.6, 0.6]),
-    box(1.2, 0.7, 0.7, PAL.orange, [-0.1, 7.8, 0.6]),
+    box(4.4, 0.3, 0.3, PAL.gold, [1.9, 9.3, 0.6]), box(0.3, 1.2, 0.3, PAL.gunmetal, [-0.1, 8.6, 0.6]),
+    box(1.2, 0.7, 0.7, PAL.copper, [-0.1, 7.8, 0.6]),
+    cyl(0.12, 0.12, 1.05, PAL.silver, [-0.1, 7.1, 0.6], undefined, 8),
+    torus(0.34, 0.1, PAL.gold, [-0.1, 6.48, 0.6], [Math.PI / 2, 0, 0], 1, 6, 12),
+    box(0.12, 0.18, 0.12, PAL.gold, [-0.1, 6.34, 0.6]),
   ]);
   lights.depot = merge([
-    box(4.6, 0.28, 0.2, PAL.amber, [0, 1.75, 5.98], undefined, 3.0),
+    box(4.6, 0.2, 0.12, PAL.amber, [0, 1.75, 4.99], undefined, 3.6),
     sph(0.3, PAL.amber, [-4.3, 5.7, -4.3], 8, 6, 3.0),
     sph(0.3, PAL.amber, [4.3, 5.7, -4.3], 8, 6, 3.0),
     sph(0.3, PAL.amber, [-4.3, 5.7, 4.3], 8, 6, 3.0),
     sph(0.3, PAL.amber, [4.3, 5.7, 4.3], 8, 6, 3.0),
+    ...[-1.5, 1.5].map((x) => sph(0.18, PAL.cyan, [x, 5.55, 4.85], 8, 6, 2.8)),
   ]);
 
   // ---------------------------------------------------------------- ejector
   bodies.ejector = merge([
-    cyl(5.0, 5.6, 1.3, PAL.slate, [0, 0.65, 0], undefined, 8),
-    rbox(5.4, 2.0, 5.4, PAL.steel, [0, 2.3, 0]),
-    rbox(4.0, 1.0, 4.0, PAL.blue, [0, 3.8, 0]),
+    cyl(4.9, 5.1, 1.3, PAL.charcoal, [0, 0.65, 0], undefined, 8),
+    cyl(4.4, 4.4, 0.16, PAL.gold, [0, 1.35, 0], undefined, 8),
+    rbox(5.2, 2.0, 5.2, PAL.gunmetal, [0, 2.3, 0]),
+    rbox(4.0, 1.0, 4.0, PAL.navy, [0, 3.8, 0]),
+    rbox(3.4, 0.16, 3.4, PAL.copper, [0, 4.38, 0]),
     // rail cannon tube tilted up toward +Z
-    cyl(1.45, 1.9, 13.0, PAL.light, [0, 8.7, 1.9], [0.62, 0, 0], 14),
-    cyl(1.6, 1.6, 0.8, PAL.orange, [0, 12.4, 5.9], [0.62, 0, 0], 14),
-    cyl(1.0, 1.0, 0.5, PAL.dark, [0, 12.78, 6.6], [0.62, 0, 0], 14),
+    cyl(1.45, 1.65, 13.0, PAL.silver, [0, 8.7, 0], [0.62, 0, 0], 14),
+    cyl(1.62, 1.62, 0.8, PAL.gold, [0, 13.42, 3.37], [0.62, 0, 0], 14),
+    cyl(1.08, 1.08, 0.5, PAL.charcoal, [0, 13.95, 3.75], [0.62, 0, 0], 14),
+    // paired accelerator rails and barrel heat fins
+    box(0.18, 10.8, 0.2, PAL.gold, [-1.4, 8.7, 0], [0.62, 0, 0]),
+    box(0.18, 10.8, 0.2, PAL.gold, [1.4, 8.7, 0], [0.62, 0, 0]),
+    ...[-1.0, -0.35, 0.35, 1.0].map((y) => rbox(3.35, 0.14, 0.18, PAL.gunmetal, [0, y + 8.7, y * 0.714], [0.62, 0, 0], 1, 0.06)),
+    ...[-1.5, 1.5].flatMap((x) => [
+      cyl(0.22, 0.22, 0.24, PAL.silver, [x, 5.1, -0.2], undefined, 8),
+      cyl(0.22, 0.22, 0.24, PAL.silver, [x, 5.1, 0.9], undefined, 8),
+    ]),
     // recoil pistons
-    cyl(0.3, 0.3, 5.2, PAL.steel, [-1.7, 5.4, 0.3], [0.62, 0, 0], 8),
-    cyl(0.3, 0.3, 5.2, PAL.steel, [1.7, 5.4, 0.3], [0.62, 0, 0], 8),
+    cyl(0.3, 0.3, 5.2, PAL.silver, [-1.7, 5.4, 0.3], [0.62, 0, 0], 8),
+    cyl(0.3, 0.3, 5.2, PAL.silver, [1.7, 5.4, 0.3], [0.62, 0, 0], 8),
+    ...[-1.7, 1.7].flatMap((x) => [
+      cyl(0.46, 0.46, 0.2, PAL.gold, [x, 3.2, 0.3], [0.62, 0, 0], 8),
+      cyl(0.46, 0.46, 0.2, PAL.gold, [x, 7.6, 0.3], [0.62, 0, 0], 8),
+    ]),
     // side stabilizers
-    box(1.2, 2.4, 3.0, PAL.steel, [-3.0, 1.6, 0]), box(1.2, 2.4, 3.0, PAL.steel, [3.0, 1.6, 0]),
+    rbox(1.2, 2.4, 3.0, PAL.gunmetal, [-3.0, 1.6, 0]), rbox(1.2, 2.4, 3.0, PAL.gunmetal, [3.0, 1.6, 0]),
+    box(1.5, 0.16, 0.3, PAL.gold, [-3.0, 2.6, 0]), box(1.5, 0.16, 0.3, PAL.gold, [3.0, 2.6, 0]),
+    ...[-3.7, 3.7].map((x) => box(0.14, 1.0, 0.14, PAL.silver, [x, 3.6, 0.8])),
   ]);
   lights.ejector = merge([
-    torus(1.62, 0.2, PAL.cyan, [0, 6.6, 1.36], [0.62 + Math.PI / 2, 0, 0], 3.2, 8, 22),
-    torus(1.55, 0.18, PAL.cyan, [0, 9.4, 3.35], [0.62 + Math.PI / 2, 0, 0], 3.2, 8, 22),
-    torus(1.62, 0.22, PAL.amber, [0, 12.05, 5.35], [0.62 + Math.PI / 2, 0, 0], 3.4, 8, 22),
+    torus(1.48, 0.16, PAL.cyan, [0, 6.6, -1.5], [0.62 + Math.PI / 2, 0, 0], 3.4, 8, 22),
+    torus(1.48, 0.16, PAL.cyan, [0, 9.4, 0.5], [0.62 + Math.PI / 2, 0, 0], 3.4, 8, 22),
+    torus(1.5, 0.18, PAL.amber, [0, 13.48, 3.41], [0.62 + Math.PI / 2, 0, 0], 3.8, 8, 22),
+    box(0.2, 9.4, 0.12, PAL.cyan, [-1.45, 8.7, 0], [0.62, 0, 0], 2.8),
+    box(0.2, 9.4, 0.12, PAL.cyan, [1.45, 8.7, 0], [0.62, 0, 0], 2.8),
     box(0.3, 1.2, 0.3, PAL.red, [-3.0, 3.3, 1.2], undefined, 2.8),
     box(0.3, 1.2, 0.3, PAL.red, [3.0, 3.3, 1.2], undefined, 2.8),
+    ...[-1.35, 1.35].map((x) => sph(0.2, PAL.cyan, [x, 4.0, 1.9], 8, 6, 3.0)),
   ]);
 
   kitCache = { bodies, lights, blades, bladeHub: new THREE.Vector3(0, 15.6, 2.9) };

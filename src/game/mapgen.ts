@@ -23,7 +23,7 @@ export function generateMap(seed = 20261216): GeneratedMap {
   const W = MAP_W;
   const H = MAP_H;
   const res: Array<ItemId | null> = new Array(W * H).fill(null);
-  // Ore fields over the whole sphere. Radii are in tiles (96 x 48 equirectangular grid: square at the equator).
+  // Ore fields over the whole sphere. Radii are in tiles (128 x 64 equirectangular grid: square at the equator).
   const patches: MapPatch[] = [
     // home region (around the landing depot at 24,18) — starter iron visible from the initial camera
     { type: 'iron_ore', x: 29, y: 21, rx: 2.7, ry: 2.1, name: '启明铁矿' },
@@ -58,6 +58,31 @@ export function generateMap(seed = 20261216): GeneratedMap {
     { type: 'copper_ore', x: 10, y: 4, rx: 2.4, ry: 1.6, name: '北原铜矿' },
     { type: 'iron_ore', x: 50, y: 4, rx: 2.4, ry: 1.4, name: '北原二号铁矿' },
     { type: 'copper_ore', x: 78, y: 44, rx: 2.4, ry: 1.4, name: '南陆二号铜矿' },
+    // ---- new hemisphere x: 96..128 (the 96-wide v2 map is kept intact; the planet is now 128x64) ----
+    { type: 'iron_ore', x: 100, y: 10, rx: 3.2, ry: 2.8, name: '晨星铁矿' },
+    { type: 'copper_ore', x: 104, y: 26, rx: 3.0, ry: 2.6, name: '晨星铜矿' },
+    { type: 'coal', x: 110, y: 40, rx: 3.0, ry: 2.6, name: '晨星煤田' },
+    { type: 'stone', x: 98, y: 44, rx: 2.8, ry: 2.4, name: '晨星石场' },
+    { type: 'iron_ore', x: 116, y: 18, rx: 3.0, ry: 2.6, name: '极东铁矿' },
+    { type: 'copper_ore', x: 122, y: 48, rx: 2.8, ry: 2.4, name: '极东铜矿' },
+    { type: 'coal', x: 120, y: 34, rx: 2.6, ry: 2.4, name: '极东煤矿' },
+    { type: 'stone', x: 126, y: 12, rx: 2.6, ry: 2.4, name: '极东石场' },
+    { type: 'iron_ore', x: 108, y: 54, rx: 3.0, ry: 2.2, name: '晨星南铁矿' },
+    // ---- new rows y: 48..64 (southern lands) ----
+    { type: 'iron_ore', x: 14, y: 52, rx: 3.0, ry: 2.4, name: '远南铁矿' },
+    { type: 'copper_ore', x: 30, y: 56, rx: 3.0, ry: 2.2, name: '远南铜矿' },
+    { type: 'coal', x: 52, y: 52, rx: 2.8, ry: 2.4, name: '远南煤田' },
+    { type: 'stone', x: 70, y: 58, rx: 2.8, ry: 2.0, name: '远南石场' },
+    { type: 'iron_ore', x: 88, y: 54, rx: 2.8, ry: 2.2, name: '远南二号铁矿' },
+    { type: 'copper_ore', x: 42, y: 61, rx: 2.6, ry: 1.4, name: '南极铜矿' },
+    { type: 'coal', x: 100, y: 60, rx: 2.6, ry: 1.5, name: '南极煤矿' },
+    { type: 'stone', x: 6, y: 60, rx: 2.4, ry: 1.5, name: '南极石场' },
+    { type: 'iron_ore', x: 118, y: 58, rx: 2.4, ry: 1.5, name: '南极铁矿' },
+    // ---- new rows y: 0..8 (northern lands, 64 tall) ----
+    { type: 'iron_ore', x: 12, y: 8, rx: 2.6, ry: 1.6, name: '极北铁矿' },
+    { type: 'copper_ore', x: 44, y: 2, rx: 2.6, ry: 1.4, name: '极北铜矿' },
+    { type: 'coal', x: 74, y: 6, rx: 2.6, ry: 1.6, name: '极北煤田' },
+    { type: 'stone', x: 102, y: 3, rx: 2.6, ry: 1.4, name: '极北石场' },
   ];
   const owner = new Array<number>(W * H).fill(-1);
 

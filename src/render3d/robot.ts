@@ -9,6 +9,8 @@ export interface RobotModel {
   head: THREE.Group;
   antenna: THREE.Mesh;
   glow: THREE.Sprite;
+  /** jetpack exhaust flames (two cones + glow sprite); visible only in flight */
+  jet: THREE.Group;
 }
 
 function mat(color: number, opts: { metal?: number; rough?: number; emissive?: number; emissiveIntensity?: number } = {}): THREE.MeshStandardMaterial {
@@ -147,16 +149,47 @@ export function buildRobot(): RobotModel {
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: sphereSprite('rgb(120,220,255)'), color: 0x5fd8ff, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }));
   glow.scale.set(9, 11, 1); glow.position.y = 4.4; group.add(glow);
 
+  // ---------------- jetpack thruster plumes (flight only) ----------------
+  const jet = new THREE.Group();
+  const makeFlame = (color: number, core: number) => {
+    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.34, 2.4, 10, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+    outer.rotation.x = Math.PI; outer.position.y = -1.2; outer.name = 'flameOuter';
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.17, 1.5, 8, 1, true), new THREE.MeshBasicMaterial({ color: core, toneMapped: false, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+    inner.rotation.x = Math.PI; inner.position.y = -0.75; inner.name = 'flameInner';
+    const g = new THREE.Group(); g.add(outer); g.add(inner); return g;
+  };
+  const flameL = makeFlame(0x35b8ff, 0xd8f6ff); flameL.position.set(-0.55, 3.05, -1.08); jet.add(flameL);
+  const flameR = makeFlame(0x35b8ff, 0xd8f6ff); flameR.position.set(0.55, 3.05, -1.08); jet.add(flameR);
+  // small halo sprite for the jets
+  const jetGlow = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 1.8, 2.4), toneMapped: false, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+  jetGlow.position.set(0, 2.9, -0.85); jetGlow.scale.set(1.3, 0.9, 1.1); jet.add(jetGlow);
+  jet.visible = false; group.add(jet);
+
   group.traverse(o => { o.frustumCulled = false; });
 
-  return { group, body, legL, legR, armL, armR, head, antenna, glow };
+  return { group, body, legL, legR, armL, armR, head, antenna, glow, jet };
 }
 
 /** Animate the walk cycle. speed01 in 0..1 (0 = idle), phase accumulates. */
-export function poseRobot(r: RobotModel, phase: number, speed01: number, time: number): void {
+export function poseRobot(r: RobotModel, phase: number, speed01: number, time: number, mode: 'ground' | 'fly' = 'ground'): void {
+  if (mode === 'fly') {
+    // hover / cruise pose: legs trail slightly back and bent, arms swept out like wings, gentle bobbing
+    const sway = Math.sin(time * 3.1) * 0.05;
+    r.legL.rotation.x = 0.32 + sway; r.legR.rotation.x = 0.22 - sway;
+    r.legL.rotation.z = 0; r.legR.rotation.z = 0;
+    r.armL.rotation.x = -0.25; r.armR.rotation.x = -0.25;
+    r.armL.rotation.z = 0.62 + sway; r.armR.rotation.z = -0.62 - sway;
+    r.body.position.y = 0.25 + Math.sin(time * 2.6) * 0.12;
+    r.head.rotation.y = Math.sin(time * 0.9) * 0.16;
+    r.head.rotation.x = -0.12 + Math.sin(time * 1.9) * 0.03;
+    r.antenna.scale.setScalar(1 + Math.sin(time * 7) * 0.22);
+    r.glow.material.opacity = 0.3;
+    return;
+  }
   const swing = Math.sin(phase) * 0.72 * speed01;
   const swing2 = Math.sin(phase + Math.PI) * 0.72 * speed01;
   r.legL.rotation.x = swing; r.legR.rotation.x = swing2;
+  r.legL.rotation.z = 0; r.legR.rotation.z = 0;
   r.armL.rotation.x = -swing * 0.85 - 0.12; r.armR.rotation.x = -swing2 * 0.85 - 0.12;
   r.armL.rotation.z = 0.08; r.armR.rotation.z = -0.08;
   const bob = Math.abs(Math.sin(phase)) * 0.28 * speed01 + Math.sin(time * 2.1) * 0.06 * (1 - speed01);

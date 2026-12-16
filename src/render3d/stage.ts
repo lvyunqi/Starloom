@@ -5,7 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { MAP_W, MAP_H, DIRS, ITEMS, START_X, START_Y } from '../game/index';
+import { MAP_W, MAP_H, DIRS, ITEMS, START_X, START_Y, WALK_SPEED, FLIGHT_TIERS } from '../game/index';
 import {
   tileDir as _tileDir, tilePoint as _tilePoint, tileQuat as _tileQuat, beltQuat as _beltQuat, tileBasis as _tileBasis,
   raySpherePick, sphericalLerp, SPHERE_RADIUS,
@@ -38,14 +38,14 @@ export interface OrbitState { yaw: number; pitch: number; dist: number }
 export interface BotState { x: number; y: number }
 
 const ORE_COLORS: Record<string, number> = { iron_ore: 0x8aa2c4, copper_ore: 0xe0874a, coal: 0x3a4250, stone: 0xb9a98a };
-const ITEM_ALT = 2.2;
+const ITEM_ALT = 2.7;
 /** Third-person camera that orbits the engineer robot. */
 export class BotCamera {
   yaw: number;        // heading around the local up axis (0 = looking north/-y)
   pitch: number;      // elevation of the camera above the horizon
   dist: number;
   yawV = 0; pitchV = 0;
-  minDist = 72; maxDist = 330; minPitch = 0.08; maxPitch = 1.35;
+  minDist = 86; maxDist = 1350; minPitch = 0.08; maxPitch = 1.35;
   constructor(yaw: number, pitch: number, dist: number) { this.yaw = yaw; this.pitch = pitch; this.dist = dist; }
   rotate(dx: number, dy: number) {
     const k = 0.0060 * (this.dist / 150);
@@ -125,6 +125,7 @@ export class Stage {
   private botHeading = 0;
   private walkPhase = 0;
   private botAnchor = new THREE.Object3D();
+  private botGroundRing: THREE.Mesh | null = null;
   private quality: 'low' | 'high' = 'high';
   private dysonScene = new THREE.Scene();
   private dysonCamera!: THREE.PerspectiveCamera;
@@ -145,7 +146,7 @@ export class Stage {
     this.scene.background = new THREE.Color(0x03060d);
     this.camera = new THREE.PerspectiveCamera(46, 1, 0.5, 6000);
     const start = tileLonLat(START_X, START_Y);
-    this.cam = new BotCamera(0, 0.46, 140);
+    this.cam = new BotCamera(0, 0.46, 172);
     this.cam.yaw = 0;
     this.camUp.set(0, 1, 0);
 
@@ -242,10 +243,10 @@ export class Stage {
   }
 
   private buildMarkers() {
-    const ringGeo = new THREE.RingGeometry(4.0, 5.6, 28); ringGeo.rotateX(-Math.PI / 2);
+    const ringGeo = new THREE.RingGeometry(4.8, 6.7, 28); ringGeo.rotateX(-Math.PI / 2);
     this.ghostRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x5cffa8, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthTest: false }));
     this.ghostRing.visible = false; this.ghostRing.renderOrder = 10; this.scene.add(this.ghostRing);
-    const discGeo = new THREE.CircleGeometry(4.0, 24); discGeo.rotateX(-Math.PI / 2);
+    const discGeo = new THREE.CircleGeometry(4.8, 24); discGeo.rotateX(-Math.PI / 2);
     this.ghostTile = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ color: 0x5cffa8, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
     this.ghostTile.visible = false; this.ghostTile.renderOrder = 9; this.scene.add(this.ghostTile);
     // translucent preview model
@@ -269,11 +270,11 @@ export class Stage {
 
   private buildRobotModel() {
     const model = buildRobot(); this.botModel = model;
-    model.group.scale.setScalar(1.28);
+    model.group.scale.setScalar(1.55);
     this.botGroup.add(model.group); this.scene.add(this.botGroup);
     // always-visible soft ring indicator under the robot (helps locate it when zoomed out)
-    const ring = new THREE.Mesh(new THREE.RingGeometry(4.6, 5.4, 40), new THREE.MeshBasicMaterial({ color: 0x62d8ff, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
-    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.25; this.botGroup.add(ring); this.botAnchor = ring;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(5.7, 6.7, 40), new THREE.MeshBasicMaterial({ color: 0x62d8ff, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.25; this.botGroup.add(ring); this.botAnchor = ring; this.botGroundRing = ring;
     this.botSmooth.copy(V(tilePoint(this.bot.x, this.bot.y, 0.1)));
   }
   // ===================================================================== terrain
@@ -355,7 +356,7 @@ export class Stage {
         dummyOre.position.set(p[0], p[1], p[2]);
         dummyOre.quaternion.set(q[0], q[1], q[2], q[3]);
         dummyOre.rotateY(((hsh * 4) | 0) * (Math.PI / 2) + (hsh - 0.5) * 0.3);
-        const sc = 0.94 + hsh * 0.12;
+        const sc = 1.14 + hsh * 0.14;
         dummyOre.scale.set(sx * sc, sc, sc);
         dummyOre.updateMatrix();
         mats.push(dummyOre.matrix.clone());
@@ -398,7 +399,7 @@ export class Stage {
     if (!force && this.lodClock >= 0 && this.clock - this.lodClock < 0.3) return;
     this.lodClock = this.clock;
     const bp = this.surfacePoint(this.botFx, this.botFy);
-    const nearDist = this.quality === 'high' ? 175 : 110;
+    const nearDist = this.quality === 'high' ? 210 : 135;
     const near2 = nearDist * nearDist;
     for (const grp of this.oreGroups) {
       let hi = 0, lo = 0;
@@ -435,7 +436,7 @@ export class Stage {
       else (groups[t.type] = groups[t.type] || []).push({ x: t.x, y: t.y });
     }
     const dummy = new THREE.Object3D();
-    const BSCALE = 0.98;
+    const BSCALE = 1.18;
     const addInstanced = (geo: THREE.BufferGeometry, tiles: { x: number; y: number }[], mat: THREE.Material) => {
       const mesh = new THREE.InstancedMesh(geo, mat, tiles.length);
       mesh.frustumCulled = false;
@@ -492,7 +493,7 @@ export class Stage {
         const q = new THREE.Quaternion(qq[0], qq[1], qq[2], qq[3]);
         R.makeRotationFromQuaternion(q);
         T.makeTranslation(p[0], p[1], p[2]);
-        S.makeScale(0.98, 0.98, 0.98);
+        S.makeScale(1.18, 1.18, 1.18);
         H.makeTranslation(h.x, h.y, h.z);
         Rz.makeRotationZ(this.clock * 2.6 + i * 0.7);
         M.copy(T).multiply(R).multiply(S).multiply(H).multiply(Rz);
@@ -555,7 +556,7 @@ export class Stage {
 
   setGhost(tile: { x: number; y: number } | null, ok: boolean, show: boolean, type?: string | null) {
     if (!tile || !show) { this.ghostRing.visible = false; this.ghostTile.visible = false; this.ghostModel.visible = false; return; }
-    const p = tilePoint(tile.x, tile.y, 1.2);
+    const p = tilePoint(tile.x, tile.y, 1.5);
     const q = tileQuat(tile.x, tile.y);
     for (const m of [this.ghostRing, this.ghostTile]) { m.position.set(p[0], p[1], p[2]); m.quaternion.set(q[0], q[1], q[2], q[3]); m.visible = true; }
     const col = ok ? 0x5cffa8 : 0xff6b6b;
@@ -571,7 +572,7 @@ export class Stage {
   }
   setSelected(tile: { x: number; y: number } | null) {
     if (!tile) { this.selectRing.visible = false; return; }
-    const p = tilePoint(tile.x, tile.y, 2.4); const q = tileQuat(tile.x, tile.y);
+    const p = tilePoint(tile.x, tile.y, 2.9); const q = tileQuat(tile.x, tile.y);
     this.selectRing.position.set(p[0], p[1], p[2]); this.selectRing.quaternion.set(q[0], q[1], q[2], q[3]); this.selectRing.visible = true;
   }
   // ===================================================================== bot + camera
@@ -579,9 +580,35 @@ export class Stage {
   botMoving = false;
   private botWalkPhase = 0;
   botHeadingTarget = 0;
-  private camYawSmooth = 0; private camPitchSmooth = 0.42; private camDistSmooth = 150;
-  botSpeed = 11;
+  private camYawSmooth = 0; private camPitchSmooth = 0.46; private camDistSmooth = 180;
   blocked: ((x: number, y: number) => boolean) | null = null;
+  // ---------------- flight (jetpack) ----------------
+  /** Current altitude above ground (0 = standing on the ground). */
+  botAlt = 0;
+  /** Jetpack engaged (hovering / flying). */
+  botFlying = false;
+  /** set true when a landing was refused because a building is below; main shows a toast. */
+  landDenied = false;
+  /** Unlocked flight tier 0..3 (0 = walking only). */
+  flightTier = 0;
+  /** Horizontal flight speed currently built up (world units/s). */
+  flightSpeed = 0;
+  boosting = false;
+  static HOVER_ALT = 34;
+  static WALK_SPEED = WALK_SPEED;
+  flightCap(): number { return FLIGHT_TIERS[this.flightTier]?.speed ?? 0; }
+  setFlightTier(tier: number): void {
+    this.flightTier = Math.max(0, Math.min(FLIGHT_TIERS.length - 1, tier | 0));
+    if (this.flightCap() <= 0) { this.botFlying = false; this.flightSpeed = 0; }
+  }
+  /** Engage / disengage the jetpack. Returns false if flight is not unlocked yet. */
+  setFlying(on: boolean): boolean {
+    if (on && this.flightCap() <= 0) return false;
+    if (on === this.botFlying) return true;
+    this.botFlying = on; this.landDenied = false;
+    if (!on) this.flightSpeed = Math.min(this.flightSpeed, this.flightCap());
+    return true;
+  }
 
   setBot(x: number, y: number) { this.botFx = x; this.botFy = y; this.camReady = false; }
   botTile(): { x: number; y: number } { return { x: ((Math.round(this.botFx) % MAP_W) + MAP_W) % MAP_W, y: Math.max(0, Math.min(MAP_H - 1, Math.round(this.botFy))) }; }
@@ -617,44 +644,114 @@ export class Stage {
     u.addScaledVector(up, -u.dot(up)); if (u.lengthSq() < 1e-8) u.set(0, 0, -1); u.normalize();
     return { right: r, up: u };
   }
-  /** Move the robot on the surface in a world direction (projected to the tangent plane). */
-  moveBot(dirWorld: THREE.Vector3, dt: number, speed = this.botSpeed): boolean {
+  /** Move the robot along the surface (or through the air) in a world direction projected onto the tangent plane. */
+  moveBot(dirWorld: THREE.Vector3, dt: number, speed = Stage.WALK_SPEED, airborne = false): boolean {
     const p = this.surfacePoint(this.botFx, this.botFy); const up = p.clone().normalize();
     const tang = dirWorld.clone().addScaledVector(up, -dirWorld.dot(up));
     if (tang.lengthSq() < 1e-8) return false;
     tang.normalize();
     const fr = this.frameAt(p);
     this.botHeadingTarget = Math.atan2(tang.dot(fr.east), tang.dot(fr.north));
-    const ang = (speed * dt) / SPHERE_RADIUS;
+    const ang = (speed * dt) / (SPHERE_RADIUS + this.botAlt * 0.35);
     const nd = up.clone().multiplyScalar(Math.cos(ang)).addScaledVector(tang, Math.sin(ang)).normalize();
     const f = this.fracFromDir(nd);
     if (f.y < 0.5 || f.y > MAP_H - 1.5) return false;
-    const tx = ((Math.round(f.x) % MAP_W) + MAP_W) % MAP_W, ty = Math.round(f.y);
-    if (this.blocked && this.blocked(tx, ty)) return false;
+    if (!airborne) {
+      const tx = ((Math.round(f.x) % MAP_W) + MAP_W) % MAP_W, ty = Math.round(f.y);
+      if (this.blocked && this.blocked(tx, ty)) return false;
+    }
     this.botFx = f.x; this.botFy = f.y;
     return true;
   }
-  /** main calls this every frame with screen-space input: mx right+, my forward+. */
-  updateBot(dt: number, mx: number, my: number): void {
-    const mag = Math.hypot(mx, my);
-    let moved = false;
-    if (mag > 0.08) {
-      const sb = this.screenBasis();
-      const dir = sb.right.clone().multiplyScalar(mx).addScaledVector(sb.up, my);
-      moved = this.moveBot(dir, dt, this.botSpeed * Math.min(1, mag));
+  /** main calls this every frame with screen-space input: mx right+, my forward+; boost = accelerate button / Shift. */
+  updateBot(dt: number, mx: number, my: number, boost = false): void {
+    this.boosting = boost;
+    let mag = Math.hypot(mx, my);
+    // ---------- altitude (lift / hover / land) ----------
+    const wantAlt = this.botFlying ? Stage.HOVER_ALT : 0;
+    if (this.botAlt !== wantAlt) {
+      const upRate = this.botFlying ? (46 + 14 * this.flightTier) : 58;
+      const diff = wantAlt - this.botAlt;
+      this.botAlt += Math.sign(diff) * Math.min(Math.abs(diff), upRate * dt);
     }
+    const airborne = this.botAlt > 1.2 || this.botFlying;
+    // ---------- horizontal motion ----------
+    let moved = false;
+    const sb = this.screenBasis();
+    if (airborne) {
+      const cap = Math.max(1, this.flightCap());
+      const cruise = cap * (0.42 + 0.06 * Math.max(0, this.flightTier - 1));   // tier 1: 0.42, tier 2: 0.48, tier 3: 0.54
+      let dir: THREE.Vector3;
+      if (mag < 0.08 && boost) {
+        // boost without joystick: surge forward along the current heading
+        const p = this.surfacePoint(this.botFx, this.botFy); const fr = this.frameAt(p);
+        dir = fr.east.clone().multiplyScalar(Math.sin(this.botHeading)).addScaledVector(fr.north, Math.cos(this.botHeading));
+        mag = 1;
+      } else if (mag >= 0.08) {
+        dir = sb.right.clone().multiplyScalar(mx).addScaledVector(sb.up, my);
+      } else dir = new THREE.Vector3(0, 0, 0);
+      if (mag >= 0.08 || boost) {
+        const want = (boost ? cap : cruise) * Math.min(1, mag);
+        // accelerating: boost ramps up with tier-dependent acceleration (feels like afterburner)
+        const accel = boost ? (16 + 15 * this.flightTier) : 42;
+        const decel = 26;
+        const diff = want - this.flightSpeed;
+        if (diff > 0) this.flightSpeed += Math.min(diff, accel * dt);
+        else this.flightSpeed -= Math.min(-diff, decel * dt);
+        const spd = Math.max(0.01, this.flightSpeed);
+        // airborne: terrain & buildings are flown over, only the poles stop us
+        if (mag >= 0.08 || boost) moved = this.moveBot(dir, dt, spd, this.botAlt > 4.5);
+        if (!moved && mag >= 0.08) {
+          // try the tangent direction ignoring the blocked check when skimming low
+          moved = this.moveBot(dir, dt, spd, true);
+        }
+      } else if (this.flightSpeed > 0) {
+        // released joystick: glide to a hover (speed decays quickly)
+        this.flightSpeed = Math.max(0, this.flightSpeed - 60 * dt);
+        if (this.flightSpeed > 0.5) {
+          const p = this.surfacePoint(this.botFx, this.botFy); const fr = this.frameAt(p);
+          const dir = fr.east.clone().multiplyScalar(Math.sin(this.botHeading)).addScaledVector(fr.north, Math.cos(this.botHeading));
+          moved = this.moveBot(dir, dt, this.flightSpeed, true);
+        }
+      }
+    } else {
+      this.flightSpeed = 0;
+      if (mag > 0.08) {
+        const dir = sb.right.clone().multiplyScalar(mx).addScaledVector(sb.up, my);
+        const spd = Stage.WALK_SPEED * Math.min(1, mag);
+        moved = this.moveBot(dir, dt, spd, false);
+        if (!moved) {
+          // slide along the blocking building: try each axis separately
+          const lx = Math.abs(mx) > Math.abs(my) ? mx : 0, ly = Math.abs(my) >= Math.abs(mx) ? my : 0;
+          if (lx) moved = this.moveBot(sb.right.clone().multiplyScalar(Math.sign(mx)), dt, spd * Math.abs(mx), false);
+          if (!moved && ly) moved = this.moveBot(sb.up.clone().multiplyScalar(Math.sign(my)), dt, spd * Math.abs(my), false);
+        }
+      }
+    }
+    // ---------- landing check: can't touch down on a building tile ----------
+    if (!this.botFlying && this.botAlt <= 0.8) {
+      const t = this.botTile();
+      if (this.flightCap() > 0 && this.blocked && this.blocked(t.x, t.y)) {
+        this.botAlt = Math.max(this.botAlt, 3.5); this.botFlying = true; this.landDenied = true; this.flightSpeed = 0;
+      } else { this.botAlt = 0; this.flightSpeed = Math.min(this.flightSpeed, 0); }
+    }
+    if (!this.botFlying && this.botAlt <= 0.05) { this.botAlt = 0; this.flightSpeed = 0; }
     this.botMoving = moved;
     if (moved) {
-      this.botWalkPhase += dt * 9.5;
-      // ease displayed heading toward movement heading
+      if (!airborne) this.botWalkPhase += dt * 9.5;
       const d = angleDiff(this.botHeadingTarget, this.botHeading);
-      this.botHeading += d * Math.min(1, dt * 12);
+      this.botHeading += d * Math.min(1, dt * (airborne ? 6 : 12));
     }
   }
+  /** true when the engineer is off the ground (jetpack active or still descending). */
+  isAirborne(): boolean { return this.botFlying || this.botAlt > 1.2; }
 
   private updateCamera(dt: number) {
-    const p = this.surfacePoint(this.botFx, this.botFy);
+    const base = this.surfacePoint(this.botFx, this.botFy);
+    const upA = base.clone().normalize();
+    const p = base.clone().addScaledVector(upA, this.botAlt);
     const fr = this.frameAt(p);
+    const altitudeK = 1 + (this.botAlt / Stage.HOVER_ALT) * 0.28;
     const k = this.camReady ? 1 - Math.exp(-10 * dt) : 1;
     this.camYawSmooth += angleDiff(this.cam.yaw, this.camYawSmooth) * k;
     this.camPitchSmooth += (this.cam.pitch - this.camPitchSmooth) * k;
@@ -663,8 +760,9 @@ export class Stage {
     const south = fr.north.clone().multiplyScalar(-1);
     // yaw increases → camera orbits to the robot's left-behind side (west when facing north) → view pans RIGHT (third-person swipe-right = look right)
     const back = south.multiplyScalar(Math.cos(this.camYawSmooth)).addScaledVector(fr.east, -Math.sin(this.camYawSmooth));
-    const desired = p.clone().addScaledVector(fr.up, sp * this.camDistSmooth).addScaledVector(back, cp * this.camDistSmooth);
-    const look = p.clone().addScaledVector(fr.up, 5.8);
+    const camDist = this.camDistSmooth * altitudeK;
+    const desired = p.clone().addScaledVector(fr.up, sp * camDist).addScaledVector(back, cp * camDist);
+    const look = p.clone().addScaledVector(fr.up, 7.0 + this.botAlt * 0.25);
     if (!this.camReady) { this.camPos.copy(desired); this.camLook.copy(look); this.camReady = true; }
     else { this.camPos.lerp(desired, k); this.camLook.lerp(look, k); }
     this.camera.position.copy(this.camPos);
@@ -675,19 +773,41 @@ export class Stage {
 
   private updateRobotVisual(dt: number) {
     const model = this.botModel; if (!model) return;
-    const target = this.surfacePoint(this.botFx, this.botFy);
+    const target = this.surfacePoint(this.botFx, this.botFy, 0.32 + this.botAlt);
     if (this.botSmooth.lengthSq() === 0) this.botSmooth.copy(target);
     const sm = this.botSmooth.lerp(target, 1 - Math.exp(-18 * dt));
-    sm.setLength(SPHERE_RADIUS + 0.32);
+    sm.setLength(SPHERE_RADIUS + 0.32 + this.botAlt);
     this.botGroup.position.copy(sm);
     const fr = this.frameAt(sm);
     const m = new THREE.Matrix4().makeBasis(fr.east, fr.up, fr.north);
     const q = new THREE.Quaternion().setFromRotationMatrix(m);
     q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.botHeading));
+    // lean forward in the air, more when fast / boosting
+    if (this.isAirborne()) {
+      const cap = Math.max(1, this.flightCap());
+      const fast = Math.max(0, Math.min(1, this.flightSpeed / cap));
+      const tilt = 0.16 + fast * 0.26 + (this.boosting ? 0.1 : 0);
+      q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), tilt));
+    }
     this.botGroup.quaternion.copy(q);
-    // idle when no movement: settle walk phase to a neutral stance
-    poseRobot(model, this.botWalkPhase, this.botMoving ? 1 : 0, this.time);
-    if (!this.botMoving) this.botWalkPhase += dt * 0.4;
+    // animated: walking on foot, hover pose + jet flame when airborne; idle breathing otherwise
+    if (this.isAirborne()) {
+      poseRobot(model, this.botWalkPhase, 0, this.time, 'fly');
+      const burn = this.boosting ? 1.55 : 1;
+      const flick = 0.88 + Math.sin(this.time * 31) * 0.07 + Math.sin(this.time * 47) * 0.05;
+      model.jet.visible = true; model.jet.scale.set(1, flick * burn, 1);
+      model.glow.material.opacity = 0.3 + Math.sin(this.time * 9) * 0.06;
+    } else {
+      poseRobot(model, this.botWalkPhase, this.botMoving ? 1 : 0, this.time, 'ground');
+      model.jet.visible = false;
+      if (!this.botMoving) this.botWalkPhase += dt * 0.4;
+    }
+    // the ground ring marks the tile under the robot; it fades/shrinks as the robot climbs
+    const ringMesh = this.botGroundRing;
+    if (ringMesh) {
+      const k = 1 - Math.min(1, this.botAlt / Stage.HOVER_ALT) * 0.45;
+      ringMesh.scale.setScalar(k); (ringMesh.material as THREE.MeshBasicMaterial).opacity = 0.4 * (0.35 + 0.65 * k);
+    }
   }
 
   // ===================================================================== picking / projection

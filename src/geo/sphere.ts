@@ -3,7 +3,7 @@
 // ONLY for raw sphere functions; the renderer mirrors x so that "east" is on the screen-right.
 import { MAP_H, MAP_W } from '../game/data.js';
 
-export const SPHERE_RADIUS = 260;
+export const SPHERE_RADIUS = 420;
 export const LAT_SPAN_DEG = 180;   // whole sphere: rows span -90..+90 degrees latitude
 
 export type Vec3 = [number, number, number];

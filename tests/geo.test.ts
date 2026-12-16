@@ -69,15 +69,17 @@ describe('sphere geometry', () => {
     const samples = [[0, 0], [MAP_W - 1, 0], [0, MAP_H - 1], [MAP_W - 1, MAP_H - 1], [18, 12], [24, 18], [32, 47], [45, 2], [60, 40]] as const;
     for (const [x, y] of samples) {
       const dir = tileDir(x, y);
-      expect(raySpherePick([dir[0] * 300, dir[1] * 300, dir[2] * 300], [-dir[0] * 2, -dir[1] * 2, -dir[2] * 2])).toEqual({ x, y });
+      const far = SPHERE_RADIUS + 80;
+      expect(raySpherePick([dir[0] * far, dir[1] * far, dir[2] * far], [-dir[0] * 2, -dir[1] * 2, -dir[2] * 2])).toEqual({ x, y });
     }
-    expect(raySpherePick([300, 300, 300], [1, 0, 0])).toBeNull();
-    expect(raySpherePick([0, 300, 0], [0, 1, 0])).toBeNull();
+    expect(raySpherePick([300, 300, 300], [1, 0, 0])).toBeNull();   // origin INSIDE the planet, ray heading out: no hit
+    expect(raySpherePick([0, SPHERE_RADIUS + 80, 0], [0, 1, 0])).toBeNull();   // above the north pole, looking away
     // the south pole is now a real place (x is arbitrary at the pole, y must be the bottom row).
     // raySpherePick intentionally keeps a single value for the pole so nearest-texel logic stays consistent:
     // the ray tests use a pole-adjacent row centre instead.
     const nearSouth = tileDir(10, MAP_H - 1);
-    const south = raySpherePick([nearSouth[0] * 300, nearSouth[1] * 300, nearSouth[2] * 300], [-nearSouth[0], -nearSouth[1], -nearSouth[2]]);
+    const farS = SPHERE_RADIUS + 80;
+    const south = raySpherePick([nearSouth[0] * farS, nearSouth[1] * farS, nearSouth[2] * farS], [-nearSouth[0], -nearSouth[1], -nearSouth[2]]);
     expect(south).toEqual({ x: 10, y: MAP_H - 1 });
   });
 
@@ -89,12 +91,12 @@ describe('sphere geometry', () => {
     expectVecClose(midpoint, sphericalLerp(b, a, 0.5));
   });
 
-  it('uses the full-sphere grid: 96 columns x 48 rows with a 180° latitude span', () => {
-    expect(MAP_H).toBe(48);
-    expect(MAP_W).toBe(96);
+  it('uses the full-sphere grid: 128 columns x 64 rows with a 180° latitude span', () => {
+    expect(MAP_H).toBe(64);
+    expect(MAP_W).toBe(128);
     expect(LAT_SPAN_DEG).toBe(180);
     // equirect map: middle row centre sits on the equator, top row centre is near the north pole
-    const eq = tileDir(10, 24); expect(Math.abs(eq[1])).toBeLessThan(0.035);   // row 24 straddles the equator (centre 1.875°)
+    const eq = tileDir(10, 32); expect(Math.abs(eq[1])).toBeLessThan(0.035);   // row 32 straddles the equator
     const np = tileDir(10, 0); expect(np[1]).toBeGreaterThan(0.99);
     const sp = tileDir(10, MAP_H - 1); expect(sp[1]).toBeLessThan(-0.99);
     // full longitude wrap: x=MAP_W wraps to x=0

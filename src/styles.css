@@ -202,3 +202,128 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
   #toast { top: calc(var(--sat) + 66px); }
   #modal { align-items: center; } .sheet { border-radius: 18px; border-bottom: 1px solid var(--line); max-height: 92vh; max-width: 560px; }
 }
+
+/* ==================================================================== v3 compact HUD (DSP-like) ==================================================================== */
+:root { --hud-bg: rgba(8, 14, 24, 0.72); --hud-line: rgba(140, 190, 255, 0.14); }
+#topbar { padding: calc(var(--sat) + 5px) calc(8px + env(safe-area-inset-right, 0px)) 4px calc(8px + env(safe-area-inset-left, 0px)); gap: 6px; }
+.brand { font-size: 14px; letter-spacing: 0.5px; padding: 2px 4px; }
+.brand span { display: none; }
+.pill { padding: 4px 8px; font-size: 11px; border-radius: 10px; }
+.topbtns { gap: 4px; }
+.tbtn { width: 32px; height: 30px; padding: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; border-radius: 9px; min-width: 0; }
+.tbtn span { display: none; }
+.tbtn.pulse { box-shadow: 0 0 10px rgba(255, 179, 71, 0.55); border-color: var(--amber); }
+#guide { top: calc(var(--sat) + 36px); padding: 4px 12px; font-size: 11px; max-width: 60vw; border-radius: 12px;
+  background: rgba(8, 14, 24, 0.58); border: 1px solid var(--hud-line); text-align: center; align-items: center; }
+#guide .gt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#guide .dirs button { width: 24px; height: 22px; font-size: 11px; border-radius: 6px; padding: 0; }
+
+/* buildbar: small icon buttons centred at the bottom */
+#buildbar { padding: 2px 4px calc(var(--sab) + 4px); background: linear-gradient(180deg, rgba(4,7,15,0) 0%, rgba(4,7,15,0.72) 55%); }
+.bb-scroll { justify-content: center; gap: 4px; padding: 4px 2px 2px; }
+.bb { flex: 0 0 50px; min-height: 46px; padding: 4px 1px 3px; border-radius: 11px; gap: 0; }
+.bb-ic { font-size: 18px; }
+.bb-nm { font-size: 10px; font-weight: 500; }
+.bb-cost { display: none; }
+.bb.sel { box-shadow: 0 0 12px rgba(255, 179, 71, 0.5); }
+.bb-hint { font-size: 10px; line-height: 1.35; color: var(--muted); text-align: center; padding: 0 8px 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bb-costline { color: #ffd58a; margin-left: 6px; }
+.bb-costline span { margin-left: 5px; }
+
+/* joystick zone: the ring spawns under the finger and stays put while dragging */
+#joy { position: absolute; left: 0; bottom: calc(var(--sab) + 52px); width: min(36vw, 300px); height: min(56vh, 240px); background: transparent; border: none; box-shadow: none; backdrop-filter: none; z-index: 4; touch-action: none; }
+#joy::after { content: '◌  按住拖动以移动'; position: absolute; left: 16px; bottom: 8px; font-size: 10px; color: rgba(160, 200, 240, 0.6); letter-spacing: 1px; pointer-events: none; }
+#joy-base { position: absolute; left: 14px; top: 0; width: 112px; height: 112px; border-radius: 50%; inset: auto; pointer-events: none;
+  background: radial-gradient(circle at 40% 35%, rgba(82, 170, 255, 0.20), rgba(8, 18, 34, 0.52) 70%);
+  border: 1.5px solid rgba(120, 190, 255, 0.55); box-shadow: 0 0 18px rgba(46, 140, 255, 0.28), inset 0 0 14px rgba(10, 30, 60, 0.55); backdrop-filter: blur(3px); transition: opacity 0.12s; }
+#joy-base.idle { opacity: 0.4; }
+#joy-base .joy-dir { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); font-size: 9px; color: rgba(160, 210, 255, 0.55); }
+#joy-base::after { content: ''; position: absolute; inset: 24px; border-radius: 50%; border: 1px dashed rgba(140, 200, 255, 0.22); }
+#joy-knob { width: 46px; height: 46px; }
+#joy.hidden { display: none !important; }
+
+/* right-bottom action cluster */
+#actions { position: absolute; right: calc(10px + env(safe-area-inset-right, 0px)); bottom: calc(var(--sab) + 56px); display: flex; flex-direction: column; gap: 6px; align-items: flex-end; z-index: 5; }
+.act { width: 46px; height: 46px; padding: 0; border-radius: 50%; border: 1px solid var(--hud-line); background: var(--hud-bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; backdrop-filter: blur(6px); color: var(--text); }
+.act-ic { font-size: 17px; line-height: 1; }
+.act-lbl { font-size: 8.5px; color: var(--muted); line-height: 1.2; }
+.act.on { background: linear-gradient(180deg, #55b9ff, #2a7fe0); border-color: #9dd8ff; color: #06172b; box-shadow: 0 0 16px rgba(80, 180, 255, 0.6); }
+.act.on .act-lbl { color: #0a2138; font-weight: 700; }
+#auto-place { position: static; padding: 5px 8px; border-radius: 11px; font-size: 10.5px; display: flex; align-items: center; gap: 3px; }
+#auto-place.on { background: var(--amber); color: #231504; }
+
+/* flight speed strip (top-left, below topbar) */
+#speed { position: absolute; left: calc(10px + env(safe-area-inset-left, 0px)); top: calc(var(--sat) + 36px); z-index: 3; pointer-events: none;
+  display: flex; flex-direction: column; gap: 2px; padding: 5px 8px; border-radius: 10px; background: rgba(8, 14, 24, 0.5); border: 1px solid var(--hud-line); min-width: 96px; }
+#speed b { font-size: 11.5px; color: #8fe0ff; font-weight: 700; font-variant-numeric: tabular-nums; }
+#speed b em { font-style: normal; color: var(--muted); font-weight: 500; font-size: 10px; }
+#speed span { font-size: 9px; color: var(--muted); line-height: 1.2; }
+#speed .sp-bar { height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+#speed .sp-bar i { display: block; height: 100%; background: linear-gradient(90deg, #3e9dff, #7df3ff); border-radius: 2px; transition: width 0.1s linear; }
+
+/* inspector compact */
+#inspector { bottom: calc(var(--sab) + 54px); z-index: 6; }
+.ins-card { padding: 8px 10px; border-radius: 12px; max-width: 440px; max-height: 46vh; }
+.ins-head { margin-bottom: 2px; } .ins-name { font-size: 12.5px; }
+.ins-row { margin-top: 3px; font-size: 11px; }
+.ins-actions { margin-top: 6px; } .ins-actions .btn { padding: 5px 9px; font-size: 11px; border-radius: 9px; }
+.rbtn { padding: 3px 6px; font-size: 10.5px; }
+
+/* ---------------- backpack + handcraft panel ---------------- */
+.bag-sheet { max-width: 760px; max-height: 92vh; }
+.bag-cols { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); gap: 0; min-height: 0; flex: 1; overflow: hidden; }
+.bag-left { overflow-y: auto; padding: 2px 10px 14px 14px; border-right: 1px solid var(--hud-line); }
+.bag-right { display: flex; flex-direction: column; min-height: 0; padding: 2px 12px 10px 12px; }
+.bag-gt { font-size: 10px; color: var(--muted); letter-spacing: 2px; margin: 8px 0 3px; }
+.bag-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; }
+.bag-item { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 2px 3px; border-radius: 8px; background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255, 255, 255, 0.05); }
+.bag-item.zero { opacity: 0.35; }
+.bag-item i { width: 16px; height: 16px; border-radius: 4px; display: block; }
+.bag-item b { font-size: 11px; font-variant-numeric: tabular-nums; }
+.bag-item span { font-size: 8.5px; color: var(--muted); white-space: nowrap; }
+.bag-craft-head { font-size: 12px; font-weight: 700; padding: 2px 0 4px; }
+.bag-craft-head span { font-size: 9.5px; color: var(--muted); font-weight: 400; margin-left: 6px; }
+.bag-queue { background: rgba(99, 212, 255, 0.07); border: 1px solid rgba(99, 212, 255, 0.25); border-radius: 9px; padding: 5px 8px; margin-bottom: 6px; min-height: 32px; font-size: 11px; }
+.hq-main { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.hq-main span { color: var(--muted); font-size: 10px; }
+.hq-idle { color: var(--muted); font-size: 10.5px; }
+.btn.tiny { padding: 2px 6px; font-size: 9.5px; border-radius: 7px; margin-top: 4px; }
+.bag-recipes { overflow-y: auto; display: flex; flex-direction: column; gap: 3px; padding-right: 2px; }
+.recipe { display: flex; align-items: center; gap: 6px; text-align: left; padding: 4px 6px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.06); background: rgba(255, 255, 255, 0.03); }
+.recipe .rc-ic i { width: 14px; height: 14px; border-radius: 4px; display: block; }
+.recipe .rc-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.recipe .rc-main b { font-size: 11px; display: flex; justify-content: space-between; gap: 6px; }
+.recipe .rc-main b em { font-style: normal; font-weight: 400; font-size: 9px; color: var(--muted); }
+.recipe .rc-in { font-size: 9.5px; color: #9fb9d8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recipe .rc-in .lack { color: #ff8f8f; }
+.recipe .rc-plus { color: var(--green); font-size: 14px; width: 16px; text-align: center; }
+.recipe .rc-cnt { font-size: 10px; color: var(--amber); font-weight: 700; }
+.recipe.ok { border-color: rgba(98, 230, 166, 0.35); }
+.recipe.ok .rc-plus { color: var(--green); }
+.recipe.poor { opacity: 0.72; }
+.recipe.poor .rc-plus { color: #6f8399; }
+.recipe.locked { opacity: 0.4; }
+.recipe.cur { border-color: var(--cyan); background: rgba(99, 212, 255, 0.1); }
+
+/* landscape phone refinements */
+@media (orientation: landscape) and (max-height: 500px) {
+  .brand { font-size: 12.5px; } .pill { font-size: 10px; padding: 3px 6px; }
+  .tbtn { width: 29px; height: 26px; font-size: 13px; }
+  #guide { top: calc(var(--sat) + 32px); font-size: 10px; padding: 3px 9px; max-width: 52vw; }
+  #speed { top: calc(var(--sat) + 32px); padding: 3px 6px; min-width: 84px; }
+  #speed b { font-size: 10px; } #speed span { font-size: 8px; }
+  .bb { flex: 0 0 46px; min-height: 40px; padding: 3px 1px 2px; } .bb-ic { font-size: 16px; } .bb-nm { font-size: 9.5px; }
+  .bb-hint { font-size: 9px; }
+  #actions { bottom: calc(var(--sab) + 50px); gap: 4px; } .act { width: 42px; height: 42px; } .act-ic { font-size: 15px; }
+  #joy { bottom: calc(var(--sab) + 46px); height: 185px; }
+  #joy-base { width: 104px; height: 104px; }
+  #inspector { bottom: calc(var(--sab) + 50px); }
+  .bag-sheet { max-width: 720px; max-height: 94vh; } .bag-sheet .sheet-head { padding: 6px 12px 3px; }
+  .bag-sheet .sheet-head h2 { font-size: 13px; }
+  .bag-cols { max-height: calc(94vh - 44px); }
+  .recipe { padding: 2px 5px; } .recipe .rc-main b { font-size: 10px; } .recipe .rc-in { font-size: 8.5px; }
+  .sheet { max-height: 94vh; } .sheet-head { padding: 8px 14px 4px; } .sheet-head h2 { font-size: 14px; }
+  .sheet-body { padding: 2px 12px calc(var(--sab) + 8px); }
+  .tech-card { padding: 7px 10px; margin-bottom: 5px; } .tech-desc { font-size: 11px; }
+  .menu-grid { gap: 5px; margin: 2px 0 4px; } .menu-btn { padding: 8px 4px; }
+}
