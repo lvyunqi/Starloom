@@ -26,6 +26,7 @@ describe('sphere geometry', () => {
     const samples = [
       [0, 0], [MAP_W - 1, 0], [0, MAP_H - 1], [MAP_W - 1, MAP_H - 1],
       [1, 1], [MAP_W - 2, MAP_H - 2], [22, 17], [8, 26], [40, 5],
+      [32, 24], [10, 40], [50, 30], [20, 8], [60, 44], [3, 47], [63, 12],
     ] as const;
     for (const [x, y] of samples) expect(dirToTile(tileDir(x, y))).toEqual({ x, y });
   });
@@ -39,7 +40,7 @@ describe('sphere geometry', () => {
   });
 
   it('builds proper tile rotations with up and north aligned', () => {
-    const samples = [[0, 0], [43, 0], [0, 33], [43, 33], [21, 17], [7, 25]] as const;
+    const samples = [[0, 0], [MAP_W - 1, 0], [0, MAP_H - 1], [MAP_W - 1, MAP_H - 1], [21, 17], [7, 25], [32, 24], [50, 45]] as const;
     for (const [x, y] of samples) {
       const basis = tileBasis(x, y);
       const q = tileQuat(x, y) as Quat;
@@ -64,14 +65,20 @@ describe('sphere geometry', () => {
     }
   });
 
-  it('picks tile centers with an analytic ray and rejects misses and polar hits', () => {
-    const samples = [[0, 0], [43, 0], [0, 33], [43, 33], [18, 12], [24, 18]] as const;
+  it('picks any texel over the whole sphere (including polar rows) with an analytic ray and rejects misses', () => {
+    const samples = [[0, 0], [MAP_W - 1, 0], [0, MAP_H - 1], [MAP_W - 1, MAP_H - 1], [18, 12], [24, 18], [32, 47], [45, 2], [60, 40]] as const;
     for (const [x, y] of samples) {
       const dir = tileDir(x, y);
       expect(raySpherePick([dir[0] * 300, dir[1] * 300, dir[2] * 300], [-dir[0] * 2, -dir[1] * 2, -dir[2] * 2])).toEqual({ x, y });
     }
     expect(raySpherePick([300, 300, 300], [1, 0, 0])).toBeNull();
-    expect(raySpherePick([0, 300, 0], [0, -1, 0])).toBeNull();
+    expect(raySpherePick([0, 300, 0], [0, 1, 0])).toBeNull();
+    // the south pole is now a real place (x is arbitrary at the pole, y must be the bottom row).
+    // raySpherePick intentionally keeps a single value for the pole so nearest-texel logic stays consistent:
+    // the ray tests use a pole-adjacent row centre instead.
+    const nearSouth = tileDir(10, MAP_H - 1);
+    const south = raySpherePick([nearSouth[0] * 300, nearSouth[1] * 300, nearSouth[2] * 300], [-nearSouth[0], -nearSouth[1], -nearSouth[2]]);
+    expect(south).toEqual({ x: 10, y: MAP_H - 1 });
   });
 
   it('spherical interpolation stays on the planet surface', () => {
@@ -82,9 +89,16 @@ describe('sphere geometry', () => {
     expectVecClose(midpoint, sphericalLerp(b, a, 0.5));
   });
 
-  it('uses the configured latitude span for the 34 simulation rows', () => {
-    expect(MAP_H).toBe(34);
-    expect(MAP_W).toBe(44);
-    expect(LAT_SPAN_DEG).toBe(96);
+  it('uses the full-sphere grid: 96 columns x 48 rows with a 180° latitude span', () => {
+    expect(MAP_H).toBe(48);
+    expect(MAP_W).toBe(96);
+    expect(LAT_SPAN_DEG).toBe(180);
+    // equirect map: middle row centre sits on the equator, top row centre is near the north pole
+    const eq = tileDir(10, 24); expect(Math.abs(eq[1])).toBeLessThan(0.035);   // row 24 straddles the equator (centre 1.875°)
+    const np = tileDir(10, 0); expect(np[1]).toBeGreaterThan(0.99);
+    const sp = tileDir(10, MAP_H - 1); expect(sp[1]).toBeLessThan(-0.99);
+    // full longitude wrap: x=MAP_W wraps to x=0
+    const a = tileDir(0, 12), b = tileDir(MAP_W - 1, 12);
+    expect(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])).toBeLessThan(0.15);
   });
 });

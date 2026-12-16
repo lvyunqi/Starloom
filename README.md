@@ -1,43 +1,48 @@
 # 星茧 Starloom
 
-**在 3D 星球上建自动化工厂，造出 100 枚太阳帆完成戴森球。**
+**第三人称 3D 星球自动化工厂：驾驶工程师机器人，在整颗行星上铺设产线，造出 100 枚太阳帆点燃星茧。**
 
-原创的「戴森球计划式」自动化工厂游戏：一颗真正的 3D 星球（Three.js / WebGL2），经纬网格作模拟网格，触摸操作，手机浏览器和 Android App 都能玩。不使用《戴森球计划》的名称、美术与素材。
+原创的「戴森球计划式」玩法游戏。Three.js / WebGL2，完整球面星球，手机**横屏**游玩；可当 PWA 安装，也有 Capacitor Android App。
 
-- 🌐 **在线玩（手机浏览器 / PWA）**：<https://lvyunqi.github.io/Starloom/>
-- 📱 **Android APK**：GitHub Releases / Actions 的 `starloom-apk` artifact（下载后可侧载安装）
+- 🌐 **在线玩**：<https://lvyunqi.github.io/Starloom/>（手机请横屏）
+- 📱 **Android APK**：GitHub Actions 的 `starloom-apk` artifact / Releases 自动附带（应用内锁定横屏）
 - 📄 架构设计：[ARCHITECTURE.md](ARCHITECTURE.md)
+
+## v2 大改（本轮）
+
+- **整球面、大星球**：`R=160→260`，经纬网格从 44×34 的可建带扩成 **96×48 的整球面等距柱状网格**（`LAT_SPAN=180°`）——南北极、背面、赤道全都能建厂。地表不再是一格格的方糖块：底层是连续着色、带噪声起伏的海洋/草原/岩地/冰盖球体；矿脉是贴球面的色块（新增 27 处矿脉，跨国际日期线的也不撕裂）。
+- **网格只在放置时出现**：平时看不到格线，进入建造模式才显示经纬网格、幽灵预览（建筑实心半透明模型）+ 可放/不可放绿色/红色提示。
+- **第三人称工程师机器人**：头部/面罩/肩甲/背包/发光线圈 + 程序化步行摆动。左下**虚拟摇杆**（或 WASD/方向键）驾驶机器人沿球面切向行走、自动贴地、朝移动方向转身；相机围绕机器人（俯仰、距离、阻尼平滑跟随）。
+- **操作顺手了**：拖动屏幕**向右滑就是看向右边**（修掉了之前「星球还是反转的」）；双指捏合 / 滚轮缩放；点击建筑打开检查面板；摇杆与相机可同时用双指。
+- **自动放置**：选中建筑后点「⚡ 自动放置」，机器人走到哪就把当前建筑放到脚下——传送带会按行走方向自动转向。也可以继续传统「选建筑 → 点格子」。
+- **光效升级**：PBR 金属材质 + 程序化环境反射（PMREM）+ ACES 电影色调映射 + **UnrealBloom 辉光**（建筑指示灯、熔炉炉窗、机器人核心、传送带箭头会微微发光）；暖色主光 + 冷色轮廓光 + 半球光；两层星空 + 远日耀斑 + 大气层辉光 + 缓慢漂移的云层。低端设备连续 2 次测得 <22fps 会自动关闭后处理并降到 1x 像素比。
+- **模型精修**：9 种建筑全部重做（各 15–25 个零件）：采矿机=四柱钻塔+螺旋钻头；熔炉=砖红底座+烟囱+橙色炉窗；装配机=齿轮组+机械臂；研究站=悬浮紫色矩阵+双环；风机=三叶；光伏=倾斜电池板；货栈=集装箱+龙门吊；弹射器=轨道炮管。传送带=金属带体+发光箭头。
+- **手机横屏**：竖屏时显示「请横屏游玩」引导页；页面首次触摸会尝试 `screen.orientation.lock('landscape')`；Android 清单设 `sensorLandscape`。横屏布局重排（紧凑顶栏、摇杆在左下、自适按钮在右下、建造坞缩小并居中）。
+- **面板稳定**：检查面板与科技树改为原地更新 DOM（不再每 0.2 秒重建），滚动条保持不动，点按钮不脱手。
+
+## 操作（横屏手机）
+
+| 输入 | 作用 |
+|---|---|
+| 左下摇杆 / WASD / 方向键 | 驾驶工程师机器人（相对屏幕方向移动） |
+| 拖屏 | 转视角：向右滑 → 看向右边；向上滑 → 抬高视角 |
+| 双指捏合 / 滚轮 | 缩放（72–330） |
+| 点建筑 | 打开检查面板（换配方、收取、拆除退款、转向） |
+| 建造坞 | 选建筑 → 点地图格子放置；或点「⚡ 自动放置」后边走边放 |
+| 传送带 | 选传送带后按住拖过格子连续铺设（自动拐弯）；方向键改朝向；也可自动放置沿行走轨迹铺 |
 
 ## 玩法
 
-- 在一颗球面星球的 44×34 经纬网格上建厂：采矿机、电弧熔炉、装配机、矩阵研究站、传送带、物流货栈、风机、光伏、电磁弹射器。
-- 物品链：铁矿/铜矿/煤/石矿 → 铁锭/铜锭/磁铁/钢材/石墨/晶格硅/玻璃 → 齿轮/磁线圈/电路板 → 太阳帆；同时做蓝/红/黄/紫四种科技矩阵。
-- 8 项科技逐级解锁；最终把 100 枚太阳帆射入恒星轨道，完成「星茧」（戴森球）。
-- 电力约束：供电不足时全场按比例减速。
+- 整颗行星 96×48 格。采矿机→电弧熔炉→装配机→矩阵研究站→传送带→物流货栈→风机/光伏→电磁弹射器。
+- 17 种物品、16 个配方、8 项科技逐级解锁。研究出「戴森球理论」后造太阳帆并送入**电磁弹射器**，发射 100 枚 → 星茧完成（顶部 ☀ 进入星茧视图看环绕恒星的太阳帆壳）。
+- 电力：风机 300kW / 光伏 600kW，供电不足全场按比例降速。
 
-### 操作（手机）
+## 功能
 
-| 手势 | 作用 |
-|---|---|
-| 单指拖动 | 旋转星球 |
-| 双指捏合 | 缩放（桌面可用滚轮） |
-| 轻点建筑 | 打开检查面板（换配方、收取、拆除退款） |
-| 底部建造坞 | 选建筑 → 点地图放置；幽灵变绿可放、变红会 toast 原因 |
-| 建造模式按住拖动（传送带） | 一次铺一整条线，拐弯会自动转向；方向键可改朝向 |
-
-顶部有电力、星茧进度、科技、库存、菜单；点 ☀ 进入星茧视图看太阳帆环绕恒星。
-
-## 功能清单
-
-- **3D 星球**：球面光照、星空、大气层、程序化低多边形建筑（InstancedMesh 实例化）、球面传送带、带上的物品在两个格心间球面插值滑动、弹射粒子、星茧视图。
-- **触摸 & 鼠标**：Pointer Events 手势识别（非依赖 OrbitControls），解析 ray-sphere 拾取格子的 O(1) 算法。
-- **自动存档**：每 3 秒防抖自动保存（另有 10 秒兜底），切后台 / 关闭页面立即保存。所有存储写入串行排队；主存档损坏时自动从备份恢复并暂停自动保存，直到用户手动保存/重置，避免覆盖唯一的好档。
-  - Web：`localStorage`
-  - Android App：`@capacitor/preferences`（原生 SharedPreferences，不随浏览器缓存清理）
-  - 主槽 + 上一份备份快照，坏档自动回退备份；存档带版本号与格式校验。
-- **导入 / 导出（Web 与 App）**：菜单 → 存档管理。导出为 `.starloom.json` 下载（App 内走系统分享）；导入支持选文件或粘贴文本，显示摘要确认后替换，并把当前进度写入备份。非法/不兼容存档拒绝且不改现状。
-- **PWA**：vite-plugin-pwa（Workbox）预缓存，可添加到主屏幕离线玩。
-- **Android App**：Capacitor 原生壳，GitHub Actions 自动构建 APK。
+- **3D**：Three.js r170；球面数学在 `src/geo/sphere.ts`（纯函数），渲染层只做 x 镜像让「东」在屏幕右边。
+- **存档**：每 3 秒防抖自动存 + 10 秒兜底 + 切后台/关闭页立即存。Web 用 localStorage、App 用 Capacitor Preferences。主槽 + 备份槽，坏主档自动回退备份；恢复后暂停自动存直到玩家手动保存/重置，防覆盖唯一好档。所有写入串行排队；只把**合法**主档轮换进备份。导出/导入 `.starloom.json`（校验完整，包含机器人位置和相机视角）。
+- **PWA**：Workbox 预缓存（含 texture），可加桌面离线玩。
+- **Android**：Capacitor 6 工程（`android/`），锁定横屏，GitHub Actions 自动构建 APK。
 
 ## 本地开发
 
@@ -45,56 +50,52 @@
 
 ```bash
 npm install
-npm run dev          # Vite 开发服务器（--host 已开，手机可局域网访问）
-npm test             # Vitest：模拟核心、存档、球面几何（32 个）
-npm run build        # tsc --noEmit && vite build → dist/web（PWA）
-npm run test:e2e     # Playwright 手机视口端到端（需先 build；CHROMIUM_PATH 指向 Chromium）
+npm run dev        # Vite 开发服务器
+npm test           # Vitest：模拟/球面几何/存档/进程（32 个）
+npm run build      # tsc --noEmit && vite build → dist/web
+npm run test:e2e   # Playwright 横屏手机视口 38 项断言（需先 build；设 CHROMIUM_PATH）
 ```
 
-### App 构建
+App 构建：
 
 ```bash
-npm run cap:sync     # vite build + cap sync android（把 dist/web 拷贝到 android 工程）
-cd android && ./gradlew assembleDebug   # 需要 JDK 21 + Android SDK
+npm run cap:sync   # vite build + cap sync android
+cd android && ./gradlew assembleDebug   # 需 JDK 21 + Android SDK（本机没有，由 GitHub Actions 构建）
 ```
 
-本机没有 JDK / Android SDK，APK 由 GitHub Actions 的 `Build Android APK` 工作流用 Ubuntu runner 自带 SDK 构建：push main 自动跑，产物为 `starloom-apk` artifact，Release 发布时自动附加 `starloom.apk`。首版 APK 成功构建（约 4.1 MB）。
+工作流：`ci.yml`（vitest+tsc+build）、`deploy-web.yml`（main → GitHub Pages）、`build-android.yml`（push main → 上传 `starloom-apk` artifact）。
 
-## 架构速览
+贴图是脚本程序化生成的：`scripts/gen_planet_albedo.py`（1024 星球贴图）、`scripts/gen_clouds.py`、`scripts/gen_planet_textures.py`。
+
+## 结构
 
 ```
 src/
-  game/        纯 TS 模拟：data.ts · types.ts · mapgen.ts · sim.ts · index.ts （不碰 DOM / 不 import three）
-  geo/         sphere.ts：tileDir/tilePoint/tileQuat/beltQuat/raySpherePick/sphericalLerp（纯数学）
-  render3d/    geoKit.ts 程序化建筑几何 · stage.ts 场景/实例化/粒子/星茧视图/OrbitCamera
-  input/       gestures.ts Pointer Events 手势
-  ui.ts        HUD、建造坞、检查面板、科技树、库存、菜单、存档面板、帮助、胜利
-  platform/    storage.ts StorageAdapter + WebStorageAdapter · native.ts 自动选择 Preferences
-  save/        envelope.ts（格式/校验/摘要）· service.ts（防抖自动存、双槽备份、导入安装）
-  main.ts      组装 + 固定步长 30Hz 模拟 + 渲染循环 + 持久化钩子
-  styles.css   移动优先深空工业风 UI
-tests/         sim.test.ts · geo.test.ts · save.test.ts · progression.test.ts · e2e/run-e2e.mjs
-android/       Capacitor 生成的 Gradle 工程
-.github/workflows/  ci.yml · deploy-web.yml · build-android.yml
+  game/       纯 TS 模拟（data, types, mapgen, sim, index）
+  geo/        sphere.ts：整球面等距柱状映射/方向四元数/ray-sphere 拾取/slerp
+  render3d/   geoKit.ts 程序化建筑 · robot.ts 工程师机器人 · stage.ts 场景/相机/机器人/后期
+  input/      gestures.ts 触控手势 · joystick.ts 虚拟摇杆+键盘
+  ui.ts styles.css   HUD/建造坞/检查/科技/库存/存档面板/横屏引导
+  platform/   storage.ts · native.ts
+  save/       envelope.ts · service.ts
+  main.ts     组装 + 30Hz 固定步长 + 帧循环 + 持久化
+tests/        sim/geo/save/progression tests · e2e/run-e2e.mjs（横屏 844×390）
+android/      Capacitor Gradle 工程
+.github/workflows/  ci · deploy-web · build-android
+public/textures/    planet_albedo.png · clouds.png
 ```
-
-- **模拟**：`tick(state, dt)` 推进传送带/机器/研究/弹射；固定步长 1/30 s 累积，最多补 5 步。
-- **拾取**：相机射线解析求交球面 → 经纬度 → 格子，空格也能精确点中。球面经度做了一次 x 镜像，使网格 +x 在默认视角里朝屏幕右方。
-- **存档**：`SaveEnvelope { format:'starloom-save', version:1, savedAt, game, view }`；`game` 不含 `_map` 缓存和事件队列（种子重建地图）。
-
-更完整的设计与权衡见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ## 验证
 
-- `tests/sim.test.ts`：采矿机→传送带→熔炉→货栈全链路、供电、机器直连、拆除退款、科技、传送带间距、弹射器与戴森完成、存读档。
-- `tests/geo.test.ts`：经纬↔方向往返、经度环绕、四元数朝向、ray-sphere 拾取、slerp。
-- `tests/save.test.ts`：信封、校验、摘要、防抖、双槽备份回滚、导入安装、写入失败。
-- `tests/progression.test.ts`：研究→装配机→研究站→蓝矩阵闭环。
-- `tests/e2e/run-e2e.mjs`（390×844 手机视口，Chromium WebGL）：30 项断言全通过——首次引导、点按放置、检查面板、拖动铺带并拐弯入库、旋转/缩放、科技研究解锁与滚动位置保持、自动存档刷新恢复、导出下载、导入替换、非法导入拒绝、星茧视图与返回按钮、横屏、零 console 错误。
+- `npx vitest run`：**32 passed**（4 个文件）。
+- `npx tsc --noEmit`：无错误。
+- `npm run test:e2e`（Chromium SwiftShader 软件 WebGL，**844×390 横屏**手机视口）：**38 passed, 0 failed**，零 console/page error。覆盖：首次帮助、机器人模型、摇杆可见、高质量+Bloom 挂载、**W 前进 / 摇杆向前向右 / 松开归零**、**拖屏右滑 = yaw 增大（看向右）**、滚轮缩放、点按放风机/采矿机/熔炉、检查面板、拖铺传送带拐弯、铁锭送达货栈、自动放置沿线铺带、科技树研究+滚动保持+装配机解锁、自动存档刷新恢复（含机器人位置）、导出/导入/非法导入拒绝、星茧视图与返回、竖屏提示、无报错。
+- 截图在 `tests/e2e/artifacts/`（v2-*、gallery-*、land-*）。
 
-## 已知限制（v1）
+## 已知限制
 
-- 单颗星球、固定 44×34 可建带；无星际航行/多星球/物流塔/蓝图。
-- 建筑为程序化低多边形；无实时阴影、无 PBR。物品在格间沿球面插值，不是沿弯曲传送带轨道逐曲线运动。
-- 戴森球是进度可视化 + 星茧视图，不是逐片建造的 3D 壳。
-- 无音频。
+- 没有真正的脚印 IK / 脚踩地形起伏（地面是光滑球面，机器人贴球面走）；没有武器/建造动作动画。
+- 无音频；无多人。
+- 贴图由噪声生成（不是美术手绘），被云层/光照覆盖后整体是风格化的「低多边形 + 发光」观感，并非戴森球计划同级的资产精度。
+- 戴森球视图是环绕恒星的太阳帆壳 + 线框，不是逐片拼的壳。
+- 机器人长时间走会绕到球背面；用「自动放置」或点地图放置即可，不需要手动找路。

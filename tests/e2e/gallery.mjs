@@ -1,0 +1,63 @@
+import { chromium } from 'playwright-core';
+import { startServer } from './serve.mjs';
+import path from 'node:path';
+const srv = await startServer(path.resolve('dist/web'), 4185);
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'zh-CN' });
+const page = await ctx.newPage();
+const logs = []; page.on('console', m => { if (m.type() === 'error') logs.push('[err] ' + m.text().slice(0, 200)); }); page.on('pageerror', e => logs.push('[pageerror] ' + e.message));
+await page.goto('http://127.0.0.1:4185/', { waitUntil: 'load' });
+await page.waitForFunction(() => !!window.__starloom, null, { timeout: 30000 });
+await page.waitForTimeout(800);
+if (await page.locator('[data-action="close-panel"]').count()) await page.click('[data-action="close-panel"]');
+// unlock everything + tons of resources via direct state mutation
+const ids = await page.evaluate(() => Object.keys(window.__starloom.state.inv));
+await page.evaluate(() => {
+  const s = window.__starloom.state;
+  s.done = ['assembly','matrix_lab','energy_matrix','structure_matrix','silicon','info_matrix','dyson_theory','sail_boost'];
+  const inv = s.inv; for (const k of Object.keys(inv)) inv[k] = 9999;
+  for (const k of ['solar_sail','blue_matrix','red_matrix','yellow_matrix','purple_matrix','graphite','silicon','glass','steel','magnet','copper_ingot','gear','coil','circuit','coal','stone','iron_ore','copper_ore']) inv[k] = 9999;
+  window.__starloom.refreshUI();
+});
+await page.waitForTimeout(400);
+const place = async (id, x, y) => {
+  await page.evaluate(([x, y]) => { const s = window.__starloom.stage; s.setBot(x + 0.5, y + 0.2); s.cam.yaw = 0; s.cam.pitch = 1.0; s.cam.dist = 300; s.cam.yawV = 0; s.cam.pitchV = 0; }, [x, y]);
+  await page.waitForTimeout(350);
+  await page.click('[data-action="build-button"][data-id="' + id + '"]');
+  await page.waitForTimeout(200);
+  const p = await page.evaluate(([x, y]) => window.__starloom.stage.projectDir(x, y, 0), [x, y]);
+  await page.mouse.click(p.px, p.py); await page.waitForTimeout(300);
+  await page.click('[data-action="cancel-build"]').catch(() => {});
+  await page.waitForTimeout(100);
+};
+// museum row across the equator
+await place('miner', 15, 21);
+await place('smelter', 18, 21);
+await place('assembler', 21, 21);
+await place('lab', 24, 21);
+await place('wind', 27, 21);
+await place('solar', 30, 21);
+await place('depot', 33, 21);
+await place('ejector', 36, 21);
+await place('belt', 19, 22); await place('belt', 20, 22); await place('belt', 21, 22); await place('belt', 22, 22);
+const tl = await page.evaluate(() => Object.values(window.__starloom.state.tiles).map(t => t.type + '@' + t.x + ',' + t.y));
+console.log('tiles:', tl.join(' '));
+// overview close-ish
+const view = async (x, y, dist, pitch, yaw, name) => {
+  // stand the robot south of the subject so the subject is framed above it
+  await page.evaluate(([x, y, dist, pitch, yaw]) => { const s = window.__starloom.stage; s.setBot(x, y + 2.35); s.cam.yaw = yaw; s.cam.pitch = pitch; s.cam.dist = dist; s.cam.yawV = 0; s.cam.pitchV = 0; }, [x, y, dist, pitch, yaw]);
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: 'tests/e2e/artifacts/' + name });
+};
+await view(24, 19.2, 150, 0.72, 0.0, 'gallery-01-row.png');
+await view(15, 21, 62, 0.5, 0.28, 'gallery-02a-miner.png');
+await view(18, 21, 58, 0.5, 0.28, 'gallery-02b-smelter.png');
+await view(21, 21, 58, 0.5, 0.28, 'gallery-03a-assembler.png');
+await view(24, 21, 58, 0.5, 0.28, 'gallery-03b-lab.png');
+await view(27, 21, 84, 0.45, 0.28, 'gallery-04a-wind.png');
+await view(30, 21, 62, 0.5, 0.28, 'gallery-04b-solar.png');
+await view(33, 21, 62, 0.5, 0.28, 'gallery-05a-depot.png');
+await view(36, 21, 68, 0.5, 0.28, 'gallery-05b-ejector.png');
+await view(20.5, 22, 68, 0.62, 0.45, 'gallery-06-belts.png');
+console.log('logs', logs.slice(0, 6).join(' | '));
+await browser.close(); srv.close();

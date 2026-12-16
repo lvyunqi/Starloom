@@ -11,19 +11,53 @@ function hash(x: number, y: number, seed: number): number {
   return (h >>> 0) / 4294967296;
 }
 
+/** Round-to-nearest with longitude wrap: patch centres use the same torus metric as tiles. */
+function wrapDx(ax: number, cx: number): number {
+  let d = ax - cx;
+  if (d > MAP_W / 2) d -= MAP_W;
+  if (d < -MAP_W / 2) d += MAP_W;
+  return d;
+}
+
 export function generateMap(seed = 20261216): GeneratedMap {
   const W = MAP_W;
   const H = MAP_H;
   const res: Array<ItemId | null> = new Array(W * H).fill(null);
+  // Ore fields over the whole sphere. Radii are in tiles (96 x 48 equirectangular grid: square at the equator).
   const patches: MapPatch[] = [
-    { type: 'iron_ore', x: 17, y: 21, rx: 3.7, ry: 3.1, name: '西岭铁矿' },
-    { type: 'copper_ore', x: 18, y: 12, rx: 3.1, ry: 2.7, name: '橙谷铜矿' },
-    { type: 'coal', x: 31, y: 12, rx: 2.9, ry: 2.5, name: '黑曜煤矿' },
+    // home region (around the landing depot at 24,18) — starter iron visible from the initial camera
+    { type: 'iron_ore', x: 29, y: 21, rx: 2.7, ry: 2.1, name: '启明铁矿' },
+    { type: 'iron_ore', x: 17, y: 21, rx: 3.6, ry: 3.0, name: '西岭铁矿' },
+    { type: 'copper_ore', x: 18, y: 12, rx: 3.2, ry: 2.8, name: '橙谷铜矿' },
+    { type: 'coal', x: 31, y: 12, rx: 2.9, ry: 2.6, name: '黑曜煤矿' },
     { type: 'stone', x: 31, y: 25, rx: 2.9, ry: 2.4, name: '灰岩采石场' },
-    { type: 'iron_ore', x: 38, y: 27, rx: 2.6, ry: 2.3, name: '远星铁矿' },
-    { type: 'copper_ore', x: 38, y: 8, rx: 2.5, ry: 2.3, name: '远星铜矿' },
+    { type: 'iron_ore', x: 38, y: 29, rx: 2.8, ry: 2.6, name: '远星铁矿' },
+    { type: 'copper_ore', x: 39, y: 7, rx: 2.7, ry: 2.4, name: '远星铜矿' },
     { type: 'stone', x: 7, y: 12, rx: 2.4, ry: 2.2, name: '西陲石场' },
     { type: 'coal', x: 7, y: 27, rx: 2.4, ry: 2.2, name: '西陲煤井' },
+    // eastern hemisphere
+    { type: 'iron_ore', x: 52, y: 8, rx: 3.0, ry: 2.6, name: '东原铁矿' },
+    { type: 'copper_ore', x: 58, y: 29, rx: 3.0, ry: 2.6, name: '东原铜矿' },
+    { type: 'coal', x: 47, y: 31, rx: 2.6, ry: 2.3, name: '东原煤田' },
+    { type: 'stone', x: 60, y: 15, rx: 2.6, ry: 2.3, name: '东原石场' },
+    { type: 'iron_ore', x: 70, y: 20, rx: 3.2, ry: 2.8, name: '天穹铁矿' },
+    { type: 'coal', x: 78, y: 10, rx: 2.8, ry: 2.4, name: '天穹煤矿' },
+    { type: 'copper_ore', x: 82, y: 31, rx: 3.0, ry: 2.6, name: '天穹铜矿' },
+    { type: 'stone', x: 75, y: 39, rx: 2.6, ry: 2.4, name: '天穹石场' },
+    // far side / south
+    { type: 'iron_ore', x: 88, y: 15, rx: 2.8, ry: 2.5, name: '彼岸铁矿' },
+    { type: 'copper_ore', x: 90, y: 39, rx: 2.6, ry: 2.2, name: '彼岸铜矿' },
+    { type: 'coal', x: 40, y: 42, rx: 2.8, ry: 2.2, name: '南陆煤田' },
+    { type: 'stone', x: 22, y: 39, rx: 2.6, ry: 2.2, name: '南陆石场' },
+    { type: 'iron_ore', x: 30, y: 44, rx: 2.6, ry: 1.8, name: '南陆铁矿' },
+    { type: 'copper_ore', x: 65, y: 43, rx: 2.6, ry: 1.8, name: '南陆铜矿' },
+    // far north
+    { type: 'iron_ore', x: 30, y: 3, rx: 2.8, ry: 1.6, name: '北原铁矿' },
+    { type: 'coal', x: 60, y: 3, rx: 2.6, ry: 1.6, name: '北原煤矿' },
+    { type: 'stone', x: 85, y: 4, rx: 2.4, ry: 1.6, name: '北原石场' },
+    { type: 'copper_ore', x: 10, y: 4, rx: 2.4, ry: 1.6, name: '北原铜矿' },
+    { type: 'iron_ore', x: 50, y: 4, rx: 2.4, ry: 1.4, name: '北原二号铁矿' },
+    { type: 'copper_ore', x: 78, y: 44, rx: 2.4, ry: 1.4, name: '南陆二号铜矿' },
   ];
   const owner = new Array<number>(W * H).fill(-1);
 
@@ -31,9 +65,10 @@ export function generateMap(seed = 20261216): GeneratedMap {
     const patch = patches[pi];
     for (let y = Math.max(0, patch.y - Math.ceil(patch.ry) - 2); y <= Math.min(H - 1, patch.y + Math.ceil(patch.ry) + 2); y++) {
       for (let x = Math.max(0, patch.x - Math.ceil(patch.rx) - 2); x <= Math.min(W - 1, patch.x + Math.ceil(patch.rx) + 2); x++) {
-        const dx = (x + 0.5 - patch.x - 0.5) / patch.rx;
+        // wrap-aware distance for patches close to the date line
+        const dxm = wrapDx(x + 0.5, patch.x + 0.5) / patch.rx;
         const dy = (y + 0.5 - patch.y - 0.5) / patch.ry;
-        const distance = Math.hypot(dx, dy) + (hash(x, y, seed + pi * 97) - 0.5) * 0.42;
+        const distance = Math.hypot(dxm, dy) + (hash(x, y, seed + pi * 97) - 0.5) * 0.42;
         const index = y * W + x;
         if (distance < 0.93 && owner[index] === -1) {
           res[index] = patch.type;
@@ -46,7 +81,7 @@ export function generateMap(seed = 20261216): GeneratedMap {
   // Keep the landing pad and its immediate ring clear.
   for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
-      res[(START_Y + dy) * W + (START_X + dx)] = null;
+      res[(START_Y + dy) * W + ((START_X + dx + W) % W)] = null;
     }
   }
 

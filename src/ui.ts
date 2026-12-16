@@ -16,6 +16,7 @@ export interface UIInfo {
   lastSavedISO: string | null;
   storageKind: string;
   showVictory: boolean;
+  autoPlace?: boolean;
 }
 
 const ICON: Record<BuildingId, string> = {
@@ -53,6 +54,9 @@ export class UI {
       <div id="buildbar"></div>
       <div id="toast"></div>
       <button id="dyson-exit" class="hidden" data-action="toggle-dyson">🪐 返回星球</button>
+      <div id="joy" aria-label="移动摇杆"><div id="joy-base"><div id="joy-knob"></div></div></div>
+      <button id="auto-place" data-action="auto-place" title="自动在机器人旁放下当前建筑">⚡ 自动放置</button>
+      <div id="rotate-hint"><div class="rot-ic">📱</div><b>请横屏游玩</b><span>转动手机，让指挥官展开整片星空</span></div>
       <div id="modal" class="hidden"></div>`;
     this.top = root.querySelector('#topbar')!;
     this.guideEl = root.querySelector('#guide')!;
@@ -112,6 +116,10 @@ export class UI {
     this.top.classList.toggle('hidden', info.dysonMode);
     const de = this.root.querySelector('#dyson-exit') as HTMLElement;
     de.classList.toggle('hidden', !info.dysonMode);
+    const joy = this.root.querySelector('#joy') as HTMLElement | null;
+    if (joy) joy.classList.toggle('hidden', info.dysonMode);
+    const ap = this.root.querySelector('#auto-place') as HTMLElement | null;
+    if (ap) ap.classList.toggle('on', !!(info as any).autoPlace);
 
     // ---- guide / tutorial line ----
     const g = info.dysonMode ? '星茧视图 · 点击右上角 ☀ 返回星球' : info.buildMode === 'belt'
@@ -143,54 +151,81 @@ export class UI {
     // ---- inspector (selected tile) ----
     const selTile: Tile | undefined = info.selected ? state.tiles[info.selected.x + ',' + info.selected.y] : undefined;
     if (selTile) this.renderInspector(state, selTile, info, ps);
-    else if (this.inspectorWrap.innerHTML) this.inspectorWrap.innerHTML = '';
+    else if (this.inspectorWrap.innerHTML) { this.inspectorWrap.innerHTML = ''; this.inspectorKey = ''; }
 
     // ---- panel refresh (tech only autoupdates) ----
     if (this.panel === 'tech' || this.panel === 'menu' || this.panel === 'victory') this.renderPanel();
   }
 
+  private inspectorKey = '';
   private renderInspector(state: GameState, t: Tile, info: UIInfo, ps: { supply: number; demand: number; eff: number }) {
     const b = BUILDINGS[t.type as BuildingId];
-    let body = '';
-    const inv = state.inv;
+    const key = t.type + ':' + t.x + ',' + t.y;
+    let html = '';
+    // dynamic fields are marked with data-dyn and updated in place (avoids rebuilding buttons every 0.2 s)
     if (t.type === 'belt') {
-      body = '<div class="ins-row"><span>方向 <b class="amber">' + DIR_NAMES[t.dir as number] + '</b></span><span>' + t.items.length + ' 件物品</span></div>' +
+      html = '<div class="ins-row"><span>方向 <b class="amber">' + DIR_NAMES[t.dir as number] + '</b></span><span><span data-dyn="b0">' + t.items.length + '</span> 件物品</span></div>' +
         '<div class="ins-actions"><button class="btn" data-action="rotate-belt">🔄 旋转</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'miner') {
-      const p = Math.round(t.progress * 100);
-      body = '<div class="bar"><i style="width:' + p + '%"></i></div><div class="ins-row"><span>' + (t.working ? '开采中' : (ps.eff < 1 ? '电力不足' : '等待出料')) + ' · ' + p + '%</span><span>出货 ' + Object.entries(t.outbuf).map(([k, n]) => ITEMS[k as ItemId].name + ' ' + n).join(' ') + '</span></div>' +
+      html = '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">开采中 · 0%</span><span data-dyn="out">出货 —</span></div>' +
         '<div class="ins-actions"><button class="btn" data-action="collect">👐 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'depot') {
-      body = '<div class="ins-row"><span>累计入库 <b class="amber">' + (t.count || 0) + '</b> 件</span><span>物品自动进入库存</span></div>' +
+      html = '<div class="ins-row"><span>累计入库 <b class="amber" data-dyn="b0">' + (t.count || 0) + '</b> 件</span><span>物品自动进入库存</span></div>' +
         '<div class="ins-actions"><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'wind' || t.type === 'solar') {
-      body = '<div class="ins-row"><span>发电 <b class="good">' + (-b.power) + ' kW</b></span><span>电网 ' + Math.round(ps.supply) + ' / ' + Math.round(ps.demand) + ' kW</span></div>' +
+      html = '<div class="ins-row"><span>发电 <b class="good">' + (-b.power) + ' kW</b></span><span>电网 ' + Math.round(ps.supply) + ' / ' + Math.round(ps.demand) + ' kW</span></div>' +
         '<div class="ins-actions"><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'ejector') {
-      const p = Math.round((t.progress || 0) * 100);
-      body = '<div class="bar"><i style="width:' + p + '%"></i></div><div class="ins-row"><span>太阳帆 ' + (t.inbuf.solar_sail || 0) + ' / 40</span><span>' + (t.working ? '弹射中' : '等待太阳帆') + '</span></div>' +
+      html = '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="in">太阳帆 0 / 40</span><span data-dyn="state">等待太阳帆</span></div>' +
         '<div class="ins-row"><span>星茧进度 <b class="amber">' + (state.dyson?.sails || 0) + ' / ' + SAIL_GOAL + '</b></span><span>松手自动入库</span></div>' +
         '<div class="ins-actions"><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else {
-      // smelter / assembler / lab
       const mt = t as any;
       const recs = RECIPE_BY_BUILDING[t.type as 'smelter' | 'assembler' | 'lab'] || [];
       const u = unlocked(state);
       const rec = mt.recipe ? RECIPES[mt.recipe as RecipeId] : null;
-      const p = Math.round((mt.progress || 0) * 100);
       const btns = recs.map(id => {
         const r = RECIPES[id]; const ok = u.recipes.has(id);
         return '<button class="rbtn ' + (mt.recipe === id ? 'sel ' : '') + (ok ? '' : 'locked ') + '" data-action="recipe" data-id="' + id + '"' + (ok ? '' : ' disabled') + '>' +
           Object.entries(r.out).map(([k, n]) => '<i style="background:' + ITEMS[k as ItemId].color + '"></i>' + esc(r.name) + (ok ? '' : ' 🔒')).join('') + '</button>';
       }).join('');
-      const inTxt = rec ? Object.entries(rec.in).map(([k, n]) => ITEMS[k as ItemId].name + ' ' + (mt.inbuf[k as ItemId] || 0) + '/' + n).join(' · ') : '选择下方配方开始生产';
-      const outTxt = Object.entries(mt.outbuf).filter(([, n]) => (n as number) > 0).map(([k, n]) => ITEMS[k as ItemId].name + ' ×' + n).join(' · ');
-      body = '<div class="recipes">' + btns + '</div>' +
-        (rec ? '<div class="bar"><i style="width:' + p + '%"></i></div><div class="ins-row"><span>' + (mt.working ? '生产中' + p + '%' : (ps.eff < 1 ? '电力不足' : '等待原料')) + '</span><span>产出：' + esc(outTxt || '—') + '</span></div><div class="ins-row sub"><span>进料：' + esc(inTxt) + '</span></div>' : '') +
+      html = '<div class="recipes">' + btns + '</div>' +
+        (rec ? '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">等待原料</span><span data-dyn="out">产出 —</span></div><div class="ins-row sub"><span data-dyn="in">进料 —</span></div>' : '') +
         '<div class="ins-actions"><button class="btn" data-action="collect">👐 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     }
-    const html = '<div class="ins-card"><div class="ins-head"><span class="ins-ic">' + ICON[t.type as BuildingId] + '</span><span class="ins-name">' + esc(b.name) + '</span><span class="ins-pos">' + t.x + ',' + t.y + '</span></div>' + body + '</div>';
-    if (this.inspectorWrap.innerHTML !== html) this.inspectorWrap.innerHTML = html;
+    const head = '<div class="ins-card"><div class="ins-head"><span class="ins-ic">' + ICON[t.type as BuildingId] + '</span><span class="ins-name">' + esc(b.name) + '</span><span class="ins-pos">' + t.x + ',' + t.y + '</span></div>';
+    if (this.inspectorKey !== key || !this.inspectorWrap.querySelector('.ins-card')) {
+      this.inspectorKey = key;
+      this.inspectorWrap.innerHTML = head + html + '</div>';
+    }
+    // update dynamic text
+    const set = (dyn: string, text: string) => { const el = this.inspectorWrap.querySelector('[data-dyn="' + dyn + '"]') as HTMLElement | null; if (el && el.textContent !== text) el.textContent = text; };
+    const inv = state.inv;
+    if (t.type === 'miner') {
+      const p = Math.round(t.progress * 100);
+      const bar = this.inspectorWrap.querySelector('[data-dyn="bar"]') as HTMLElement | null; if (bar) bar.style.width = p + '%';
+      set('state', (t.working ? '开采中' : (ps.eff < 1 ? '电力不足' : '等待出料')) + ' · ' + p + '%');
+      set('out', '出货 ' + Object.entries(t.outbuf).map(([k, n]) => ITEMS[k as ItemId].name + ' ' + n).join(' '));
+    } else if (t.type === 'ejector') {
+      const p = Math.round((t.progress || 0) * 100);
+      const bar = this.inspectorWrap.querySelector('[data-dyn="bar"]') as HTMLElement | null; if (bar) bar.style.width = p + '%';
+      set('in', '太阳帆 ' + (t.inbuf.solar_sail || 0) + ' / 40'); set('state', t.working ? '弹射中' : '等待太阳帆');
+    } else if (t.type === 'belt') {
+      const el = this.inspectorWrap.querySelector('[data-dyn="b0"]'); if (el) el.textContent = String(t.items.length);
+      const dirEl = this.inspectorWrap.querySelector('.ins-row b.amber'); if (dirEl) dirEl.textContent = DIR_NAMES[t.dir as number];
+    } else if (t.type === 'smelter' || t.type === 'assembler' || t.type === 'lab') {
+      const mt = t as any; const rec = mt.recipe ? RECIPES[mt.recipe as RecipeId] : null;
+      const p = Math.round((mt.progress || 0) * 100);
+      const bar = this.inspectorWrap.querySelector('[data-dyn="bar"]') as HTMLElement | null; if (bar) bar.style.width = p + '%';
+      set('state', mt.working ? '生产中' + p + '%' : (ps.eff < 1 ? '电力不足' : '等待原料'));
+      const outTxt = Object.entries(mt.outbuf).filter(([, n]) => (n as number) > 0).map(([k, n]) => ITEMS[k as ItemId].name + ' ×' + n).join(' · ');
+      set('out', '产出：' + (outTxt || '—'));
+      if (rec) set('in', '进料：' + Object.entries(rec.in).map(([k, n]) => ITEMS[k as ItemId].name + ' ' + (mt.inbuf[k as ItemId] || 0) + '/' + n).join(' · '));
+      // recipe button selection state
+      for (const btn of Array.from(this.inspectorWrap.querySelectorAll('.rbtn'))) {
+        const id = (btn as HTMLElement).dataset.id; btn.classList.toggle('sel', id === mt.recipe);
+      }
+    }
   }
 
   private renderPanel() {
@@ -205,11 +240,7 @@ export class UI {
     else if (p === 'save') html = this.saveHtml(state, info);
     else if (p === 'help') html = this.helpHtml();
     else if (p === 'victory') html = this.victoryHtml(state);
-    if (p === 'tech' && this.modal.querySelector('.tech-list')) {
-      // update in place so the scroll position is preserved while research ticks
-      this.modal.querySelector('.sheet-body')!.innerHTML = html.slice(html.indexOf('<div class="sheet-body">') + '<div class="sheet-body">'.length, html.lastIndexOf('</div></div>'));
-      return;
-    }
+    if (p === 'tech' && this.modal.querySelector('.tech-list')) { this.patchTech(state); return; }
     this.modal.innerHTML = html;
   }
 
@@ -220,7 +251,7 @@ export class UI {
   private techHtml(state: GameState): string {
     const inv = state.inv; const u = unlocked(state);
     const act = state.active;
-    const activeCard = act ? (() => { const t = TECHS.find(x => x.id === act.id)!; const pct = Math.round((1 - act.remaining / act.total) * 100); return '<div class="tech-active"><div><b>正在研究：' + esc(t.name) + '</b><span>' + Math.max(0, Math.ceil(act.remaining)) + 's</span></div><div class="bar"><i style="width:' + pct + '%"></i></div></div>'; })() : '';
+    const activeCard = act ? (() => { const t = TECHS.find(x => x.id === act.id)!; const pct = Math.round((1 - act.remaining / act.total) * 100); return '<div class="tech-active"><div><b>正在研究：' + esc(t.name) + '</b><span class="ta-time">' + Math.max(0, Math.ceil(act.remaining)) + 's</span></div><div class="bar"><i style="width:' + pct + '%"></i></div></div>'; })() : '<div class="tech-active"><div><b>暂无研究</b><span></span></div></div>';
     const cards = TECHS.map(t => {
       const done = state.done.includes(t.id);
       const prereq = TECH_REQUIRES[t.id] || [];
@@ -236,7 +267,7 @@ export class UI {
       for (const b of (t.unlocks.buildings || [])) unlocks.push(BUILDINGS[b].name);
       for (const r of (t.unlocks.recipes || [])) unlocks.push(RECIPES[r].name + '配方');
       if (t.unlocks.effect === 'ejector_speed') unlocks.push('弹射速度 ×2');
-      return '<div class="tech-card ' + (done ? 'done ' : '') + (isAct ? 'active ' : '') + (rb.ok ? 'ready' : '') + '">' +
+      return '<div class="tech-card ' + (done ? 'done ' : '') + (isAct ? 'active ' : '') + (rb.ok ? 'ready' : '') + '" data-tech="' + t.id + '">' +
         '<div class="tech-head"><span class="tech-ic">' + (TECH_ICON[t.id] || '🧪') + '</span><span class="tech-name">' + esc(t.name) + '</span><span class="tag">' + esc(t.tag) + ' · ' + t.time + 's</span></div>' +
         '<div class="tech-desc">' + esc(t.desc) + '</div>' +
         '<div class="tech-unlocks">解锁：' + esc(unlocks.join('、') || '—') + '</div>' +
@@ -247,6 +278,54 @@ export class UI {
       '<div class="sheet-body">' + activeCard +
       '<div class="hint">做出来的蓝/红/黄/紫矩阵会进入库存，用来支付科技花费。完成研究即可解锁新建筑与配方。</div>' +
       '<div class="tech-list">' + cards + '</div></div></div>';
+  }
+
+  /** Update the already-rendered tech panel in place (no DOM rebuild → scroll + clickable buttons stay stable). */
+  private patchTech(state: GameState) {
+    const act = state.active;
+    const ta = this.modal.querySelector('.tech-active') as HTMLElement | null;
+    if (ta) {
+      if (act) {
+        const t = TECHS.find(x => x.id === act.id)!;
+        const pct = Math.max(0, Math.min(100, Math.round((1 - act.remaining / act.total) * 100)));
+        const tt = ta.querySelector('.ta-time'); if (tt) tt.textContent = Math.max(0, Math.ceil(act.remaining)) + 's';
+        const bar = ta.querySelector('.bar i') as HTMLElement | null; if (bar) bar.style.width = pct + '%';
+        const b = ta.querySelector('b'); const want = '正在研究：' + t.name; if (b && b.textContent !== want) b.textContent = want;
+      } else {
+        const b = ta.querySelector('b'); if (b && b.textContent !== '暂无研究') b.textContent = '暂无研究';
+        const bar = ta.querySelector('.bar i') as HTMLElement | null; if (bar) bar.style.width = '0%';
+      }
+    }
+    for (const card of Array.from(this.modal.querySelectorAll('.tech-card'))) {
+      const id = (card as HTMLElement).dataset.tech!;
+      const t = TECHS.find(x => x.id === id)!;
+      const done = state.done.includes(t.id);
+      const isAct = act?.id === t.id;
+      const rb = canResearch(state, t.id);
+      card.classList.toggle('done', done); card.classList.toggle('active', isAct); card.classList.toggle('ready', rb.ok && !done && !isAct);
+      const foot = card.querySelector('.tech-foot') as HTMLElement | null;
+      let key = done ? 'done' : isAct ? 'active' : rb.ok ? 'ready' : 'locked:' + (rb.reason || '');
+      if (foot && (foot as any).dataset.key !== key) {
+        (foot as any).dataset.key = key;
+        if (done) foot.innerHTML = '<span class="done-mark">✅ 已完成</span>';
+        else if (isAct) foot.innerHTML = '<span class="doing-mark">⏳ 研究中</span>';
+        else if (rb.ok) foot.innerHTML = '<button class="btn primary" data-action="research" data-id="' + t.id + '">开始研究</button>';
+        else {
+          const prereq = TECH_REQUIRES[t.id] || [];
+          const missingPre = prereq.filter(r => !state.done.includes(r));
+          foot.innerHTML = '<button class="btn locked" disabled>' + (missingPre.length ? '前置未完成' : '材料不足') + '</button>';
+        }
+      }
+      // cost chips affordability
+      const cost = card.querySelector('.tech-cost') as HTMLElement | null;
+      if (cost) {
+        for (const chip of Array.from(cost.querySelectorAll('.chip'))) { void chip; }
+        const chips = cost.querySelectorAll('.chip');
+        const entries = Object.entries(t.cost as Record<string, number>);
+        let okAll = true; for (const [it, n] of entries) if ((state.inv[it as ItemId] || 0) < n) okAll = false;
+        cost.classList.toggle('afford', okAll);
+      }
+    }
   }
 
   private invHtml(state: GameState, info: UIInfo): string {
@@ -297,7 +376,7 @@ export class UI {
   private helpHtml(): string {
     return '<div class="sheet modal-sheet"><div class="sheet-head"><h2>❓ 玩法帮助</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body help">' +
       '<p><b>🎯 目标</b>：在星球上搭建自动化工厂，造出 100 枚太阳帆并发射升空，完成戴森球「星茧」。</p>' +
-      '<p><b>🕹 操作</b><br>· 单指拖动：旋转星球视角<br>· 双指捏合：缩放<br>· 轻点建筑：选中并打开面板<br>· 底部建造坞：选建筑 → 点地图放置<br>· 传送带：按住并拖动，连续铺设；方向键切换朝向</p>' +
+      '<p><b>🕹 第三人称操作</b><br>· 左下摇杆：驾驶工程师机器人（或键盘 WASD / 方向键）<br>· 拖动屏幕：旋转视角（向右滑看向右方）<br>· 双指捏合：缩放 · 轻点建筑：打开面板<br>· 底部建造坞：选建筑 → 点地图放置；或开「自动放置」自动放在机器人旁边<br>· 传送带：按住并拖动连续铺设，自动拐弯；方向键切换朝向</p>' +
       '<p><b>🏭 怎么开始</b><br>① 在蓝灰色铁矿上放一台<b>采矿机</b><br>② 放一台<b>风机</b>（没有电机器不动）<br>③ 采矿机旁边放<b>电弧熔炉</b>，选「铁锭」配方，会直接从前一级机器进料<br>④ 把熔炉的产出用<b>传送带</b>送到<b>物流货栈</b>，铁锭进入库存<br>⑤ 造出电路板等零件后，打开「科技」研究新配方（矩阵需要矩阵研究站）</p>' +
       '<p><b>⚡ 电力</b>：风机 300 kW、光伏 600 kW；采矿机 120、熔炉 180、装配机 150、研究站 240、弹射器 400。供电不足时全场按比例减速。</p>' +
       '<p><b>🚀 戴森球</b>：研究「戴森球理论」后解锁装配机「太阳帆」配方和<b>电磁弹射器</b>；把太阳帆送进弹射器，它会自动发射。右上角 ☀ 可进入星茧视图看球体成形。</p>' +

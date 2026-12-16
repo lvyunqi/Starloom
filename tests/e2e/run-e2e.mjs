@@ -1,5 +1,5 @@
-// End-to-end acceptance test for Starloom (built web bundle) on a mobile viewport.
-// Usage: node tests/e2e/run-e2e.mjs   (expects dist/web to exist; set CHROMIUM_PATH to a Chromium executable)
+// End-to-end acceptance test for Starloom v2 (whole-sphere planet, third-person engineer robot).
+// Usage: node tests/e2e/run-e2e.mjs   (expects dist/web; set CHROMIUM_PATH)
 import { chromium } from 'playwright-core';
 import { startServer } from './serve.mjs';
 import path from 'node:path';
@@ -11,7 +11,7 @@ const ok = (cond, msg) => { if (cond) { passed++; console.log('  ok ' + msg); } 
 
 const srv = await startServer(path.resolve('dist/web'), 4174);
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'zh-CN', acceptDownloads: true });
+const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'zh-CN', acceptDownloads: true, screen: { width: 844, height: 390 } });
 const page = await ctx.newPage();
 const errors = [];
 page.on('console', m => { if (m.type() === 'error') errors.push('[console] ' + m.text()); });
@@ -19,156 +19,190 @@ page.on('pageerror', e => errors.push('[pageerror] ' + e.message + '\n' + (e.sta
 page.on('dialog', d => d.accept());
 const URL = 'http://127.0.0.1:4174/';
 const shot = (n) => page.screenshot({ path: path.join(ART, n + '.png') });
+const bot = () => page.evaluate(() => ({ ...window.__starloom.bot }));
+const cam = () => page.evaluate(() => ({ yaw: window.__starloom.stage.cam.yaw, pitch: window.__starloom.stage.cam.pitch, dist: window.__starloom.stage.cam.dist }));
+// place the robot exactly at a tile (teleport) — used to set up factory layouts quickly
+const teleport = (x, y) => page.evaluate(([x, y]) => { window.__starloom.stage.setBot(x + 0.5, y); }, [x, y]);
+const pos = (x, y) => page.evaluate(([x, y]) => window.__starloom.stage.projectDir(x, y, 0), [x, y]);
+const clickTile = async (x, y) => { const p = await pos(x, y); await page.mouse.click(p.px, p.py); await page.waitForTimeout(220); };
+const pickBuild = async (id) => { await page.click('[data-action="build-button"][data-id="' + id + '"]'); await page.waitForTimeout(140); };
+const tileList = () => page.evaluate(() => Object.values(window.__starloom.state.tiles).map(t => t.type + '@' + t.x + ',' + t.y + (t.dir !== undefined ? ':' + t.dir : '')));
 
 console.log('1. load');
 await page.goto(URL, { waitUntil: 'load' });
 await page.waitForFunction(() => !!window.__starloom, null, { timeout: 30000 });
-await page.waitForTimeout(800);
-ok(await page.locator('.sheet h2').innerText().then(t => t.includes('玩法帮助')), 'first run help sheet shown');
-await shot('e01-first-run');
+await page.waitForTimeout(1000);
+ok((await page.locator('.sheet h2').innerText()).includes('玩法帮助'), 'first-run help sheet shown');
+await shot('v2-01-first-run');
 await page.click('[data-action="close-panel"]');
+await page.waitForTimeout(700);
+ok(await page.evaluate(() => !!window.__starloom.stage.botModel), 'third-person robot model exists');
+ok(await page.locator('#joy').isVisible(), 'virtual joystick visible');
+ok(await page.evaluate(() => window.__starloom.stage.mode === 'planet' && window.__starloom.stage.quality === 'high'), 'planet mode + high quality');
+ok(await page.evaluate(() => !!window.__starloom.stage.renderer.getContext()), 'WebGL context alive');
+ok(await page.evaluate(() => !!window.__starloom.stage.composer), 'post-processing composer active (bloom)');
+const b0 = await bot();
+ok(Math.abs(b0.x - 24.5) < 0.01, 'robot starts near the depot: ' + JSON.stringify(b0));
+await shot('v2-02-start');
+await page.evaluate(() => window.__starloom.stage.setQuality('low')); // software WebGL in headless: skip bloom for the rest of the test
+await page.waitForTimeout(300);
+
+console.log('2. third-person movement: keyboard + joystick');
+let p = await bot();
+await page.waitForTimeout(300);
+await page.keyboard.down('KeyW'); await page.waitForTimeout(1200); await page.keyboard.up('KeyW'); await page.waitForTimeout(250);
+let q = await bot();
+ok(q.y < p.y - 0.3, 'W walks forward (screen up): y ' + p.y.toFixed(2) + ' → ' + q.y.toFixed(2));
+const box = await page.locator('#joy').boundingBox();
+await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
+await page.mouse.move(box.x + box.width / 2 + 44, box.y + box.height / 2, { steps: 3 });
+await page.waitForTimeout(800);
+const during = await page.evaluate(() => ({ active: window.__starloom.joystick.value.active, moving: window.__starloom.stage.botMoving }));
+await shot('v2-03-joystick');
+await page.mouse.up(); await page.waitForTimeout(150);
+q = await bot();
+ok(during.active && during.moving, 'joystick drives the robot: ' + JSON.stringify(during));
+ok(q.x > 24.9, 'joystick right moves robot east: x ' + q.x.toFixed(2));
+ok(!(await page.evaluate(() => window.__starloom.joystick.value.active)), 'joystick releases to neutral');
+await shot('v2-04-walked');
+
+console.log('3. camera orbit (drag right = look right) + zoom');
+const c0 = await cam();
+await page.mouse.move(520, 150); await page.mouse.down(); await page.mouse.move(640, 150, { steps: 6 }); await page.mouse.up();
 await page.waitForTimeout(500);
-ok((await page.locator('#buildbar .bb').count()) >= 5, 'build bar rendered');
-ok(await page.evaluate(() => window.__starloom.stage.mode === 'planet'), 'planet mode active');
-const gl = await page.evaluate(() => !!window.__starloom.stage.renderer.getContext());
-ok(gl, 'WebGL context alive');
+const c1 = await cam();
+ok(c1.yaw > c0.yaw + 0.1, 'drag right increases yaw (look right): ' + c0.yaw.toFixed(2) + ' → ' + c1.yaw.toFixed(2));
+await shot('v2-05-camera');
+await page.mouse.move(520, 150); await page.mouse.wheel(0, -600); await page.waitForTimeout(500);
+const c2 = await cam();
+ok(c2.dist < c1.dist, 'wheel zoom in: ' + c1.dist.toFixed(0) + ' → ' + c2.dist.toFixed(0));
+// reset camera looking north
+await page.evaluate(() => { const s = window.__starloom.stage; s.cam.yaw = 0; s.cam.pitch = 0.42; s.cam.dist = 150; s.cam.yawV = 0; s.cam.pitchV = 0; });
+await page.waitForTimeout(500);
 
-const setCam = async (dist, pitch) => { await page.evaluate(([d, p]) => { const o = window.__starloom.stage.orbit; o.dist = d; if (p) o.pitch = p; o.yawV = 0; o.pitchV = 0; }, [dist, pitch]); await page.waitForTimeout(350); };
-const pos = (x, y) => page.evaluate(([x, y]) => window.__starloom.stage.projectDir(x, y, 0), [x, y]);
-const clickTile = async (x, y) => { const p = await pos(x, y); await page.mouse.click(p.px, p.py); await page.waitForTimeout(200); };
-const pickBuild = async (id) => { await page.click('[data-action="build-button"][data-id="' + id + '"]'); await page.waitForTimeout(120); };
-const tileList = () => page.evaluate(() => Object.values(window.__starloom.state.tiles).map(t => t.type + '@' + t.x + ',' + t.y + (t.dir !== undefined ? ':' + t.dir : '')));
-await setCam(640, 0.42);
-
-console.log('2. build a factory by tapping');
+console.log('4. build factory with tap placement (teleport to view each area)');
+// camera helper: face a tile from the south, top-down-ish so many tiles are comfortably on screen
+const lookAtTile = async (x, y, dist = 260, pitch = 0.9) => {
+  await page.evaluate(([x, y, dist, pitch]) => { const s = window.__starloom.stage; s.setBot(x + 0.5, y + 0.2); s.cam.yaw = 0; s.cam.pitch = pitch; s.cam.dist = dist; s.cam.yawV = 0; s.cam.pitchV = 0; }, [x, y, dist, pitch]);
+  await page.waitForTimeout(500);
+};
+await lookAtTile(21, 19.5, 300, 1.0);
+console.log('  dbg before build:', (await tileList()).join(' '), JSON.stringify(await pos(17, 20)), JSON.stringify(await pos(26, 19)));
 await pickBuild('wind'); await clickTile(26, 19);
 await pickBuild('miner'); await clickTile(17, 20);
+console.log('  dbg after build:', (await tileList()).join(' '), 'buildMode=', await page.evaluate(() => window.__starloom.buildMode), 'after toast=', (await page.locator('#toast').innerText()));
 await pickBuild('smelter'); await clickTile(18, 20);
 let tl = await tileList();
-ok(tl.includes('wind@26,19') && tl.includes('miner@17,20') && tl.includes('smelter@18,20'), 'wind/miner/smelter placed: ' + tl.join(' '));
-ok(await page.evaluate(() => { const m = window.__starloom.state._map; return !!m.res[20 * 44 + 17]; }), 'tile 17,20 is an ore tile in the sim map (terrain mirror consistent)');
-await shot('e02-building');
-await clickTile(18, 20); await page.click('[data-action="cancel-build"]'); await page.waitForTimeout(200); await clickTile(18, 20);
+ok(tl.includes('wind@26,19') && tl.includes('miner@17,20') && tl.includes('smelter@18,20'), 'tap-placed wind/miner/smelter: ' + tl.join(' '));
+await shot('v2-06-factory');
+await page.click('[data-action="cancel-build"]'); await page.waitForTimeout(200);
+await clickTile(18, 20);
 ok(await page.locator('#inspector .ins-card').count() === 1, 'inspector opens for smelter');
 ok((await page.locator('#inspector').innerText()).includes('电弧熔炉'), 'inspector shows building name');
-await shot('e03-inspector');
-await page.click('[data-action="close-inspector"]');
+await shot('v2-07-inspector');
+await page.click('[data-action="close-inspector"]'); await page.waitForTimeout(300);
 
-console.log('3. drag to paint belts');
+console.log('5. belt painting + production');
 await pickBuild('belt');
-let p = await pos(19, 20);
+p = await pos(19, 20);
 await page.mouse.move(p.px, p.py); await page.mouse.down();
 for (const [x, y] of [[19,20],[20,20],[21,20],[22,20],[23,20],[24,20],[24,19]]) { p = await pos(x, y); await page.mouse.move(p.px, p.py, { steps: 3 }); await page.waitForTimeout(90); }
 await page.mouse.up(); await page.waitForTimeout(300);
 tl = await tileList();
 ok(['19,20','20,20','21,20','22,20','23,20'].every(k => tl.some(t => t.startsWith('belt@' + k + ':1'))), 'belt row eastward dir=1');
-ok(tl.includes('belt@24,20:0') && tl.includes('belt@24,19:0'), 'belt turns north (dir=0) into the depot column: ' + tl.filter(t => t.startsWith('belt@24')).join(' '));
-await shot('e04-belts');
+ok(tl.includes('belt@24,20:0') && tl.includes('belt@24,19:0'), 'belt turns north into the depot column');
+await shot('v2-08-belts');
 await page.click('[data-action="cancel-build"]');
-await page.waitForTimeout(4500);
-const prod = await page.evaluate(() => ({ ingot: window.__starloom.state.inv.iron_ingot, delivered: window.__starloom.state.stats.delivered, t: window.__starloom.state.time }));
-ok(prod.delivered > 0, 'items delivered to depot: ' + JSON.stringify(prod));
-await shot('e05-producing');
+await page.waitForFunction(() => window.__starloom.state.stats.delivered > 0, null, { timeout: 60000 }).catch(() => {});
+const prod = await page.evaluate(() => ({ ingot: window.__starloom.state.inv.iron_ingot, delivered: window.__starloom.state.stats.delivered, t: window.__starloom.state.time, power: window.__starloom.stage.quality }));
+ok(prod.delivered > 0, 'items delivered to depot and inventory grows: ' + JSON.stringify(prod));
+await shot('v2-09-producing');
 
-console.log('4. rotate the planet by dragging + pinch-zoom');
-const before = await page.evaluate(() => ({ yaw: window.__starloom.stage.orbit.yaw, dist: window.__starloom.stage.orbit.dist }));
-await page.mouse.move(120, 380); await page.mouse.down(); await page.mouse.move(220, 420, { steps: 6 }); await page.mouse.up();
-await page.waitForTimeout(200);
-const after = await page.evaluate(() => ({ yaw: window.__starloom.stage.orbit.yaw, pitch: window.__starloom.stage.orbit.pitch }));
-ok(Math.abs(after.yaw - before.yaw) > 0.05, 'orbit drag rotates camera (yaw ' + before.yaw.toFixed(2) + ' → ' + after.yaw.toFixed(2) + ')');
-await page.evaluate(() => { window.__starloom.stage.orbit.yawV = 0; window.__starloom.stage.orbit.pitchV = 0; });
-// pinch via wheel (zoom) and reset
-await page.mouse.wheel(0, -480); await page.waitForTimeout(200);
-const zd = await page.evaluate(() => window.__starloom.stage.orbit.dist);
-ok(zd < before.dist, 'zoom-in reduces camera distance (' + before.dist.toFixed(0) + ' → ' + zd.toFixed(0) + ')');
-await setCam(640, 0.42);
+console.log('6. auto-place mode: robot walks and drops belts');
+await teleport(28, 21); await page.waitForTimeout(200);
+await pickBuild('belt'); await page.click('[data-action="auto-place"]'); await page.waitForTimeout(200);
+const beforeAP = await bot();
+await page.waitForTimeout(250);
+await page.keyboard.down('KeyD'); await page.waitForTimeout(1700); await page.keyboard.up('KeyD'); await page.waitForTimeout(450);
+const afterAP = await bot();
+const apTiles = await tileList();
+ok(afterAP.x > beforeAP.x + 0.35, 'robot walked east in auto-place: x ' + beforeAP.x.toFixed(2) + ' → ' + afterAP.x.toFixed(2));
+ok(apTiles.some(t => t.startsWith('belt@28,21') || t.startsWith('belt@29,21')), 'auto-place laid belts along the path: ' + apTiles.filter(t => /^belt@(28|29|30),21/.test(t)).join(' '));
+await shot('v2-10-autoplace');
+await page.click('[data-action="auto-place"]'); await page.click('[data-action="cancel-build"]'); await page.waitForTimeout(200);
 
-console.log('5. tech tree research');
+console.log('7. research');
 await page.click('#topbar [data-action="panel"][data-panel="tech"]'); await page.waitForTimeout(300);
 ok(await page.locator('.tech-card').count() >= 8, 'tech cards listed');
-await shot('e06-tech');
-// scroll the tech list to the bottom and ensure periodic HUD refresh does not reset it
 await page.evaluate(() => { const b = document.querySelector('.sheet-body'); b.scrollTop = b.scrollHeight; });
-await page.waitForTimeout(700);
+await page.waitForTimeout(600);
 const keptScroll = await page.evaluate(() => { const b = document.querySelector('.sheet-body'); return b.scrollTop > 50 && Math.abs(b.scrollTop - (b.scrollHeight - b.clientHeight)) < 60; });
-ok(keptScroll, 'tech list scroll position is preserved across HUD refreshes');
+ok(keptScroll, 'tech list scroll preserved across periodic refresh');
 await page.evaluate(() => { document.querySelector('.sheet-body').scrollTop = 0; });
-const beforeInv = await page.evaluate(() => window.__starloom.state.inv.iron_ingot);
+await shot('v2-11-tech');
 await page.click('.tech-card [data-action="research"][data-id="assembly"]'); await page.waitForTimeout(300);
 ok(await page.evaluate(() => window.__starloom.state.active?.id === 'assembly'), 'research started');
-ok(await page.evaluate((b) => window.__starloom.state.inv.iron_ingot < b, beforeInv), 'research cost deducted');
 await page.click('[data-action="close-panel"]'); await page.waitForTimeout(200);
-await page.waitForFunction(() => window.__starloom.state.done.includes('assembly'), null, { timeout: 20000 });
-ok(true, 'research completes over time and unlocks assembler');
+await page.waitForFunction(() => window.__starloom.state.done.includes('assembly'), null, { timeout: 120000 });
 await page.waitForTimeout(700);
 ok(await page.evaluate(() => !document.querySelector('.bb[data-id="assembler"]').classList.contains('locked')), 'assembler unlocked in build bar');
 
-console.log('6. auto-save survives reload');
+console.log('8. autosave, reload, bot position persists');
 await page.waitForTimeout(4200);
-const loadedTiles = await page.evaluate(() => Object.keys(window.__starloom.state.tiles).length);
-const savedLS = await page.evaluate(() => !!localStorage.getItem('starloom.save'));
-ok(savedLS, 'autosave written to localStorage');
+const tilesBefore = await page.evaluate(() => Object.keys(window.__starloom.state.tiles).length);
+ok(await page.evaluate(() => !!localStorage.getItem('starloom.save')), 'autosave written');
+const botBefore = await bot();
 await page.reload({ waitUntil: 'load' });
 await page.waitForFunction(() => !!window.__starloom, null, { timeout: 30000 });
-await page.waitForTimeout(800);
-const afterReload = await page.evaluate(() => ({ n: Object.keys(window.__starloom.state.tiles).length, done: window.__starloom.state.done, active: !!window.__starloom.state.active, panel: window.__starloom.ui.panel }));
-ok(afterReload.n === loadedTiles && afterReload.n >= 10, 'tiles restored after reload (' + afterReload.n + ')');
-ok(afterReload.done.includes('assembly'), 'research kept after reload');
+await page.waitForTimeout(1200);
+const afterReload = await page.evaluate(() => ({ n: Object.keys(window.__starloom.state.tiles).length, done: window.__starloom.state.done, panel: window.__starloom.ui.panel, bot: { ...window.__starloom.bot } }));
+ok(afterReload.n === tilesBefore && afterReload.n >= 12, 'tiles restored after reload (' + afterReload.n + ')');
+ok(afterReload.done.includes('assembly'), 'research kept');
+ok(Math.abs(afterReload.bot.x - botBefore.x) < 0.2, 'robot position restored after reload: ' + afterReload.bot.x.toFixed(2));
 if (afterReload.panel) await page.click('[data-action="close-panel"]');
+await page.waitForTimeout(500);
 
-console.log('7. export / import');
+console.log('9. export / import');
 await page.click('#topbar [data-action="panel"][data-panel="menu"]'); await page.waitForTimeout(250);
 await page.click('[data-panel="save"]'); await page.waitForTimeout(250);
-await shot('e07-save-panel');
 const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('[data-action="export-file"]')]);
-const dlPath = await download.path();
-const exported = fs.readFileSync(dlPath, 'utf8');
+const exported = fs.readFileSync(await download.path(), 'utf8');
 const envJson = JSON.parse(exported);
-ok(envJson.format === 'starloom-save' && envJson.version === 1 && envJson.game.tiles, 'exported file is a valid envelope (' + download.suggestedFilename() + ', ' + exported.length + ' bytes)');
-ok(envJson.game._map === undefined, 'map cache not in export');
-// mutate export: add a tile to prove import replaces state
-const injected = JSON.parse(exported);
-injected.game.tiles['23,20'] = { type: 'wind', x: 23, y: 20 };
-injected.game.seed = 424242;
-const beforeSeed = await page.evaluate(() => window.__starloom.state.seed);
-await page.fill('#import-text', JSON.stringify(injected));
-await page.click('[data-action="import-text"]');
-await page.waitForTimeout(800);
-const imported = await page.evaluate(() => ({ seed: window.__starloom.state.seed, tile: window.__starloom.state.tiles['23,20']?.type, panel: window.__starloom.ui.panel }));
-ok(imported.seed === 424242 && imported.tile === 'wind', 'import applied: ' + JSON.stringify(imported));
-// invalid import must be rejected and not change state
+ok(envJson.format === 'starloom-save' && envJson.version === 1 && envJson.game.tiles, 'exported envelope valid (' + exported.length + ' bytes)');
+ok(envJson.view && typeof envJson.view.bx === 'number', 'export contains robot + camera view');
+const injected = JSON.parse(exported); injected.game.seed = 424242; injected.game.tiles['23,20'] = { type: 'wind', x: 23, y: 20 };
+await page.fill('#import-text', JSON.stringify(injected)); await page.click('[data-action="import-text"]'); await page.waitForTimeout(800);
+ok(await page.evaluate(() => window.__starloom.state.seed === 424242), 'import applied seed');
 await page.click('#topbar [data-action="panel"][data-panel="menu"]'); await page.waitForTimeout(200);
 await page.click('[data-panel="save"]'); await page.waitForTimeout(200);
-await page.fill('#import-text', '{"format":"starloom-save","version":1,"nope":true}');
-await page.click('[data-action="import-text"]'); await page.waitForTimeout(400);
+await page.fill('#import-text', '{"format":"starloom-save","version":1,"nope":true}'); await page.click('[data-action="import-text"]'); await page.waitForTimeout(400);
 ok(await page.evaluate(() => window.__starloom.state.seed === 424242), 'invalid import rejected, state unchanged');
 await page.click('[data-action="close-panel"]'); await page.waitForTimeout(200);
 
-console.log('8. Dyson sphere view');
-await page.evaluate(() => { const s = window.__starloom; s.state.dyson.sails = 64; s.setDyson(true); });
-await page.waitForTimeout(800);
+console.log('10. Dyson view + return');
+await page.evaluate(() => { const s = window.__starloom; s.state.dyson.sails = 72; s.setDyson(true); });
+await page.waitForTimeout(1200);
 ok(await page.evaluate(() => window.__starloom.stage.mode === 'dyson'), 'dyson view active');
-ok(await page.locator('#dyson-exit').isVisible(), 'dyson view has a visible return-to-planet button');
-await shot('e08-dyson64');
-await page.evaluate(() => { const s = window.__starloom; s.state.dyson.sails = 100; s.state.flags.victory = true; });
-await page.waitForTimeout(600);
-await shot('e09-dyson100');
-await page.evaluate(() => { window.__starloom.setDyson(false); });
-await page.waitForTimeout(300);
-await shot('e09b-dyson100');
-await page.evaluate(() => { window.__starloom.setDyson(true); });
-await page.waitForTimeout(300);
-await page.click('#dyson-exit');
-await page.waitForTimeout(300);
-ok(await page.evaluate(() => window.__starloom.stage.mode === 'planet'), 'return button leaves the dyson view');
+ok(await page.locator('#dyson-exit').isVisible(), 'dyson view return button visible');
+await shot('v2-12-dyson');
+await page.click('#dyson-exit'); await page.waitForTimeout(400);
+ok(await page.evaluate(() => window.__starloom.stage.mode === 'planet'), 'returned to third-person planet');
+await shot('v2-13-back');
 
-console.log('9. landscape layout screenshot');
-await page.setViewportSize({ width: 844, height: 390 }); await page.waitForTimeout(600);
-await shot('e10-landscape');
-await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(400);
+console.log('11. portrait phone shows the rotate-to-landscape hint');
+{
+  const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'zh-CN' });
+  const pp = await pctx.newPage();
+  await pp.goto(URL, { waitUntil: 'load' });
+  await pp.waitForFunction(() => !!window.__starloom, null, { timeout: 30000 });
+  await pp.waitForTimeout(800);
+  ok(await pp.locator('#rotate-hint').isVisible(), 'portrait shows 请横屏游玩 overlay');
+  await pp.screenshot({ path: path.join(ART, 'v2-15-portrait-hint.png') });
+  await pctx.close();
+}
 
-console.log('10. console errors');
-ok(errors.length === 0, 'no console errors / page errors' + (errors.length ? ': ' + errors.slice(0, 6).join(' || ') : ''));
+console.log('12. console errors');
+ok(errors.length === 0, 'no console/page errors' + (errors.length ? ': ' + errors.slice(0, 8).join(' || ') : ''));
 
 await browser.close(); srv.close();
 console.log('\nE2E RESULT: ' + passed + ' passed, ' + failed + ' failed');

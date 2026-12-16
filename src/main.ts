@@ -8,6 +8,7 @@ import {
 import type { GameState, BuildingId, RecipeId, ItemId, Tile } from './game/index';
 import { Stage } from './render3d/stage';
 import { Gestures } from './input/gestures';
+import { Joystick } from './input/joystick';
 import { UI, type UIInfo } from './ui';
 import { getAdapter, isNative } from './platform/native';
 import { SaveService } from './save/service';
@@ -34,6 +35,7 @@ async function boot() {
   let selectedInvalid = false;
   const lastRecipe: Partial<Record<BuildingId, RecipeId>> = {};
   let lastPowerToast = -99;
+  let lastBotTile: { x: number; y: number } | null = null;
   let lastLaunchSfx = -99;
 
   const resize = () => {
@@ -44,15 +46,16 @@ async function boot() {
   window.addEventListener('orientationchange', () => setTimeout(resize, 150));
   resize();
 
-  const getView = () => ({ yaw: stage.orbit.yaw, pitch: stage.orbit.pitch, dist: stage.orbit.dist });
+  const getView = () => ({ yaw: stage.cam.yaw, pitch: stage.cam.pitch, dist: stage.cam.dist, bx: stage.botFx, by: stage.botFy });
   const applyView = (v: { yaw: number; pitch: number; dist: number }) => {
-    stage.orbit.yaw = v.yaw; stage.orbit.pitch = Math.min(stage.orbit.maxPitch, Math.max(stage.orbit.minPitch, v.pitch));
-    stage.orbit.dist = Math.min(stage.orbit.maxDist, Math.max(stage.orbit.minDist, v.dist));
+    stage.cam.yaw = v.yaw; stage.cam.pitch = Math.min(stage.cam.maxPitch, Math.max(stage.cam.minPitch, v.pitch));
+    stage.cam.dist = Math.min(stage.cam.maxDist, Math.max(stage.cam.minDist, v.dist));
   };
   const rebuildTerrain = () => { stage.buildTerrain(getMap(state).res, state.seed); stage.signature = ''; };
 
   rebuildTerrain();
-  if (outcome.view) applyView(outcome.view);
+  if (outcome.view) { applyView(outcome.view); if (typeof (outcome.view as any).bx === 'number') { stage.setBot((outcome.view as any).bx, (outcome.view as any).by); } else { stage.cam.yaw = 0; } }
+  stage.blocked = (x, y) => { const t = state.tiles[x + ',' + y]; return !!t && t.type !== 'belt'; };
 
   // ---------- helpers ----------
   function tileAt(px: number, py: number): { x: number; y: number } | null {
@@ -90,10 +93,16 @@ async function boot() {
 
   // ---------- UI ----------
   const ui = new UI(uiRoot, (action, id, value) => { void onAction(action, id, value); }, (file) => { void onFile(file); });
+  const joystick = new Joystick(uiRoot.querySelector('#joy') as HTMLElement);
+  let autoPlace = false;
+  let botFx = START_X, botFy = START_Y;
+  let cameraMode: 'third' | 'overview' = 'third';
+  let botHeading = 0;
+
   function currentInfo(): UIInfo {
     return {
       buildMode, beltDir, selected, hoverTile, ghostOk, guide: guideText(), dysonMode: stage.mode === 'dyson',
-      lastSavedISO: save.lastSavedISO, storageKind: adapter.kind, showVictory: state.flags.victory,
+      lastSavedISO: save.lastSavedISO, storageKind: adapter.kind, showVictory: state.flags.victory, autoPlace,
     };
   }
   function refreshUI() { ui.updateState(state, currentInfo()); }
@@ -199,9 +208,9 @@ async function boot() {
   // ---------- gestures ----------
   const gestures = new Gestures(canvas, {
     onTap,
-    onOrbit: (dx, dy) => { if (stage.mode === 'planet') stage.orbit.rotate(dx, dy); },
-    onPinch: (factor) => { if (stage.mode === 'planet') stage.orbit.zoomBy(1 / factor); },
-    onWheel: (deltaY) => { if (stage.mode === 'planet') stage.orbit.zoomBy(1 + deltaY * 0.0012); },
+    onOrbit: (dx, dy) => { if (stage.mode === 'planet') stage.cam.rotate(dx, dy); },
+    onPinch: (factor) => { if (stage.mode === 'planet') stage.cam.zoomBy(1 / factor); },
+    onWheel: (deltaY) => { if (stage.mode === 'planet') stage.cam.zoomBy(1 + deltaY * 0.0012); },
     onPaintStart: (px, py) => { if (buildMode === 'belt' && stage.mode === 'planet') { painting = true; paintLast = null; paintLast = paintTo(px, py, null); } },
     onPaintMove: (px, py) => { if (painting) paintLast = paintTo(px, py, paintLast); },
     onPaintEnd: () => { painting = false; paintLast = null; save.markDirty(); refreshUI(); },
@@ -216,7 +225,7 @@ async function boot() {
     refreshUI();
   }
 
-  function applyLoaded(newState: GameState, view?: { yaw: number; pitch: number; dist: number }) {
+  function applyLoaded(newState: GameState, view?: { yaw: number; pitch: number; dist: number; bx?: number; by?: number }) {
     state = newState;
     state.events = [];
     if (!state.dyson) state.dyson = { sails: 0 };
@@ -226,8 +235,8 @@ async function boot() {
     victoryShown = !!state.flags.victory;
     buildMode = null; selected = null; hoverTile = null; holdInvalid(null); painting = false;
     rebuildTerrain();
-    if (view) applyView(view);
-    stage.orbit.yawV = 0; stage.orbit.pitchV = 0;
+    if (view) { applyView(view); if (typeof view.bx === 'number' && typeof view.by === 'number') stage.setBot(view.bx, view.by); }
+    stage.cam.yawV = 0; stage.cam.pitchV = 0;
     refreshUI();
   }
 
@@ -314,6 +323,7 @@ async function boot() {
         ui.closePanel(); ui.toast('已重置，新的星球在等你'); break;
       }
       case 'toggle-dyson': setDyson(stage.mode !== 'dyson'); break;
+      case 'auto-place': autoPlace = !autoPlace; if (autoPlace && !buildMode) { ui.toast('先选一个建筑，再开自动放置', 'warn'); autoPlace = false; } else ui.toast(autoPlace ? '自动放置已开：机器人走到哪就放到哪' : '自动放置已关'); refreshUI(); break;
       case 'view-dyson': ui.closePanel(); setDyson(true); break;
       case 'dismiss-victory': victoryShown = true; ui.closePanel(); refreshUI(); break;
     }
@@ -356,6 +366,33 @@ async function boot() {
     processEvents();
     clampSelection();
 
+    // third-person robot: joystick drives the engineer; auto-place lays the current building on the tile the robot stands on
+    if (stage.mode === 'planet' && !paused()) {
+      const j = joystick.value;
+      stage.updateBot(dtReal, j.active ? j.x : 0, j.active ? j.y : 0);
+      if (autoPlace && buildMode) {
+        const bt = stage.botTile();
+        if (!lastBotTile || bt.x !== lastBotTile.x || bt.y !== lastBotTile.y) {
+          lastBotTile = bt;
+          const before = _invalid;
+          const okBuild = (() => {
+            if (buildMode === 'belt') {
+              const d = stage.botGridDir(); beltDir = d;
+              const existing = state.tiles[bt.x + ',' + bt.y];
+              if (existing) return false;
+              return tryBuild(bt.x, bt.y);
+            }
+            if (state.tiles[bt.x + ',' + bt.y]) return false;
+            return tryBuild(bt.x, bt.y);
+          })();
+          if (!okBuild) { lastBotTile = bt; }
+        }
+      } else lastBotTile = null;
+    }
+
+    // the tile grid is only an aid while placing buildings
+    stage.setGridVisible(buildMode !== null && stage.mode === 'planet');
+
     // ghost preview
     const showGhost = buildMode !== null && stage.mode === 'planet';
     let ghostTile: { x: number; y: number } | null = null;
@@ -366,8 +403,7 @@ async function boot() {
     const ghost = showGhost && hoverTile && !_invalid ? (hoverTile) : (showGhost && _invalid ? { x: _invalid.x, y: _invalid.y } : null);
     const okGhost = ghostTile ? ghostOk : false;
 
-    stage.render(state, dtReal, { hoverTile: ghost, ghostOk: ghost ? (okGhost || _invalid !== null ? okGhost : true) : false, showGhost: !!(showGhost && ghost), selected: selected });
-    if (stage.mode === 'planet' && (stage.orbit.yawV !== 0 || stage.orbit.pitchV !== 0)) { /* physics inside orbit.update */ }
+    stage.render(state, dtReal, { hoverTile: ghost, ghostOk: ghost ? (okGhost || _invalid !== null ? okGhost : true) : false, showGhost: !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
 
     uiAcc += dtReal;
     if (uiAcc >= 0.2) { uiAcc = 0; refreshUI(); }
@@ -408,6 +444,13 @@ async function boot() {
     }
   } catch { /* ignore */ }
 
+  // Phone: ask the browser to lock landscape on the first user gesture (works for fullscreen/PWA; otherwise the rotate hint asks the player).
+  const tryLockLandscape = () => {
+    try { const so: any = screen.orientation; if (so && typeof so.lock === 'function') { so.lock('landscape').catch(() => {}); } } catch { /* unsupported */ }
+    window.removeEventListener('pointerdown', tryLockLandscape);
+  };
+  window.addEventListener('pointerdown', tryLockLandscape);
+
   // ---------- first-run messaging ----------
   refreshUI();
   if (outcome.warning) ui.toast(outcome.warning, 'warn');
@@ -415,7 +458,7 @@ async function boot() {
   else if (outcome.source === 'backup') ui.toast('已从备份恢复', 'good');
 
   // expose for debugging / e2e
-  (window as any).__starloom = { get state() { return state; }, stage, ui, save, get buildMode() { return buildMode; }, get selected() { return selected; }, setBuildMode: (b: BuildingId | null) => { buildMode = b; refreshUI(); }, applyLoaded, onTap, getView, setDyson, refreshUI };
+  (window as any).__starloom = { get state() { return state; }, stage, ui, save, get buildMode() { return buildMode; }, get selected() { return selected; }, setBuildMode: (b: BuildingId | null) => { buildMode = b; refreshUI(); }, applyLoaded, onTap, getView, setDyson, refreshUI, joystick, get bot() { return { x: stage.botFx, y: stage.botFy }; }, get autoPlace() { return autoPlace; } };
 
   requestAnimationFrame((t) => { lastT = t; frame(t); });
 }

@@ -3,8 +3,8 @@ import type { BuildingDef, BuildingId, ItemDef, ItemId, Recipe, RecipeId, Tech, 
 
 export const GAME_NAME = '星茧';
 export const GAME_TITLE = '星茧 Starloom';
-export const MAP_W = 44;
-export const MAP_H = 34;
+export const MAP_W = 96;
+export const MAP_H = 48;
 export const SAIL_GOAL = 100;
 export const DIRS: Readonly<[readonly [number, number], readonly [number, number], readonly [number, number], readonly [number, number]]> = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 export const DIR_NAMES: readonly string[] = ['↑', '→', '↓', '←'];

@@ -1,0 +1,30 @@
+import { chromium } from 'playwright-core';
+import { startServer } from './serve.mjs';
+import path from 'node:path';
+const srv = await startServer(path.resolve('dist/web'), 4187);
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+// portrait: expect rotate hint
+let ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'zh-CN' });
+let page = await ctx.newPage();
+await page.goto('http://127.0.0.1:4187/', { waitUntil: 'load' });
+await page.waitForFunction(() => !!window.__starloom, null, { timeout: 30000 });
+await page.waitForTimeout(1200);
+await page.screenshot({ path: 'tests/e2e/artifacts/land-00-portrait-hint.png' });
+console.log('hint visible portrait:', await page.locator('#rotate-hint').isVisible());
+await ctx.close();
+// landscape
+ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'zh-CN' });
+page = await ctx.newPage();
+const logs = []; page.on('console', m => { if (m.type() === 'error') logs.push(m.text().slice(0, 200)); }); page.on('pageerror', e => logs.push('PE ' + e.message));
+await page.goto('http://127.0.0.1:4187/', { waitUntil: 'load' });
+await page.waitForFunction(() => !!window.__starloom, null, { timeout: 30000 });
+await page.waitForTimeout(1200);
+await page.screenshot({ path: 'tests/e2e/artifacts/land-01-help.png' });
+if (await page.locator('[data-action="close-panel"]').count()) await page.click('[data-action="close-panel"]');
+await page.waitForTimeout(1000);
+await page.screenshot({ path: 'tests/e2e/artifacts/land-02-planet.png' });
+console.log('hint visible landscape:', await page.locator('#rotate-hint').isVisible());
+await page.click('[data-action="build-button"][data-id="miner"]'); await page.waitForTimeout(700);
+await page.screenshot({ path: 'tests/e2e/artifacts/land-03-build.png' });
+console.log('errors', logs.slice(0, 5).join(' | '));
+await browser.close(); srv.close();

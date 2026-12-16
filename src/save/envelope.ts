@@ -4,7 +4,7 @@ import type { GameState } from '../game/types';
 export const SAVE_FORMAT = 'starloom-save';
 export const SAVE_VERSION = 1;
 
-export interface SaveView { yaw: number; pitch: number; dist: number }
+export interface SaveView { yaw: number; pitch: number; dist: number; bx?: number; by?: number }
 
 export interface SaveEnvelope {
   format: string;
@@ -19,7 +19,7 @@ export function makeEnvelope(state: GameState, view?: SaveView, now: Date = new 
   const json = JSON.stringify(state, (k, v) => (k === 'events' || k.startsWith('_')) ? undefined : v);
   const game = JSON.parse(json) as GameState;
   const env: SaveEnvelope = { format: SAVE_FORMAT, version: SAVE_VERSION, savedAt: now.toISOString(), game };
-  if (view) env.view = { yaw: view.yaw, pitch: view.pitch, dist: view.dist };
+  if (view) { env.view = { yaw: view.yaw, pitch: view.pitch, dist: view.dist }; if (typeof view.bx === 'number' && typeof view.by === 'number') { env.view.bx = view.bx; env.view.by = view.by; } }
   return env;
 }
 
@@ -72,6 +72,8 @@ export function validateEnvelope(raw: unknown): ValidationResult {
   if (raw.view !== undefined) {
     const v = raw.view as unknown;
     if (!isObj(v) || typeof v.yaw !== 'number' || typeof v.pitch !== 'number' || typeof v.dist !== 'number') return { ok: false, reason: '相机视角数据无效' };
+    if (v.bx !== undefined && (typeof v.bx !== 'number' || !Number.isFinite(v.bx) || v.bx < 0 || v.bx >= 96)) return { ok: false, reason: '机器人位置数据无效' };
+    if (v.by !== undefined && (typeof v.by !== 'number' || !Number.isFinite(v.by) || v.by < 0 || v.by >= 48)) return { ok: false, reason: '机器人位置数据无效' };
   }
   return { ok: true, env: raw as unknown as SaveEnvelope };
 }
