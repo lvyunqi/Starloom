@@ -150,6 +150,9 @@ async function boot() {
       if (Math.abs(dx) > 1 || Math.abs(dy) > 1) return prev; // not adjacent → ignore (teleport)
       const dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
       beltDir = dir;
+      // the previous belt on the stroke turns to face the tile we just moved onto
+      const pb = state.tiles[prev.x + ',' + prev.y];
+      if (pb && pb.type === 'belt' && pb.dir !== dir) { const rr = setBeltDir(state, prev.x, prev.y, dir); if (rr.ok) stage.signature = ''; }
       const existing = state.tiles[t.x + ',' + t.y];
       if (existing) {
         if (existing.type === 'belt') {
@@ -207,6 +210,10 @@ async function boot() {
 
   function applyLoaded(newState: GameState, view?: { yaw: number; pitch: number; dist: number }) {
     state = newState;
+    state.events = [];
+    if (!state.dyson) state.dyson = { sails: 0 };
+    if (!state.stats) state.stats = { placed: 0, removed: 0, delivered: 0, launched: 0 };
+    if (!state.active) state.active = null;
     if (!state.flags) state.flags = { victory: false, victoryAt: null, tutorial: false };
     victoryShown = !!state.flags.victory;
     buildMode = null; selected = null; hoverTile = null; holdInvalid(null); painting = false;
@@ -308,6 +315,7 @@ async function boot() {
   // ---------- events ----------
   let powerToasts = 0;
   function processEvents() {
+    if (!Array.isArray(state.events)) state.events = [];
     const evs = drainEvents(state);
     for (const ev of evs) {
       if (ev.kind === 'tech') {

@@ -468,6 +468,7 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
 }
 
 export function tick(state: GameState, dt: number): void {
+  if (!Array.isArray(state.events)) state.events = [];
   if (!(dt > 0) || !Number.isFinite(dt)) return;
   state.time += dt;
   const map = getMap(state);
