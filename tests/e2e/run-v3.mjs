@@ -147,7 +147,51 @@ const kitInfo = await page.evaluate(() => { const k = window.__starloom.stage.ki
 ok(kitInfo.length >= 8, '9 polished building geometries loaded: ' + kitInfo.join(' '));
 await shot('v3-16-end');
 
-console.log('6. console errors');
+
+console.log('6. v5: belts / icons / ejector loading');
+// lay a short belt line so belt machinery exists
+await page.evaluate(() => { const s = window.__starloom.stage; s.setBot(20.5, 25); s.cam.yaw = 0; s.cam.pitch = 1.0; s.cam.dist = 300; s.cam.yawV = 0; s.cam.pitchV = 0; });
+await page.waitForTimeout(600);
+for (const [x, y] of [[19, 23], [20, 23], [21, 23], [22, 23]]) {
+  await page.evaluate(([x, y]) => { const s = window.__starloom; s.setBuildMode('belt'); const p = s.stage.projectDir(x, y, 0); s.onTap(p.px, p.py); }, [x, y]);
+  await page.waitForTimeout(160);
+}
+await page.evaluate(() => window.__starloom.setBuildMode(null));
+await page.waitForFunction(() => !!window.__starloom.stage.beltDeckMat, null, { timeout: 8000 });
+ok(await page.evaluate(() => !!(window.__starloom.stage.beltDeckMat && window.__starloom.stage.beltDeckTex)), 'belt decks use the animated chevron texture material');
+const beltOff1 = await page.evaluate(() => window.__starloom.stage.beltDeckTex.offset.y);
+await page.waitForTimeout(420);
+const beltOff2 = await page.evaluate(() => window.__starloom.stage.beltDeckTex.offset.y);
+ok(beltOff1 !== beltOff2, 'belt chevron texture scrolls toward the travel direction: ' + beltOff1.toFixed(2) + ' → ' + beltOff2.toFixed(2));
+ok(await page.evaluate(() => window.__starloom.stage.beltMesh.count > 0 && window.__starloom.stage.beltRailMesh.count === window.__starloom.stage.beltMesh.count), 'every belt tile has a seamless deck plus side rails');
+ok(await page.locator('.bb svg.ico').count() >= 9, 'build bar uses SVG building icons (no emoji): ' + (await page.locator('.bb svg.ico').count()));
+await page.click('[data-action="panel"][data-panel="bag"]'); await page.waitForTimeout(600);
+ok(await page.locator('.bag-item > svg.ico').count() >= 4, 'backpack item tiles use SVG item glyphs: ' + (await page.locator('.bag-item > svg.ico').count()));
+ok(await page.locator('.recipe .rc-ic > svg.ico').count() >= 8, 'handcraft recipes show SVG product icons');
+await page.click('[data-action="close-panel"]'); await page.waitForTimeout(300);
+// ejector: build one, then load sails from the backpack via the inspector button
+await page.evaluate(() => { const s = window.__starloom.state; s.done = Array.from(new Set([...s.done, 'dyson_theory', 'assembly', 'matrix_lab'])); s.inv.solar_sail = 5; window.__starloom.refreshUI(); });
+await page.evaluate(() => { const s = window.__starloom.stage; s.setBot(20, 24); s.cam.yaw = 0; s.cam.pitch = 1.0; s.cam.dist = 300; });
+await page.waitForTimeout(400);
+await page.evaluate(() => { const s = window.__starloom; s.setBuildMode('ejector'); const p = s.stage.projectDir(21, 24, 0); s.onTap(p.px, p.py); s.setBuildMode(null); });
+await page.waitForTimeout(400);
+await page.evaluate(() => { const s = window.__starloom.stage; s.setBot(21, 26); s.cam.pitch = 0.9; s.cam.dist = 90; });
+await page.waitForTimeout(500);
+const ej = await page.evaluate(() => { const t = Object.values(window.__starloom.state.tiles).find(t => t.type === 'ejector'); if (!t) return null; window.__starloom.refreshUI(); return { x: t.x, y: t.y, sails: t.inbuf.solar_sail || 0 }; });
+ok(!!ej, 'ejector placed for the sail-loading test');
+if (ej) {
+  await page.evaluate(([x, y]) => window.__starloom.select(x, y), [ej.x, ej.y]);
+  await page.waitForTimeout(400);
+  const hasBtn = await page.locator('[data-action="load-sail-all"]').count();
+  ok(hasBtn > 0, 'ejector inspector offers "从背包装填" (load sails from backpack)');
+  if (hasBtn) {
+    await page.evaluate(() => document.querySelector('[data-action="load-sail-all"]')?.click()); await page.waitForTimeout(500);
+    const after = await page.evaluate(([x, y]) => { const t = window.__starloom.state.tiles[x + ',' + y]; return { sails: t ? (t.inbuf.solar_sail || 0) : -1, bag: window.__starloom.state.inv.solar_sail || 0 }; }, [ej.x, ej.y]);
+    ok(after.sails > 0 && after.bag < 5, 'loading moves sails from the backpack into the ejector: ' + JSON.stringify(after));
+  }
+}
+
+console.log('7. console errors');
 ok(errors.length === 0, 'no console/page errors' + (errors.length ? ': ' + errors.slice(0, 6).join(' || ') : ''));
 
 await browser.close(); srv.close();

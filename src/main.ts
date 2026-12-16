@@ -1,9 +1,9 @@
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
 import {
-  newGame, getMap, tick, place, canPlace, remove, setRecipe, collectOutputs, setBeltDir, rotateBelt,
+  newGame, getMap, tick, place, canPlace, remove, setRecipe, collectOutputs, setBeltDir, rotateBelt, loadEjector,
   unlocked, powerStats, canResearch, startResearch, drainEvents, techById,
-  RECIPES, RECIPE_BY_BUILDING, BUILDINGS, ITEMS, TECHS, DIR_NAMES, SAIL_GOAL, MAP_W, START_X, START_Y,
+  RECIPES, RECIPE_BY_BUILDING, BUILDINGS, ITEMS, TECHS, DIR_NAMES, SAIL_GOAL, MAP_W, MAP_H, START_X, START_Y,
 } from './game/index';
 import type { GameState, BuildingId, RecipeId, ItemId, Tile } from './game/index';
 import { Stage } from './render3d/stage';
@@ -179,7 +179,7 @@ async function boot() {
     // walk from prev toward t one cardinal step at a time (handles fast diagonal / skipped samples)
     let cur = prev;
     let steps = 0;
-    while ((cur.x !== t.x || cur.y !== t.y) && steps < 12) {
+    while ((cur.x !== t.x || cur.y !== t.y) && steps < 48) {
       let dx = t.x - cur.x; if (dx > MAP_W / 2) dx -= MAP_W; if (dx < -MAP_W / 2) dx += MAP_W;
       const dy = t.y - cur.y;
       const stepX = Math.abs(dx) >= Math.abs(dy) && dx !== 0 ? Math.sign(dx) : 0;
@@ -187,7 +187,7 @@ async function boot() {
       if (stepX === 0 && stepY === 0) break;
       const dir = stepX !== 0 ? (stepX > 0 ? 1 : 3) : (stepY > 0 ? 2 : 0);
       const nextX = (cur.x + stepX + MAP_W) % MAP_W, nextY = cur.y + stepY;
-      if (nextY < 0 || nextY >= 34) break;
+      if (nextY < 0 || nextY >= MAP_H) break;
       beltDir = dir;
       // previous belt turns toward the new tile (only if the new tile gets placed)
       const pb = state.tiles[cur.x + ',' + cur.y];
@@ -320,6 +320,8 @@ async function boot() {
         break;
       }
       case 'collect': if (selected) { const r = collectOutputs(state, selected.x, selected.y); if (r.ok) { ui.toast(r.collected ? '收取了 ' + r.collected + ' 件物品' : '没有可收取的物品'); save.markDirty(); refreshUI(); } } break;
+      case 'load-sail': if (selected) { const r = loadEjector(state, selected.x, selected.y, 1); if (r.ok) { ui.toast('装填 1 枚太阳帆 → ' + ((state.tiles[selected.x + ',' + selected.y] as any)?.inbuf?.solar_sail ?? 0) + ' / 40', 'good'); save.markDirty(); refreshUI(); } else ui.toast(r.reason || '无法装填', 'warn'); } break;
+      case 'load-sail-all': if (selected) { const r = loadEjector(state, selected.x, selected.y, 40); if (r.ok) { ui.toast('装填 ' + r.loaded + ' 枚太阳帆', 'good'); save.markDirty(); refreshUI(); } else ui.toast(r.reason || '无法装填', 'warn'); } break;
       case 'remove-building': if (selected) { const r = remove(state, selected.x, selected.y); if (r.ok) { ui.toast('已拆除，材料已退回库存'); selected = null; save.markDirty(); refreshUI(); } } break;
       case 'rotate-belt': if (selected) { rotateBelt(state, selected.x, selected.y); stage.signature = ''; save.markDirty(); refreshUI(); } break;
       case 'close-inspector': selected = null; refreshUI(); break;
@@ -516,7 +518,7 @@ async function boot() {
   else if (outcome.source === 'backup') ui.toast('已从备份恢复', 'good');
 
   // expose for debugging / e2e
-  (window as any).__starloom = { get state() { return state; }, stage, ui, save, get buildMode() { return buildMode; }, get selected() { return selected; }, setBuildMode: (b: BuildingId | null) => { buildMode = b; refreshUI(); }, applyLoaded, onTap, getView, setDyson, refreshUI, joystick, get bot() { return { x: stage.botFx, y: stage.botFy }; }, get autoPlace() { return autoPlace; }, get boosting() { return boosting; }, setBoost, flightTierNow, syncFlightTier };
+  (window as any).__starloom = { get state() { return state; }, stage, ui, save, get buildMode() { return buildMode; }, get selected() { return selected; }, select: (x: number, y: number) => { selected = { x, y }; refreshUI(); }, setBuildMode: (b: BuildingId | null) => { buildMode = b; refreshUI(); }, applyLoaded, onTap, getView, setDyson, refreshUI, joystick, get bot() { return { x: stage.botFx, y: stage.botFy }; }, get autoPlace() { return autoPlace; }, get boosting() { return boosting; }, setBoost, flightTierNow, syncFlightTier };
 
   requestAnimationFrame((t) => { lastT = t; frame(t); });
 }

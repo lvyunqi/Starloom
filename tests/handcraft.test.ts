@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { newGame, tick, advance, drainEvents, handcraft, handcraftInfo, cancelHandcraft, HAND_RECIPES, FLIGHT_TIERS, TECHS, TECH_REQUIRES, WALK_SPEED, unlocked } from '../src/game/index';
+import { newGame, tick, advance, drainEvents, handcraft, handcraftInfo, cancelHandcraft, HAND_RECIPES, FLIGHT_TIERS, TECHS, TECH_REQUIRES, WALK_SPEED, unlocked, place, loadEjector, getMap } from '../src/game/index';
 
 describe('handcraft (backpack)', () => {
   it('smelts ore into ingots for free while time passes', () => {
@@ -76,5 +76,41 @@ describe('flight progression techs', () => {
       expect(s.done).toContain('jetpack');
       expect(unlocked(s).buildings.size).toBeGreaterThan(0);
     });
+  });
+});
+
+describe('ejector sail loading from backpack', () => {
+  it('moves sails from the backpack into the ejector up to 40 and never creates items', () => {
+    const s = newGame();
+    s.done.push('dyson_theory', 'assembly', 'matrix_lab');
+    s.inv.solar_sail = 8;
+    // find any empty non-ore tile in the start region for the ejector
+    const map = getMap(s);
+    let spot: { x: number; y: number } | null = null;
+    for (let y = 18; y < 40 && !spot; y += 1) for (let x = 16; x < 50 && !spot; x += 1) {
+      if (map.res[y * 128 + x]) continue;
+      const r = place(s, 'ejector', x, y);
+      if (r.ok) spot = { x, y };
+    }
+    expect(spot).toBeTruthy();
+    const t = s.tiles[spot!.x + ',' + spot!.y] as any;
+    expect(t.type).toBe('ejector');
+    expect(t.inbuf.solar_sail ?? 0).toBe(0);
+    const r = loadEjector(s, spot!.x, spot!.y, 100);
+    expect(r.ok).toBe(true);
+    expect(r.loaded).toBe(8);
+    expect(t.inbuf.solar_sail).toBe(8);
+    expect(s.inv.solar_sail).toBe(0);
+    // empty backpack → refused, no change
+    const again = loadEjector(s, spot!.x, spot!.y, 1);
+    expect(again.ok).toBe(false);
+    expect(t.inbuf.solar_sail).toBe(8);
+    // fill to 40 and refuse overflow, conserving total
+    s.inv.solar_sail = 35;
+    const fill = loadEjector(s, spot!.x, spot!.y, 100);
+    expect(fill.loaded).toBe(32);
+    expect(t.inbuf.solar_sail).toBe(40);
+    expect(s.inv.solar_sail).toBe(3);
+    expect(loadEjector(s, spot!.x, spot!.y, 1).ok).toBe(false);
   });
 });

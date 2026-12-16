@@ -366,3 +366,51 @@ body { background: #04070f; }
 html.native-app #topbar { padding-left: calc(10px + max(var(--sal), 26px)); padding-right: calc(10px + max(var(--sar), 18px)); }
 html.native-app #speed { left: calc(10px + max(var(--sal), 26px)); }
 html.native-app #actions { right: calc(12px + max(var(--sar), 18px)); }
+
+/* ---------------- v5: SVG icon system (iconKit) — replaces emoji in HUD, buildbar, inventory, recipes, cost chips ---------------- */
+svg.ico { display: inline-block; width: 1.5em; height: 1.5em; vertical-align: -0.34em; flex: 0 0 auto; overflow: visible; }
+.chip svg.ico { width: 16px; height: 16px; vertical-align: middle; }
+.chip { gap: 5px; }
+.bb-ic { position: relative; display: flex; align-items: center; justify-content: center; }
+.bb-ic > svg.ico { width: 28px; height: 28px; vertical-align: middle; }
+.bb-ic .bb-lock { position: absolute; right: -5px; bottom: -3px; font-size: 11px; line-height: 1; filter: drop-shadow(0 0 2px #000); }
+.bb.locked .bb-ic > svg.ico, .bb.is-locked .bb-ic > svg.ico { opacity: 0.45; filter: grayscale(0.55); }
+.ins-ic { display: inline-flex; align-items: center; }
+.ins-ic > svg.ico { width: 24px; height: 24px; vertical-align: middle; }
+.inv-cell > svg.ico { width: 30px; height: 30px; vertical-align: middle; flex: 0 0 auto; }
+.inv-cell { gap: 8px; }
+.inv-cell i { display: none; }
+.rbtn svg.ico { width: 16px; height: 16px; vertical-align: -0.3em; margin-right: 2px; }
+.rbtn { display: inline-flex; align-items: center; gap: 2px; }
+/* give the build tiles a subtle inner plate so the new icons read as crafted tiles, not floating emoji */
+.bb { background: linear-gradient(180deg, rgba(22, 44, 66, 0.92), rgba(9, 20, 34, 0.94)); border: 1px solid rgba(108, 143, 171, 0.35); box-shadow: inset 0 1px 0 rgba(255,255,255,0.07), 0 4px 12px rgba(0,0,0,0.32); }
+.bb.sel { background: linear-gradient(180deg, rgba(64, 48, 22, 0.96), rgba(40, 28, 10, 0.96)); border-color: var(--amber); box-shadow: 0 0 14px rgba(255, 179, 71, 0.35), inset 0 1px 0 rgba(255,255,255,0.12); }
+.bb-nm { letter-spacing: 0.2px; }
+/* inventory cells: deeper plate + amber quantity */
+.inv-cell { background: linear-gradient(180deg, rgba(24, 46, 68, 0.88), rgba(14, 28, 44, 0.9)); border: 1px solid rgba(108, 143, 171, 0.22); box-shadow: inset 0 1px 0 rgba(255,255,255,0.06); }
+.inv-cell.zero { opacity: 0.4; }
+.inv-cell span { font-variant-numeric: tabular-nums; }
+/* chips read as little material labels */
+.chip { background: rgba(16, 34, 52, 0.9); border: 1px solid rgba(108, 143, 171, 0.22); }
+.chip.ok { border-color: rgba(98, 230, 166, 0.3); }
+.chip.lack { border-color: rgba(255, 144, 152, 0.38); background: rgba(53, 24, 28, 0.85); }
+/* bag tiles: bigger icons (32px artboard) and readable name/number */
+.bag-item { position: relative; padding: 6px 2px 4px; border-radius: 10px; background: linear-gradient(180deg, rgba(24, 46, 68, 0.85), rgba(13, 27, 42, 0.9)); border: 1px solid rgba(108, 143, 171, 0.24); min-height: 58px; }
+.bag-item > svg.ico { width: 32px; height: 32px; }
+.bag-item b { font-size: 12px; font-weight: 700; color: var(--text); }
+.bag-item.zero b { color: var(--muted); }
+.bag-item span { font-size: 9.5px; }
+.rc-ic { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex: 0 0 auto; }
+.recipe .rc-ic > svg.ico { width: 26px; height: 26px; }
+.recipe .rc-ic i { display: none; }
+.recipe .rc-in span { display: inline-block; }
+.recipe .rc-in span.lack { color: #ff9c9c; }
+/* build-bar cost chips now carry tiny SVG glyphs */
+.bb-costline { display: inline-flex; align-items: center; gap: 8px; }
+.cost-chip { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; padding: 1px 6px 1px 3px; border-radius: 8px; background: rgba(16, 34, 52, 0.92); border: 1px solid rgba(108, 143, 171, 0.25); }
+.cost-chip.lack { color: #ff9c9c; border-color: rgba(255, 144, 152, 0.45); background: rgba(53, 24, 28, 0.9); }
+.cost-chip svg.ico { width: 14px; height: 14px; }
+/* v5 fix: the build bar grew a few px with the icon tiles; keep the joystick touch zone strictly ABOVE it so it never swallows build-button taps */
+#joy { bottom: calc(var(--sab) + 78px); height: min(52vh, 200px); }
+@media (orientation: landscape) and (max-height: 500px) { #joy { bottom: calc(var(--sab) + 78px); height: min(52vh, 200px); } }
+@media (orientation: landscape) and (max-height: 380px) { #joy { height: min(50vh, 185px); } }

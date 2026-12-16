@@ -469,6 +469,20 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
   }
 }
 
+/** Manually load up to `count` solar sails from the backpack into a nearby ejector (adjacent cardinal tile). */
+export function loadEjector(state: GameState, x: number, y: number, count = 1): { ok: boolean; loaded: number; reason?: string } {
+  const tile = state.tiles[key(x, y)];
+  if (!tile || tile.type !== 'ejector') return { ok: false, loaded: 0, reason: '这里没有弹射器' };
+  const have = state.inv.solar_sail ?? 0;
+  if (have <= 0) return { ok: false, loaded: 0, reason: '背包里没有太阳帆 —— 可先在背包里手搓' };
+  const space = EJECTOR_CAP - (tile.inbuf.solar_sail ?? 0);
+  if (space <= 0) return { ok: false, loaded: 0, reason: '弹射器已满 40/40' };
+  const n = Math.max(0, Math.min(count, have, space));
+  state.inv.solar_sail = have - n;
+  tile.inbuf.solar_sail = (tile.inbuf.solar_sail ?? 0) + n;
+  return { ok: true, loaded: n };
+}
+
 export function tick(state: GameState, dt: number): void {
   if (!Array.isArray(state.events)) state.events = [];
   if (!(dt > 0) || !Number.isFinite(dt)) return;

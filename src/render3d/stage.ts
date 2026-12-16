@@ -15,6 +15,7 @@ import { buildRobot, poseRobot, type RobotModel } from './robot';
 import { getOreKit, type OreId } from './oreKit';
 import { getFarOreGeometry } from './oreLod';
 import { getAnimKit, type RotorPart } from './animKit';
+import { makeBeltDeckGeometry, makeBeltRailGeometry, makeBeltTexture, BELT_TILE } from './beltKit';
 
 // Render longitude is mirrored relative to grid x, so grid +x ("east") is screen-right when looking at the planet from outside.
 const SX = (x: number) => MAP_W - 1 - x;
@@ -95,6 +96,9 @@ export class Stage {
   private matVertexOld = new THREE.MeshBasicMaterial({ vertexColors: true });
   private buildingMeshes: THREE.Object3D[] = [];
   private beltMesh: THREE.InstancedMesh | null = null;
+  private beltRailMesh: THREE.InstancedMesh | null = null;
+  private beltDeckTex: THREE.CanvasTexture | null = null;
+  private beltDeckMat: THREE.MeshStandardMaterial | null = null;
   private windBodyMesh: THREE.InstancedMesh | null = null;
   private windBladeMesh: THREE.InstancedMesh | null = null;
   private windTiles: { x: number; y: number }[] = [];
@@ -433,6 +437,7 @@ export class Stage {
     for (const pm of this.portMeshes) { this.scene.remove(pm); pm.dispose(); }
     this.portMeshes = [];
     if (this.beltMesh) { this.scene.remove(this.beltMesh); this.beltMesh.dispose(); this.beltMesh = null; }
+    if (this.beltRailMesh) { this.scene.remove(this.beltRailMesh); this.beltRailMesh.dispose(); this.beltRailMesh = null; }
     if (this.windBodyMesh) { this.scene.remove(this.windBodyMesh); this.windBodyMesh.dispose(); this.windBodyMesh = null; }
     if (this.windBladeMesh) { this.scene.remove(this.windBladeMesh); this.windBladeMesh.dispose(); this.windBladeMesh = null; }
     this.windTiles = [];
@@ -516,19 +521,26 @@ export class Stage {
       mkPorts(outs, 0xffb347);
     }
     if (belts.length) {
-      const beltGeo = makeBeltGeometry();
-      const mesh = new THREE.InstancedMesh(beltGeo, this.matBody, belts.length);
-      mesh.frustumCulled = false;
+      // seamless full-tile decks with a flowing chevron texture (beltKit) — no gaps between neighbouring tiles
+      if (!this.beltDeckMat) {
+        this.beltDeckTex = makeBeltTexture();
+        this.beltDeckMat = new THREE.MeshStandardMaterial({ map: this.beltDeckTex, emissiveMap: this.beltDeckTex, emissive: new THREE.Color(0x3f7f9e), emissiveIntensity: 0.85, roughness: 0.55, metalness: 0.25, envMapIntensity: 0.4, side: THREE.DoubleSide });
+      }
+      const deckGeo = makeBeltDeckGeometry();
+      const deck = new THREE.InstancedMesh(deckGeo, this.beltDeckMat, belts.length);
+      deck.frustumCulled = false; deck.renderOrder = 1;
+      const rails = new THREE.InstancedMesh(makeBeltRailGeometry(), this.matBody, belts.length);
+      rails.frustumCulled = false;
       belts.forEach((b, i) => {
-        const p = tilePoint(b.x, b.y, TILE_ALT - 0.05);
+        const p = tilePoint(b.x, b.y, TILE_ALT + 0.02);
         dummy.position.set(p[0], p[1], p[2]);
         const qq = beltQuat(b.x, b.y, b.dir);
         dummy.quaternion.set(qq[0], qq[1], qq[2], qq[3]);
-        dummy.scale.set(BSCALE, BSCALE, BSCALE); dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
+        dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+        deck.setMatrixAt(i, dummy.matrix); rails.setMatrixAt(i, dummy.matrix);
       });
-      mesh.instanceMatrix.needsUpdate = true;
-      this.scene.add(mesh); this.beltMesh = mesh;
+      deck.instanceMatrix.needsUpdate = true; rails.instanceMatrix.needsUpdate = true;
+      this.scene.add(deck); this.scene.add(rails); this.beltMesh = deck; this.beltRailMesh = rails;
     }
     if (this.windTiles.length) {
       this.windBodyMesh = addInstanced(this.kit.bodies['wind'], this.windTiles, this.matBody);
@@ -541,6 +553,7 @@ export class Stage {
 
   private updateWeather(state: any, dt: number) {
     this.clock += dt;
+    if (this.beltDeckTex) { this.beltDeckTex.offset.y -= dt * 1.5; }   // 1.5 tiles/s matches the sim belt speed
     if (this.clouds) this.clouds.rotation.y += dt * 0.004;
     if (this.windBladeMesh && this.windTiles.length) {
       const M = new THREE.Matrix4(), T = new THREE.Matrix4(), R = new THREE.Matrix4(), H = new THREE.Matrix4(), Rz = new THREE.Matrix4(), S = new THREE.Matrix4();

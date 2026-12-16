@@ -8,6 +8,15 @@
 - 📱 **Android APK**：GitHub Actions 的 `starloom-apk` artifact / Releases 自动附带（应用内锁定横屏）
 - 📄 架构设计：[ARCHITECTURE.md](ARCHITECTURE.md)
 
+## v5 更新（本轮）
+
+- **传送带无缝化**（`src/render3d/beltKit.ts`）：整格甲板（每格约 20.6 单位，与球面格等宽）+ 侧护栏 + 枕木；相邻格严丝合缝连成一条带。甲板用 256px 程序生成的 `CanvasTexture`：深钢底板 + 铆钉 + 三道冰蓝发光箭头（v 方向即流向），每帧按 1.5 格/秒滚 `offset.y`，货物与箭头同向；加 `emissiveMap` 让箭头在暗处发光。`DoubleSide` 保证从任何角度看都渲染。
+- **UI 全面换 SVG 图标**（`src/iconKit.ts`，Codex gpt-6.3-astra 绘制，28 枚，无 emoji）：19 个物品（铁矿/铜矿/煤/石/铁锭/铜锭/磁铁/钢材/石墨/晶格硅/玻璃/齿轮/线圈/电路板/太阳帆/四色矩阵）+ 9 个建筑（传送带/采矿机/熔炉/装配机/研究站/风机/光伏/货栈/弹射器），32×32 画板、按`docs/dsp-ui-notes.md` 的色板与造型规范。建造坞 28px、背包 32px、配方 26px、成本 chip 14px。每局只重绘变化字段（不再整块重建按钮，修了按钮中途被替换的抖动）。
+- **建造坞视觉打磨**：深青渐变底板 + 内高光环 + 锁定建筑保留图标加锁并压暗/灰度；选中态琥珀光晕；成本行带小图标 chip（缺料红色描边）。
+- **弹射器可从背包装填太阳帆**：新增模拟动作 `loadEjector(state,x,y,count)`，检查卡加「⚡ 从背包装填」和「+1」按钮，显示背包余量；容量 40 守恒，不会凭空生成，满了/没帆给出提示。
+- **修拖铺边界残留**：`paintTo` 里旧代码写死 `nextY >= 34`（旧 48 行地图时代），导致下半球拖铺断掉；改为 `MAP_H`，单次拖动步数上限 12→48，整颗行星都能拖铺。
+- **调研文档**：`docs/dsp-research.md`（Codex 撰写，447 行：DSP 主循环/物流/供电/科研/戴森工程/黑雾/界面/28 项功能对照 + 13 条按 ROI 排序的改进建议 + 来源；联网审批没给 Codex，主线程补查了 Biligame WIKI 与 Puzzle Genome Atlas 条目并写入抬头）与 `docs/dsp-ui-notes.md`（UI 色板、间距、图标规范）。
+
 ## v4 更新（本轮）
 
 - **Android 真全屏**：之前 App 左侧/底部有白边——原因是 Capacitor 的浅色主题窗口背景 + 没有处理刘海/系统栏。现在：`MainActivity` 里 `WindowCompat.setDecorFitsSystemWindows(false)` + `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`（刘海两侧也画到边）+ 隐藏系统栏（上滑临时呼出）；主题换成深色 `#04070F` 窗口背景；所有原生 splash 图从白底换成深空图；HUD 用 `safe-area` + 原生类名兜底避开刘海（3D 画面铺满整块屏幕）。Web 版同样 `width:100%;height:100%;background:#04070F` 铺满。
@@ -71,7 +80,7 @@
 ```bash
 npm install
 npm run dev        # Vite 开发服务器
-npm test           # Vitest：模拟/球面几何/存档/进程/背包合成（39 个）
+npm test           # Vitest：模拟/球面几何/存档/进程/背包合成/弹射器装填（40 个）
 npm run build      # tsc --noEmit && vite build → dist/web
 npm run test:e2e   # Playwright 横屏手机视口 40 项断言（需先 build；设 CHROMIUM_PATH）
 ```
@@ -111,7 +120,7 @@ public/textures/    planet_albedo.png · clouds.png
 - `npx tsc --noEmit`：无错误。
 - `npm run test:e2e`（旧版全流程回归，Chromium SwiftShader，**844×390 横屏**）：**40 passed, 0 failed**，零 console/page error。覆盖：首次帮助、机器人模型、摇杆可见、高质量+Bloom 挂载、**3D 矿脉模型实例化（精细+远景 LOD）**、**W 前进 / 摇杆向前向右 / 松开归零**、**拖屏右滑 → yaw 减小（世界跟着手指向右）**、滚轮缩放、点按放风机/采矿机/熔炉、检查面板、拖铺传送带拐弯、铁锭送达货栈、自动放置沿线铺带（含 LOD 组校验）、科技树研究+滚动保持+装配机解锁、自动存档刷新恢复（含机器人位置）、导出/导入/非法导入拒绝、星茧视图与返回、竖屏提示、无报错。
 - 端到端测试为了在无 GPU 的 headless SwiftShader 下稳定跑，deviceScaleFactor 设为 1 并用条件等待；真机（有 GPU）仍用 devicePixelRatio 2 与 Bloom。
-- 另有 `tests/e2e/run-v3.mjs`：**39 项**断言全过 —— 128×64 大地图、喷气背包未解锁不能飞、🚀 按钮出现、升空到 34、飞行移动、巡航低于上限、按住 Shift 加速到 30+、速度条显示、三档上限 34→56→84、⏩ 按钮按住加速、降落、跟手摇杆（环在手指下生成、滑动时环不动、内圈跟手、松手归位）、背包打开 15 个配方、手搓铁锭 +1、扣 1 矿石、排队、取消退料、模型加载。零 console 错误。
+- 另有 `tests/e2e/run-v3.mjs`：**48 项**断言全过（含 v5：传送带贴图滚动、SVG 图标、弹射器装填） —— 128×64 大地图、喷气背包未解锁不能飞、🚀 按钮出现、升空到 34、飞行移动、巡航低于上限、按住 Shift 加速到 30+、速度条显示、三档上限 34→56→84、⏩ 按钮按住加速、降落、跟手摇杆（环在手指下生成、滑动时环不动、内圈跟手、松手归位）、背包打开 15 个配方、手搓铁锭 +1、扣 1 矿石、排队、取消退料、模型加载。零 console 错误。
 - 截图在 `tests/e2e/artifacts/`（v3-*、gallery-*、ore-*）。
 
 ## 已知限制
