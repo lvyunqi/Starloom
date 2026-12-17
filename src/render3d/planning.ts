@@ -44,7 +44,7 @@ export class Blueprint {
   private mat=new THREE.MeshBasicMaterial({transparent:true,depthTest:false,depthWrite:false,opacity:0.43,side:THREE.DoubleSide});
   private edge=this.mat.clone();
   private fill=this.mat.clone();
-  constructor(){ this.edge.opacity=0.92; this.fill.opacity=0.14; }
+  constructor(){ this.edge.opacity=0.92; this.fill.opacity=0.14; this.mat.side=THREE.FrontSide; this.mat.opacity=0.24; }
   update(s:GameState,cells:(Cell & {dir:Direction})[],type:string,geo:THREE.BufferGeometry|undefined,scale:number,ok:boolean,end?:Cell|null) {
     const key=JSON.stringify([s.seed,cells,type,ok,end]);
     if(key===this.key) return;

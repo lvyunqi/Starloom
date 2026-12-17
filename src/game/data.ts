@@ -59,7 +59,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   depot: {
     name: '物流货栈', short: '货栈', cost: { iron_ingot: 8, circuit: 3 }, power: 0, category: 'log',
     desc: '送入的物品立刻进入你的随身库存。它也是产线的终点站。',
-    hint: '把传送带末端对准它，产物就会自动入库。',
+    hint: '用分拣器把产物送进货栈。',
   },
   belt: {
     name: '传送带', short: '传送带', cost: { iron_ingot: 1, gear: 1 }, power: 0, category: 'log',
@@ -69,7 +69,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   miner: {
     name: '采矿机', short: '采矿机', cost: { iron_ingot: 8, gear: 4, circuit: 2 }, power: 120, category: 'prod',
     desc: '必须建在矿脉上。每 0.9 秒产出 1 份对应矿石，需要 120 kW 电力。',
-    hint: '选中它时，可开采的矿脉会高亮。',
+    hint: '扇区朝向矿脉，出口向外。',
   },
   smelter: {
     name: '电弧熔炉', short: '熔炉', cost: { iron_ingot: 10, gear: 4 }, power: 180, category: 'prod',
@@ -79,7 +79,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   assembler: {
     name: '装配机', short: '装配机', cost: { iron_ingot: 12, gear: 6, circuit: 6 }, power: 150, category: 'prod',
     desc: '把零件组装成齿轮、磁线圈、电路板，甚至太阳帆。',
-    hint: '可用传送带送料，也可以直接贴着前一级机器摆放，让产物自己流进来。',
+    hint: '通过分拣器进料、出料。',
   },
   lab: {
     name: '矩阵研究站', short: '研究站', cost: { iron_ingot: 12, coil: 4, circuit: 4 }, power: 240, category: 'prod',
@@ -99,7 +99,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   ejector: {
     name: '电磁弹射器', short: '弹射器', cost: { steel: 12, circuit: 10, gear: 12, glass: 4 }, power: 400, category: 'dyson',
     desc: '接收太阳帆并射入恒星轨道，每发射一枚就推进一格戴森球进度。',
-    hint: '用指向它的传送带送来太阳帆。共需弹射 ' + SAIL_GOAL + ' 枚完成戴森球。',
+    hint: '用分拣器送入太阳帆。共需弹射 ' + SAIL_GOAL + ' 枚完成戴森球。',
   },
 };
 

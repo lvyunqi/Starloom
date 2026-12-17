@@ -5,6 +5,7 @@ import {
 } from './index-reexports';
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary } from './index-reexports';
 import { getMap } from './game/sim';
+import { harvest } from './game/mining';
 import { accepts, adjacent, connections, portBudget, lane } from './game/logistics';
 import { diagnose, production } from './game/production';
 import type { BuildMode } from './game/construction';
@@ -148,9 +149,9 @@ export class UI {
     const de = this.root.querySelector('#dyson-exit') as HTMLElement;
     de.classList.toggle('hidden', !info.dysonMode);
     const joy = this.root.querySelector('#joy') as HTMLElement | null;
-    if (joy) joy.classList.toggle('hidden', info.dysonMode);
+    if (joy) joy.classList.toggle('hidden', info.dysonMode || !!info.buildMode || info.sorting);
     const ap = this.root.querySelector('#auto-place') as HTMLElement | null;
-    if (ap) ap.classList.toggle('on', info.sorting);
+    if (ap) { ap.classList.toggle('on', info.sorting); ap.classList.toggle('hidden',info.dysonMode); }
 
     // ---- flight / boost buttons + speed strip ----
     const fl = info.flight;
@@ -318,10 +319,12 @@ export class UI {
     if ('inbuf' in t) {
       const network = connections(state);
       const limits = portBudget(t);
+      const h=t.type==='miner'?harvest(getMap(state),t):null;
       const r = t.recipe && RECIPES[t.recipe];
       const perMin = r ? Object.entries(r.in).map(([id, n]) => ITEMS[id as ItemId].name + ' ' + fmt(60*n/r.time)).join(' · ') : '';
       set('ports', '入口 ' + (network.incoming.get(t)?.length || 0) + '/' + limits.inputs +
-        '　出口 ' + (network.outgoing.get(t)?.length || 0) + '/' + limits.outputs + (perMin ? '　每分需 ' + perMin : ''));
+        '　出口 ' + (network.outgoing.get(t)?.length || 0) + '/' + limits.outputs + (perMin ? '　每分需 ' + perMin : '') +
+        (h?.ore?'　'+ITEMS[h.ore].name+' ×'+h.cells.length+' · '+fmt(60*h.rate*ps.eff/0.9)+'/分':''));
       const status = diagnose(t, getMap(state), ps.eff);
       set('state', status.label + ' · ' + Math.floor(t.progress * 100) + '%');
       set('hint', status.code === 'noRecipe' ? status.label + ' · ' + status.hint : status.hint);
@@ -635,9 +638,9 @@ export class UI {
   private helpHtml(): string {
     return '<div class="sheet modal-sheet"><div class="sheet-head"><h2>❓ 玩法帮助</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body help">' +
       '<p><b>🎯 目标</b>：在星球上搭建自动化工厂，造出 100 枚太阳帆并发射升空，完成戴森球「星茧」。</p>' +
-      '<p><b>🕹 第三人称操作</b><br>· 左下任意处按住拖动：摇杆会出现在手指下方，只动内圈（跟手摇杆）；也支持 WASD / 方向键<br>· 拖动屏幕：抓住星球转动视角；双指捏合：缩放 · 轻点建筑：打开面板<br>· 底部小图标：选建筑 → 点地图放置；或开「⚡ 自动放置」边走边放<br>· 传送带：按住并拖动连续铺设，自动拐弯；方向键切换朝向<br>· 🚀 飞行（需研究「喷气背包」）：点一下起飞/降落，按住 ⏩ / Shift 加速，越飞越快，上限由「离子推进」「光帆翼」逐步提升</p>' +
+      '<p><b>🕹 第三人称操作</b><br>· 左下任意处按住拖动：摇杆会出现在手指下方，只动内圈（跟手摇杆）；也支持 WASD / 方向键<br>· 拖动屏幕：抓住星球转动视角；双指捏合：缩放 · 轻点建筑：打开面板<br>· 底部小图标：选建筑 → 点地图预览 → 旋转或微调 → 确认。蓝色可建，红色不可建<br>· 传送带：按住并拖动连续铺设，自动拐弯；方向键切换朝向<br>· 🚀 飞行（需研究「喷气背包」）：点一下起飞/降落，按住 ⏩ / Shift 加速，越飞越快，上限由「离子推进」「光帆翼」逐步提升</p>' +
       '<p><b>🎒 背包 · 随身合成（F 键）</b>：点右上 🎒 打开；矿石直接炼成锭、齿轮、线圈、电路板；前期大部分材料都能在背包里手搓，不用先建厂。点配方排队，进度显示在背包顶部。</p>' +
-      '<p><b>🏭 怎么开始</b><br>① 在蓝灰色铁矿上放一台<b>采矿机</b><br>② 放一台<b>风机</b>（没有电机器不动）<br>③ 采矿机旁边放<b>电弧熔炉</b>，选「铁锭」配方，会直接从前一级机器进料<br>④ 把熔炉的产出用<b>传送带</b>送到<b>物流货栈</b>，铁锭进入库存<br>⑤ 造出电路板等零件后，打开「科技」研究新配方（矩阵需要矩阵研究站）</p>' +
+      '<p><b>🏭 怎么开始</b><br>① 在铁矿外围放<b>采矿机</b>，让扇区朝向矿脉，出口朝外<br>② 放一台<b>风机</b>（没有电机器不动）<br>③ 从出口顺向铺带，旁边建<b>电弧熔炉</b>，选铁锭配方，用分拣器从带拖向熔炉<br>④ 分拣器从熔炉拖向另一条带出料，再从带拖向货栈入库<br>⑤ 造出电路板等零件后，打开「科技」研究新配方（矩阵需要矩阵研究站）</p>' +
       '<p><b>⚡ 电力</b>：风机 300 kW、光伏 600 kW；采矿机 120、熔炉 180、装配机 150、研究站 240、弹射器 400。供电不足时全场按比例减速。</p>' +
       '<p><b>🚀 戴森球</b>：研究「戴森球理论」后解锁装配机「太阳帆」配方和<b>电磁弹射器</b>；把太阳帆送进弹射器，它会自动发射。右上角 ☀ 可进入星茧视图看球体成形。</p>' +
       '<p><b>💾 存档</b>：每 3 秒自动保存到浏览器（App 为设备本地）。菜单 → 存档管理可导出 JSON 备份，也可以导入恢复。</p>' +

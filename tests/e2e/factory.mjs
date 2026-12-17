@@ -21,6 +21,7 @@ try {
   await tap('place-mode','batch');
   await p.touchscreen.tap(450,177);
   await shot('batch');
+  assert.equal(await p.evaluate(()=>window.__starloom.state.stats.placed),0);
   await tap('nudge','1');
   const anchor = await p.evaluate(()=>window.__starloom.ui.info.anchor);
   await tap('confirm-line');
@@ -83,7 +84,22 @@ try {
     g.select(20,20);
   });
   await tap('bridge','add');
-  await tap('close-inspector');
+  assert.equal(await p.evaluate(()=>!!window.__starloom.state.tiles['20,20'].bridge),false);
+  await tap('confirm-line');
+  await tap('sorter');
+  const position = (x,y) => p.evaluate(([x,y])=>window.__starloom.stage.projectDir(x,y,0),[x,y]);
+  const drag = async (x1,y1,x2,y2)=>{
+    const a=await position(x1,y1), b=await position(x2,y2);
+    await p.mouse.move(a.px,a.py); await p.mouse.down();
+    await p.mouse.move(b.px,b.py,{steps:6}); await p.mouse.up();
+  };
+  await drag(22,20,23,20);
+  console.log(await p.locator('#plan').innerText());
+  await shot('sorter');
+  assert.equal(await p.evaluate(()=>window.__starloom.state.sorters?.length??0),0);
+  await tap('confirm-line');
+  assert.equal(await p.evaluate(()=>window.__starloom.state.sorters[0].to),'23,20');
+  await tap('cancel-build');
   await p.evaluate(()=>window.__starloom.state.tiles['20,18'].items.push({id:'copper_ore',p:0.5}));
   const inspect = () => p.evaluate(()=>{
     const s = window.__starloom.state;
@@ -99,6 +115,25 @@ try {
   await p.setViewportSize({width:844,height:390});
   await p.waitForTimeout(600);
   await shot('crossing-phone');
+  await tap('build-button','miner');
+  await tap('dir-button','1');
+  const aim=async (x,y)=>{
+    const a=await position(x,y);
+    await p.touchscreen.tap(a.px,a.py);
+    await p.waitForTimeout(400);
+  };
+  await aim(20,20);
+  assert.equal(await p.locator('[data-action=confirm-line]').isDisabled(),true);
+  await shot('invalid');
+  await aim(18,21);
+  console.log(await p.locator('#plan').innerText());
+  await shot('fan');
+  await tap('confirm-line');
+  assert.equal(await p.evaluate(()=>window.__starloom.state.tiles['18,21'].type),'miner');
+  await tap('cancel-build');
+  await p.evaluate(()=>window.__starloom.select(18,21));
+  await tap('turn');
+  assert.equal(await p.evaluate(()=>window.__starloom.state.tiles['18,21'].facing),2);
   assert.deepEqual(errors,[]);
   console.log('Factory browser checks passed',anchor);
 } finally { await browser.close(); server.close(); }

@@ -175,10 +175,10 @@ async function boot() {
     return Object.entries(BUILDINGS.belt.cost).some(([k,n])=>(state.inv[k as ItemId]??0)<n) ? '传送带材料不足' : '';
   }
   function planSummary() {
-    if(sorting) return anchor && end ? coord(anchor)+' → '+coord(end) : '分拣器';
+    if(sorting) return anchor && end ? (state.tiles[coord(anchor)]?.type==='belt'?'进料 ': '出料 ')+coord(anchor)+' → '+coord(end) : '分拣器';
     if(!anchor) return '选择位置';
     if(bridging) return '上层 '+DIR_NAMES[beltDir];
-    if(buildMode==='miner') {
+    if(buildMode==='miner' && mode!=='batch') {
       const h=harvest(getMap(state),{...anchor,facing:beltDir as Direction});
       return h.ore ? ITEMS[h.ore].name+' ×'+h.cells.length+' · '+Math.round(60*h.rate/0.9)+'/分 · 出口 '+DIR_NAMES[beltDir] : '';
     }
