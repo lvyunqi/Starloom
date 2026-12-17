@@ -101,7 +101,7 @@ export class StoragePanel {
     this.pane!.setPointerCapture(e.pointerId);
     this.timer=window.setTimeout(()=>{
       if(!this.pointer) return;
-      this.split=true;this.amount=Math.ceil(total/2);this.paint();this.haptic();
+      this.split=true;this.paint();this.haptic();
     },400);
   }
   private move(e:PointerEvent) {

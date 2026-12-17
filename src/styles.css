@@ -535,6 +535,9 @@ button.slot { background:linear-gradient(145deg,#244352,#142c36);opacity:1; }
 .split-tools strong {color:#ffe292;}
 .split-track {position:relative;flex:1;min-width:0;height:47px;}
 .split-track input {margin:0;width:100%;height:28px;touch-action:none;accent-color:#45dbc4;}
+.split-tools:not(.splitting) .split-track,.split-tools:not(.splitting) output {display:none;}
+.split-tools:not(.splitting) strong {margin-right:auto;}
+.split-tools.splitting .split-track:after {content:"";position:absolute;left:50%;top:17px;height:7px;width:2px;background:#8ef8e5;pointer-events:none;}
 .half {position:absolute;top:24px;left:50%;transform:translateX(-50%);font-size:16px;line-height:22px;width:46px;background:#183e4a;border:1px solid #407a86;border-radius:5px;color:#a8ffef;}
 .drag-stock {position:fixed;z-index:40;width:46px;transform:translate(-50%,-120%);pointer-events:none;border-color:#71eed6;}
 @media(max-width:650px){.stock-pair .slots {grid-template-columns:repeat(4,minmax(0,1fr));}.stock-pair{gap:4px;}}

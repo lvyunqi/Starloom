@@ -1,0 +1,80 @@
+import { chromium } from 'playwright-core';
+import { startServer } from './serve.mjs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+const srv=await startServer(path.resolve(process.argv[2]),4199);
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const p=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true});
+p.setDefaultTimeout(15000);
+const errors=[];
+p.on('pageerror',err=>{errors.push(err.message);console.log(err.message)});
+const tap=(a,id)=>p.locator('[data-action="'+a+'"]'+(id?'[data-id="'+id+'"]':'')).first().tap();
+const shot=name=>p.screenshot({path:'dist/check-'+name+'.png'});
+try {
+  await p.goto('http://127.0.0.1:4199/');
+  await tap('close-panel');
+  await p.evaluate(()=>{
+    const g=window.__starloom,s=g.state;
+    const belt=(x,y,dir,level=0)=>({type:'belt',x,y,dir,level,items:[]});
+    s.tiles={'26,70':belt(26,70,2),'24,68':{type:'storage',x:24,y:68,wide:true,size:2,capacity:24,slots:{coal:237},stacked:0,pulse:0}};
+    s.tiles['26,70'].decks=[belt(26,70,1,1)];
+    for(const x of [24,25,27,28])s.tiles[x+',70']=belt(x,70,1,1);
+    s.stats.placed+=7;s.kits={belt:2};s.inv={};
+    g.stage.setBot(25,72);g.stage.cam.dist=118;g.stage.cam.pitch=1.1;
+    g.refreshUI();
+  });
+  await p.waitForTimeout(700);
+  const pos=async()=>p.evaluate(()=>window.__starloom.stage.projectDir(26,70,7.13));
+  const a=await pos();
+  await p.touchscreen.tap(a.px,a.py);
+  await shot('layer');
+  assert.equal(await p.locator('.belt-layer[aria-pressed=true]').innerText(),'高架 1');
+  await p.locator('#inspector [data-action=select-segment]').tap();
+  assert.equal(await p.locator('#demolish span').innerText(),'已选 5 格');
+  await shot('whole');
+  await tap('cancel-remove');
+  const b=await pos();
+  await p.mouse.move(b.px,b.py);await p.mouse.down();
+  await p.waitForSelector('#marquee:visible');await p.mouse.up();
+  await p.locator('#demolish [data-action=select-segment]').tap();
+  await tap('confirm-remove');
+  assert.deepEqual(await p.evaluate(()=>{
+    const s=window.__starloom.state,t=s.tiles['26,70'];
+    return [t.dir,!!t.decks,s.kits.belt];
+  }),[2,false,7]);
+  await p.evaluate(()=>window.__starloom.select(24,68));
+  const stack=p.locator('[data-stack="coal:0:200"]');
+  await stack.tap();
+  const counts=()=>p.evaluate(()=>{const s=window.__starloom.state;return [s.tiles['24,68'].slots.coal,s.inv.coal||0]});
+  assert.deepEqual(await counts(),[237,0]);
+  await p.locator('[data-clear]').tap();
+  await stack.hover();await p.mouse.down();await p.waitForTimeout(550);await p.mouse.up();
+  assert.equal(await p.locator('.split-tools strong').innerText(),'37');
+  await p.locator('.half').tap();
+  assert.equal(await p.locator('.split-tools strong').innerText(),'19');
+  await shot('split');
+  await p.locator('[data-transfer]').tap();
+  assert.deepEqual(await counts(),[218,19]);
+  await p.locator('[data-stack="coal:-1:0"]').dragTo(p.locator('[data-layer="0"]'));
+  assert.deepEqual(await counts(),[237,0]);
+  await tap('close-inspector');
+  await p.setViewportSize({width:1280,height:720});
+  await p.evaluate(()=>{
+    const g=window.__starloom,s=g.state;
+    s.tiles={'27,68':{type:'assembler',x:27,y:68,wide:true,size:4,recipe:null,progress:0,working:false,inbuf:{},outbuf:{}}};
+    s.sorters=[];
+    for(const [x,y] of [[24,67],[24,68],[24,69],[26,71],[27,71],[28,71]]) {
+      s.tiles[x+','+y]={type:'belt',x,y,dir:1,items:[]};s.sorters.push({from:x+','+y,to:'27,68'});
+    }
+    s.stats.placed+=7;g.stage.setBot(24,71.8);g.stage.cam.dist=100;g.stage.cam.pitch=1.1;
+    g.refreshUI();
+  });
+  await p.waitForTimeout(800);await shot('assembler-links');
+  const gl=p.locator('#gl');
+  const frame=await gl.screenshot();
+  assert.ok(frame.length>10000);
+  await p.waitForTimeout(500);
+  assert.notDeepEqual(frame,await gl.screenshot());
+  assert.deepEqual(errors,[]);
+  console.log('Layer, segment, split stack, drag and assembler passed');
+}catch(e){await shot('layers-failure');throw e} finally {await browser.close();srv.close()}
