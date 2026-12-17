@@ -1,3 +1,4 @@
+import { initialStock } from './deposits';
 import type { ItemId } from './types.js';
 
 export type StarType = 'yellow' | 'red' | 'blue_giant' | 'radio' | 'black_hole';
@@ -58,19 +59,26 @@ function num(seed: number, index: number, min: number, max: number): number { re
 
 function resources(seed: number, index: number, settings: WorldSettings, type: PlanetType): Partial<Record<ItemId | 'water', number>> {
   const factor = settings.resourceMultiplier;
-  if (type === 'ocean') return { coal: Math.round(num(seed, index + 1, 500, 1500) * factor), water: 10000 };
-  if (type === 'gas_giant') return { water: 0 };
-  const base: ItemId[] = ['iron_ore', 'copper_ore', 'coal', 'stone'];
-  const out: Partial<Record<ItemId | 'water', number>> = {};
-  for (let i = 0; i < base.length; i++) out[base[i]] = Math.round(num(seed, index + 10 + i, 180, 820) * factor);
-  if (type === 'starter' || type === 'forest') out.water = Math.round(num(seed, index + 30, 1200, 5200));
-  return out;
+  if(type==='starter') return initialStock(seed,factor);
+  const profile:Record<Exclude<PlanetType,'starter'>,PlanetSeed['resources']>={
+    ocean:{water:10000,coal:4200}, gas_giant:{hydrogen:90000,deuterium:16000},
+    lava:{titanium_ore:48000,iron_ore:72000,stone:18000,copper_ore:35000},
+    barren:{stone:75000,titanium_ore:33000,iron_ore:16000},
+    ice:{water:55000,deuterium:5000,stone:9000},
+    forest:{oil:38000,water:34000,coal:22000,copper_ore:18000,iron_ore:12000},
+    desert:{stone:30000,copper_ore:56000,titanium_ore:12000,oil:18000},
+  };
+  return Object.fromEntries(Object.entries(profile[type]).map(([id,n],i)=>
+    [id,Math.round(n*factor*(type==='ocean'&&id==='water'?1:num(seed,index+200+i,.72,1.28)))]));
 }
 
 function planet(seed: number, systemIndex: number, planetIndex: number, type: PlanetType, settings: WorldSettings, name: string): PlanetSeed {
   const index = systemIndex * 31 + planetIndex * 7 + 3;
   const life = type === 'starter' || type === 'forest' || (type === 'ocean' && hash(seed, index) > 0.35);
-  const ecology = life ? pick(ECOLOGIES[settings.ecology], seed, index + 5) : '无生态记录';
+  const ecology = type==='ocean' ? (life?'浮藻深海':'无生物海洋') :
+    type==='starter'?pick({varied:['温带森林','风蚀草海','赤道湿地'],abundant:['巨木雨林','高原湖群'],frontier:['冷杉台地','稀薄苔原']}[settings.ecology],seed,index+5):
+    type==='forest'?pick(ECOLOGIES[settings.ecology],seed,index+5):
+    ({lava:'玄武岩熔流',gas_giant:'氢氦风暴',ice:'冰封裂谷',desert:'风蚀沙丘',barren:'陨坑岩原'})[type];
   return {
     id: `s${systemIndex}-p${planetIndex}`,
     name,
@@ -78,7 +86,7 @@ function planet(seed: number, systemIndex: number, planetIndex: number, type: Pl
     orbit: planetIndex + 1,
     radius: Math.round(num(seed, index, 0.72, 1.28) * 100) / 100,
     hasLife: life,
-    water: type === 'ocean' ? 1 : Math.round(num(seed, index + 1, 0.05, life ? 0.92 : 0.22) * 100) / 100,
+    water: type==='ocean'?1:type==='starter'?({varied:.32,abundant:.46,frontier:.17})[settings.ecology]:type==='forest'?.56:0,
     ecology,
     resources: resources(seed, index, settings, type),
   };
@@ -130,7 +138,7 @@ export function generateGalaxy(seed = 20261216, settings: Partial<WorldSettings>
     const planetTypes: PlanetType[] = ['forest', 'desert', 'ice', 'barren', 'ocean'];
     const n = 2 + Math.floor(hash(seed, i * 17) * 4);
     const planets = Array.from({ length: n }, (_, p) => {
-      const pt = pick(planetTypes, seed, i * 37 + p);
+      const pt = i===1 && p===0 ? 'forest' : pick(planetTypes, seed, i * 37 + p);
       return planet(seed, i, p, pt, world, `${STAR_NAMES[i % STAR_NAMES.length]}-${p + 1}`);
     });
     systems.push({

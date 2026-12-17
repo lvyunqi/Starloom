@@ -1,10 +1,11 @@
-export type ItemId =
+import type {ExtraItem,Product,IndustryStage} from './industry';
+export type ItemId = ExtraItem
   | 'iron_ore' | 'copper_ore' | 'coal' | 'stone'
   | 'iron_ingot' | 'copper_ingot' | 'magnet' | 'steel' | 'graphite' | 'silicon'
   | 'glass' | 'gear' | 'coil' | 'circuit' | 'solar_sail'
   | 'blue_matrix' | 'red_matrix' | 'yellow_matrix' | 'purple_matrix';
 
-export type RecipeId =
+export type RecipeId = Product
   | 'smelt_iron' | 'smelt_copper' | 'smelt_magnet' | 'smelt_steel'
   | 'smelt_graphite' | 'smelt_silicon' | 'smelt_glass'
   | 'gear' | 'coil' | 'circuit' | 'sail'
@@ -15,10 +16,10 @@ export type BuildingId =
   | 'wind' | 'solar' | 'ejector';
 
 export type MachineType = 'miner' | 'smelter' | 'assembler' | 'lab' | 'ejector';
-export type TechId =
+export type TechId = IndustryStage
   | 'assembly' | 'matrix_lab' | 'energy_matrix' | 'structure_matrix'
   | 'silicon' | 'info_matrix' | 'dyson_theory' | 'sail_boost'
-  | 'jetpack' | 'ion_drive' | 'solar_wing';
+  | 'jetpack' | 'ion_drive' | 'solar_wing' | 'industrial_2' | 'industrial_3';
 export type Direction = 0 | 1 | 2 | 3;
 import type { Galaxy, WorldSettings } from './galaxy.js';
 
@@ -83,6 +84,7 @@ interface TileBase {
 
 export interface BeltTile extends TileBase {
   type: 'belt';
+  tier?: 1 | 2 | 3;
   bridge?: BeltTile;
   feed?:Direction;
   level?:number;
@@ -95,6 +97,7 @@ export interface BeltTile extends TileBase {
 
 export interface MachineTile extends TileBase {
   type: MachineType;
+  tier?: 1 | 2 | 3;
   recipe: RecipeId | null;
   inbuf: Inventory;
   outbuf: Inventory;
@@ -136,6 +139,10 @@ export interface GeneratedMap {
   W: number;
   H: number;
   res: Array<ItemId | null>;
+  amounts?: Record<number,number>;
+  depleted?: number;
+  /** Seeded totals used by the map inspector and depletion summary. */
+  resourceTotals?: Partial<Record<ItemId, number>>;
   deco: number[];
   patches: MapPatch[];
   seed: number;
@@ -166,6 +173,10 @@ export type Kit=BuildingId|'sorter';
 export interface GameState {
   kits?:Partial<Record<Kit,number>>;
   jobs?:{id:Kit|ItemId;left:number;duration:number}[];
+  geology?: { spent: Record<number,number>; retained?: Record<number,ItemId> };
+  charge?: number;
+  voyage?: {id:ItemId; amount:number; left:number; total:number};
+  project?: { rockets:number; panels:number };
   gridWidth?: number;
   expandedAt?: number;
   version: 1;
@@ -190,6 +201,7 @@ export interface GameState {
 export interface Sorter {
   from:string;
   to:string;
+  tier?: 1 | 2 | 3;
   cargo?: {id:ItemId; progress:number; pickup?:number; from?:Direction};
 }
 

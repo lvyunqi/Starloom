@@ -19,7 +19,7 @@ function wrapDx(ax: number, cx: number): number {
   return d;
 }
 
-export function generateMap(seed = 20261216,expandedAt=128): GeneratedMap {
+export function legacyMap(seed = 20261216,expandedAt=128): GeneratedMap {
   const W = MAP_W;
   const H = MAP_H;
   const res: Array<ItemId | null> = new Array(W * H).fill(null);
@@ -126,4 +126,44 @@ export function generateMap(seed = 20261216,expandedAt=128): GeneratedMap {
     for (let x = 0; x < W; x++) deco[y * W + x] = hash(x, y, seed + 7);
   }
   return { W, H, res, deco, patches, seed };
+}
+
+import { deposits,reserves,type Resource } from './deposits';
+import type { GameState, Inventory } from './types';
+import { harvest } from './mining';
+import { ITEMS } from './data';
+
+export function generateMap(seed=20261216, expandedAt=128, factor=1,
+  geology:NonNullable<GameState['geology']>={spent:{}}, expanded=true):GeneratedMap {
+  const res=Array<ItemId|null>(MAP_W*MAP_H).fill(null);
+  const amounts:Record<number,number>={}, resourceTotals:Inventory={}, patches:MapPatch[]=[];
+  const sites=new Map(deposits(seed,factor).map(s=>[s.y*MAP_W+s.x,s]));
+  for(const [k,id] of Object.entries(geology.retained??{})) {
+    const type=id as Resource;
+    sites.set(+k,{type,x:+k%MAP_W,y:Math.floor(+k/MAP_W),amount:Math.round(reserves[type]*factor)});
+  }
+  for(const {type,x,y,amount} of sites.values()) {
+    const row=!expanded && y>=48 && y<112 ? y-48:y;
+    const index=row*MAP_W+x;
+    res[index]=type;
+    amounts[index]=Math.max(0,amount-(geology.spent[index]??0));
+    resourceTotals[type]=(resourceTotals[type]??0)+amounts[index];
+    patches.push({x,y:row,type,rx:.5,ry:.5,name:ITEMS[type].name});
+  }
+  return {W:MAP_W,H:MAP_H,seed,res,amounts,resourceTotals,patches,deco:[],depleted:0};
+}
+
+// Preserve only the ore actually under working fans on old worlds. Persist
+// those exceptions once, even if a miner is subsequently moved or dismantled.
+export function migrateGeology(s:GameState) {
+  const retained:Record<number,ItemId>={};
+  const miners=Object.values(s.tiles).filter(t=>t.type==='miner');
+  if(miners.length) {
+    const old=legacyMap(s.seed,s.expandedAt);
+    for(const t of miners) {
+      const h=harvest(old,t);
+      for(const {x,y} of h.cells) retained[y*MAP_W+x]=h.ore!;
+    }
+  }
+  return {spent:{},retained};
 }

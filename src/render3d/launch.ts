@@ -121,6 +121,7 @@ export class StellarScene {
       }
     `, fragmentShader:collectors,
   }));
+  private readonly outer=this.shell.clone();
   private readonly mapScene = new T.Scene();
   private readonly mapCamera = new T.PerspectiveCamera(45,1,.1,8);
   private readonly map = new T.Group();
@@ -149,7 +150,10 @@ export class StellarScene {
     this.stars.position.z = -10000;
     this.stars.renderOrder = -2;
     this.sun.renderOrder = 1;
-    this.dyson.add(this.shell, this.equator.track, this.polar.track, this.sun);
+    this.outer.material=this.shell.material.clone();
+    this.outer.scale.setScalar(1.14);
+    this.outer.rotation.x=.49;
+    this.dyson.add(this.outer,this.shell, this.equator.track, this.polar.track, this.sun);
     this.mapCamera.position.z = 2.3;
     this.mapCamera.updateMatrixWorld();
     this.mapScene.add(this.map);
@@ -257,7 +261,7 @@ export class StellarScene {
     this.placeLabels(slot,labels);
   }
 
-  render(renderer:T.WebGLRenderer, slot:HTMLElement, galaxy:Galaxy|undefined, now:number, sails=SAIL_GOAL, rotation?:T.Quaternion, mapZoom=1) {
+  render(renderer:T.WebGLRenderer, slot:HTMLElement, galaxy:Galaxy|undefined, now:number, sails=SAIL_GOAL, rotation?:T.Quaternion, mapZoom=1, project?:{rockets:number;panels:number}) {
     const { clientWidth:w, clientHeight:h } = renderer.domElement;
     const rect = slot.getBoundingClientRect();
     if (!w || !h || !rect.width || !rect.height) return;
@@ -293,6 +297,12 @@ export class StellarScene {
       });
     } else {
       const build = dysonBuild(sails);
+      this.outer.visible=!!project?.rockets;
+      if(project) {
+        this.outer.material.uniforms.frame.value=project.rockets/40;
+        this.outer.material.uniforms.panels.value=project.panels/240;
+        this.outer.rotation.y=-t*.036;
+      }
       this.frame.value = build.frame;
       this.panels.value = build.panels;
       this.shell.visible = build.frame > 0;
@@ -336,6 +346,7 @@ export class StellarScene {
     for (const point of ordered) {
       const label=labels[point.index];
       if (!label) continue;
+      label.dataset.mx=String(point.x);label.dataset.my=String(point.y);
       label.hidden = Math.abs(point.x)>width/2 || Math.abs(point.y)>height/2;
       if (label.hidden) continue;
       const {width:w,height:h}=this.labelSizes[point.index];

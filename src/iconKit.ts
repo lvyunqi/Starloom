@@ -1,3 +1,4 @@
+import {materials,processes,tones,type ExtraItem} from './game/industry';
 import type { BuildingId, ItemId } from './game/types';
 
 // Starloom HUD artwork, on a 32-unit grid. Keep all paint local to the shapes
@@ -60,7 +61,26 @@ function itemGlyphs(tiny: boolean): Record<ItemId, string> {
     );
   }
 
+  const art=Object.fromEntries([
+    ...Object.entries(materials).map(([id,[,color]])=>[id,wrap(
+      path(color,id==='titanium_ore'?'M3 21L8 7L19 3L28 14L23 27L10 29Z':'M16 2C13 9 5 14 5 20A11 11 0 0027 20C27 14 19 9 16 2Z'),
+      line(light,'M10 19Q10 23 14 24',2),shade('M16 5Q34 24 15 30Q23 24 16 5')
+    )]),
+    ...Object.entries(processes).map(([id,r],i)=>{
+      const c=tones[r.stage];
+      if(id==='rocket') return [id,wrap(path(c,'M10 16V11Q11 6 16 1Q21 6 22 11V16L28 24L21 22H11L4 24Z'),circle(ink,16,12,4),circle(light,15,11,2),path('#ff9355','M12 24H20L16 31Z'))];
+      if(id==='lens') return [id,wrap(circle(c,16,16,13),circle(ink,16,16,10),circle('#6b91da',16,16,8),line(light,'M11 15Q11 10 17 10M2 22L30 10',2))];
+      if(id==='warp') return [id,wrap(path(c,'M1 17L18 2L13 13L31 10L13 30L18 19Z'),line(light,'M8 16L23 14',2))];
+      if(id==='panel') return [id,wrap(path(c,'M8 5H31L24 27H1Z'),line(ink,'M6 12H28M4 20H26M16 5L9 27M23 5L16 27',1.7))];
+      if(id==='rod'||id==='fuel') return [id,wrap(path(ink,'M10 3H22V29H10Z'),path(c,'M8 2H24V7H8ZM8 25H24V30H8ZM12 9H20V23H12Z'),line(light,'M14 11V20',2))];
+      if(id==='green_matrix') return [id,matrix('#48ca91','#99edcd',circle(light,13,18,4))];
+      const shapes=['M4 9L13 3H27V23L19 29H4Z','M16 2L29 10V22L16 30L3 22V10Z','M16 2L30 16L16 30L2 16Z','M10 3H22L26 9V23L22 29H10L6 23V9Z'];
+      return [id,wrap(path(c,shapes[i%4]),shade('M6 23L25 9V22L19 28H9Z'),circle(ink,16,16,8),
+        line(light,['M12 16H20M16 12V20','M12 19L16 12L20 19Z','M11 14H21M11 18H21','M12 17L15 20L20 12','M14 12V20M18 12V20','M11 16L16 11L21 16L16 21Z','M12 19L20 13'][Math.floor(i/4)%7],2))];
+    })
+  ]) as Record<ExtraItem,string>;
   return {
+    ...art,
     iron_ore: wrap(
       path('#9DB1C5', 'M2 23L5 12L13 4L19 8L22 20L15 26L9 25L6 26Z'),
       path('#C9D9E8', 'M2 23L5 12L13 4L10 15Z'),

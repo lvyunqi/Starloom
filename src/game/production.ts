@@ -49,7 +49,8 @@ export function production(state: GameState) {
 export function machineStatus(t: MachineTile, map: GeneratedMap, eff: number) {
   const r = t.recipe && RECIPES[t.recipe];
   if (t.type === 'miner') {
-    if (!harvest(map,t).ore) return 'noOre';
+    const h=harvest(map,t);
+    if(!h.ore) return h.depleted?'depleted':'noOre';
   } else if (t.type !== 'ejector' && !r) return 'noRecipe';
   if (t.type !== 'ejector') {
     let size = t.type === 'miner' ? 1 : 0;
@@ -69,6 +70,7 @@ export function machineStatus(t: MachineTile, map: GeneratedMap, eff: number) {
 export function diagnose(t: MachineTile, map: GeneratedMap, eff: number) {
   const code = machineStatus(t, map, eff);
   switch (code) {
+    case 'depleted': return {code,label:'矿脉已耗尽',hint:'查看星图，迁移采矿机至新矿点'};
     case 'noOre': return { code, label: '没有矿脉', hint: '旋转采矿机使扇区覆盖矿脉' };
     case 'noRecipe': return { code, label: '未选配方', hint: '选择生产配方' };
     case 'full': return { code, label: '出料仓已满', hint: '收取产物，或检查下游传送带与货栈' };
