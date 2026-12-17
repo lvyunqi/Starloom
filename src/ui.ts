@@ -2,7 +2,7 @@ import {industryPanel,fuelPanel,survey} from './survey';
 import { Quaternion, Vector3 } from 'three';
 // DOM UI layer: HUD, build bar, inspector, tech tree, inventory, save panel, help, toasts.
 import {
-  ITEMS, RECIPES, BUILDINGS, BUILD_ORDER, TECHS, TECH_REQUIRES, DIR_NAMES, DIRS, SAIL_GOAL, RECIPE_BY_BUILDING,
+  ITEMS, RECIPES, BUILDINGS, BUILD_ORDER, TECHS, TECH_REQUIRES, DIR_NAMES, DIRS, SAIL_GOAL, RECIPE_BY_BUILDING, INDUSTRY_RATE, INDUSTRY_POWER, INDUSTRY_RECIPE_TIER, INDUSTRY_UPGRADE_COST,
   unlocked, powerStats, canResearch, summarize, FLIGHT_TIERS, HAND_RECIPES, handcraftInfo,
 } from './index-reexports';
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary, WorldSettings } from './index-reexports';
@@ -544,7 +544,15 @@ export class UI {
     const b = BUILDINGS[t.type as BuildingId];
     const root=state.tiles[t.x+','+t.y];
     const layers=root.type==='belt'?paths(root):[];
-    const key = [t.type, t.x, t.y, 'recipe' in t && t.recipe, state.done.length, info.copied, layers.length,info.selected?.layer,t.facing,state.sorters?.length].join(':');
+    const key = [t.type, t.x, t.y, 'recipe' in t && t.recipe, 'tier' in t&&t.tier, state.done.length, info.copied, layers.length,info.selected?.layer,t.facing,(state.sorters??[]).map(f=>f.tier??1).join(','),state.sorters?.length].join(':');
+    const tierTools=(tier:number|undefined,action:string,id?:number)=>{
+      const current=tier??1;
+      if(current>=3)return '<span class="tag">III 级 · 已达上限</span>';
+      const next=current+1,tech=next===2?'industrial_2':'industrial_3',cost=INDUSTRY_UPGRADE_COST[next as 2|3];
+      const ready=state.done.includes(tech as any);
+      const price=Object.entries(cost).map(([k,n])=>ITEMS[k as ItemId].name+' ×'+n).join(' · ');
+      return '<button class="btn '+(ready?'good':'locked')+'" data-action="'+action+'"'+(id===undefined?'':' data-id="'+id+'"')+' '+(ready?'':'disabled')+' title="'+price+'">升级至 '+(next===2?'II':'III')+' 级 · '+price+'</button>';
+    };
     let html = '';
     // dynamic fields are marked with data-dyn and updated in place (avoids rebuilding buttons every 0.2 s)
     if (t.type === 'belt') {
@@ -553,13 +561,13 @@ export class UI {
         const title=b.elevated?'跨线桥':level!==exit?level+' → '+exit:level?'高架 '+level:'地面';
         return '<button class="btn belt-layer" data-action="belt-layer" data-id="'+i+'" aria-pressed="'+(t===b)+'">'+title+'</button>';
       }).join('');
-      html = '<div class="ins-row"><span>'+choices+'</span><span>方向 <b class="amber">' + DIR_NAMES[t.dir as number] + '</b></span><span><span data-dyn="b0">' + t.items.length + '</span> 件物品</span></div>' +
-        '<div class="ins-actions"><button class="btn" data-action="rotate-belt">↻</button><button class="btn good" data-action="select-segment">全段选择</button>' +
+      html = '<div class="ins-row"><span>'+choices+'</span><span>方向 <b class="amber">' + DIR_NAMES[t.dir as number] + '</b></span><span>Lv.'+(t.tier??1)+' · '+Math.round(90*INDUSTRY_RATE[t.tier??1])+' 件/分</span><span><span data-dyn="b0">' + t.items.length + '</span> 件物品</span></div>' +
+        '<div class="ins-actions">'+tierTools(t.tier,'upgrade-industry')+'<button class="btn" data-action="rotate-belt">↻</button><button class="btn good" data-action="select-segment">全段选择</button>' +
         (layers.length>1||t.level||t.rise?'':
           '<button class="btn" data-action="bridge" data-id="add">架桥</button>') + '<button class="btn danger" data-action="remove-building">删除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'miner') {
-      html = '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">开采中 · 0%</span><span data-dyn="out">出货 —</span></div>' +
-        '<div class="ins-actions"><button class="btn" data-action="collect"> 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
+      html = '<div class="ins-row">Lv.'+(t.tier??1)+' · 采速 '+Math.round(66.7*INDUSTRY_RATE[t.tier??1])+'/分 · 功耗 '+Math.round(b.power*INDUSTRY_POWER[t.tier??1])+' kW</div><div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">开采中 · 0%</span><span data-dyn="out">出货 —</span></div>' +
+        '<div class="ins-actions">'+tierTools(t.tier,'upgrade-industry')+'<button class="btn" data-action="collect"> 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'depot') {
       html = '<div class="ins-row"><span>累计入库 <b class="amber" data-dyn="b0">' + (t.count || 0) + '</b> 件</span><span>物品自动进入库存</span></div>' +
         '<div class="ins-actions"><button class="btn danger" data-action="remove-building">删除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
@@ -574,25 +582,28 @@ export class UI {
         '<div class="ins-actions"><button class="btn good" data-action="load-sail-all">从背包装填</button><button class="btn" data-action="load-sail">+1</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else {
       const mt = t as any;
+      const machineTier=(mt.tier??1) as 1|2|3;
       const recs = RECIPE_BY_BUILDING[t.type as 'smelter' | 'assembler' | 'lab'] || [];
       const u = unlocked(state);
       const rec = mt.recipe ? RECIPES[mt.recipe as RecipeId] : null;
       const btns = recs.map(id => {
-        const r = RECIPES[id]; const ok = u.recipes.has(id);
-        return '<button class="rbtn ' + (mt.recipe === id ? 'sel ' : '') + (ok ? '' : 'locked ') + '" data-action="recipe" data-id="' + id + '"' + (ok ? '' : ' disabled') + '>' +
-          Object.entries(r.out).map(([k]) => tinyItemIcon(k as ItemId)).join('') + esc(r.name) + (ok ? '' : ' 🔒') + '</button>';
+        const r = RECIPES[id]; const known = u.recipes.has(id);
+        const minTier=INDUSTRY_RECIPE_TIER[id]??1, tierOk=(mt.tier??1)>=minTier, ok=known&&tierOk;
+        const requirement=!known?' 🔒':!tierOk?' · '+(minTier===2?'II':'III')+'级':'';
+        return '<button class="rbtn ' + (mt.recipe === id ? 'sel ' : '') + (ok ? '' : 'locked ') + '" data-action="recipe" data-id="' + id + '"' + (ok ? '' : ' disabled') + ' title="'+(known&&!tierOk?'需要 '+(minTier===2?'II':'III')+' 级设备':'')+'">' +
+          Object.entries(r.out).map(([k]) => tinyItemIcon(k as ItemId)).join('') + esc(r.name) + requirement + '</button>';
       }).join('');
       const paste = info.copied && RECIPES[info.copied].building === t.type && info.copied !== mt.recipe;
       const tools = (rec ? '<button class="btn" data-action="copy-recipe">复制配方</button>' : '') +
-        (paste ? '<button class="btn good" data-action="paste-recipe">粘贴' + RECIPES[info.copied!].name + '</button>' : '');
-      html = '<div class="recipes">' + btns + '</div>' +
+        (paste ? '<button class="btn good" data-action="paste-recipe">粘贴' + RECIPES[info.copied!].name + '</button>' : '')+tierTools(machineTier,'upgrade-industry');
+      html = '<div class="ins-row">Lv.'+machineTier+' · 加工速度 '+Math.round(100*INDUSTRY_RATE[machineTier])+'% · 功耗 '+Math.round(b.power*INDUSTRY_POWER[machineTier])+' kW</div><div class="recipes">' + btns + '</div>' +
         (rec ? '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">等待原料</span><span data-dyn="out">产出 —</span></div><div class="ins-row sub"><span data-dyn="in">进料 —</span></div>' : '') +
         '<div class="ins-actions">' + tools + '<button class="btn" data-action="collect"> 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     }
     if('inbuf' in t) html+='<div class="buffers"></div>';
     const pos=t.x+','+t.y;
     const links=(root===t?state.sorters??[]:[]).map((f,i)=>f.from===pos || f.to===pos ?
-      '<button class="btn" data-action="detach" data-id="'+i+'">拆 '+(f.from===pos?'出 → '+f.to:'入 ← '+f.from)+'</button>' : '').join('');
+      tierTools(f.tier,'upgrade-sorter',i)+'<button class="btn" data-action="detach" data-id="'+i+'">拆 '+(f.from===pos?'出 → '+f.to:'入 ← '+f.from)+'</button>' : '').join('');
     const turn=t.type==='belt'?'':'<button class="btn" data-action="turn" title="旋转">↻</button>';
     const move='<button class="btn" data-action="move-building">移动</button>';
     html=html.replace('<div class="ins-actions">','<div class="ins-actions">'+turn+move+links);

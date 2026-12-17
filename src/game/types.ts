@@ -19,7 +19,7 @@ export type MachineType = 'miner' | 'smelter' | 'assembler' | 'lab' | 'ejector';
 export type TechId = IndustryStage
   | 'assembly' | 'matrix_lab' | 'energy_matrix' | 'structure_matrix'
   | 'silicon' | 'info_matrix' | 'dyson_theory' | 'sail_boost'
-  | 'jetpack' | 'ion_drive' | 'solar_wing';
+  | 'jetpack' | 'ion_drive' | 'solar_wing' | 'industrial_2' | 'industrial_3';
 export type Direction = 0 | 1 | 2 | 3;
 import type { Galaxy, WorldSettings } from './galaxy.js';
 
@@ -84,6 +84,7 @@ interface TileBase {
 
 export interface BeltTile extends TileBase {
   type: 'belt';
+  tier?: 1 | 2 | 3;
   bridge?: BeltTile;
   feed?:Direction;
   level?:number;
@@ -96,6 +97,7 @@ export interface BeltTile extends TileBase {
 
 export interface MachineTile extends TileBase {
   type: MachineType;
+  tier?: 1 | 2 | 3;
   recipe: RecipeId | null;
   inbuf: Inventory;
   outbuf: Inventory;
@@ -199,6 +201,7 @@ export interface GameState {
 export interface Sorter {
   from:string;
   to:string;
+  tier?: 1 | 2 | 3;
   cargo?: {id:ItemId; progress:number; pickup?:number; from?:Direction};
 }
 

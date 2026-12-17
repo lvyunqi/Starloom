@@ -2,6 +2,10 @@
 import {
   BELT_GAP,
   BELT_SPEED,
+  INDUSTRY_RATE,
+  INDUSTRY_POWER,
+  INDUSTRY_RECIPE_TIER,
+  INDUSTRY_UPGRADE_COST,
   BUILDINGS,
   DIRS,
   EJECTOR_CAP,
@@ -41,6 +45,7 @@ import type {
   MachineType,
   OperationResult,
   RecipeId,
+  Sorter,
   Tech,
   TechId,
   Tile,
@@ -186,7 +191,7 @@ export function powerStats(state: GameState): PowerStats {
     const building = BUILDINGS[tile.type];
     if (!building) continue;
     if (building.power < 0) supply += -building.power;
-    else if (building.power > 0) demand += building.power;
+    else if (building.power > 0) demand += building.power * (('tier' in tile ? INDUSTRY_POWER[tile.tier??1] : 1));
   }
   return { supply, demand, eff: demand <= 0 ? 1 : Math.min(1, supply / demand) };
 }
@@ -212,7 +217,39 @@ export function canPlace(state: GameState, type: BuildingId, x: number, y: numbe
 }
 
 export function newMachine(type: MachineType, x: number, y: number, recipe: RecipeId | null = null): MachineTile {
-  return { type, x, y, recipe, inbuf: {}, outbuf: {}, progress: 0, working: false };
+  return { type, x, y, tier:1, recipe, inbuf: {}, outbuf: {}, progress: 0, working: false };
+}
+
+export function upgradeIndustry(state: GameState, tile: Tile, sorterIndex?: number): OperationResult {
+  let target: BeltTile | MachineTile | Sorter;
+  if (sorterIndex !== undefined) {
+    const sorter = state.sorters?.[sorterIndex];
+    if (!sorter) return { ok: false, reason: '分拣器不存在' };
+    target = sorter;
+  } else if (tile.type === 'belt' || ['miner', 'smelter', 'assembler', 'lab', 'ejector'].includes(tile.type)) {
+    target = tile as BeltTile | MachineTile;
+  } else {
+    return { ok: false, reason: '该设备不能升级' };
+  }
+
+  const tier = target.tier ?? 1;
+  if (tier >= 3) return { ok: false, reason: '已达到 III 级' };
+  const next = (tier + 1) as 2 | 3;
+  const tech: TechId = next === 2 ? 'industrial_2' : 'industrial_3';
+  if (!state.done.includes(tech)) {
+    const techName = TECHS.find(entry => entry.id === tech)?.name ?? tech;
+    return { ok: false, reason: `需先研究「${techName}」` };
+  }
+
+  const cost = INDUSTRY_UPGRADE_COST[next];
+  for (const id of Object.keys(cost) as ItemId[]) {
+    const required = cost[id] ?? 0;
+    const available = state.inv[id] ?? 0;
+    if (available < required) return { ok: false, reason: `材料不足：${ITEMS[id].name} ×${required - available}` };
+  }
+  for (const id of Object.keys(cost) as ItemId[]) state.inv[id] = (state.inv[id] ?? 0) - (cost[id] ?? 0);
+  target.tier = next;
+  return { ok: true };
 }
 
 export function place(state: GameState, type: BuildingId, x: number, y: number, options: PlaceOptions = {}): PlacementResult {
@@ -231,7 +268,7 @@ export function place(state: GameState, type: BuildingId, x: number, y: number, 
   let tile: Tile;
   if (type === 'belt') {
     const dir = options.dir ?? 1;
-    tile = { type: 'belt', x, y, dir, items: [] };
+    tile = { type: 'belt', x, y, tier: 1, dir, items: [] };
   } else if (type === 'depot') {
     tile = { type: 'depot', x, y, count: 0, pulse: 0 };
   } else if (type === 'storage') {
@@ -334,6 +371,8 @@ export function setRecipe(state: GameState, x: number, y: number, recipeId: Reci
   const recipe = RECIPES[recipeId];
   if (!recipe || recipe.building !== tile.type) return { ok: false, reason: '该建筑不能生产这个配方' };
   if (!unlocked(state).recipes.has(recipeId)) return { ok: false, reason: '配方尚未解锁' };
+  const minimum=INDUSTRY_RECIPE_TIER[recipeId]??1;
+  if((tile.tier??1)<minimum) return {ok:false,reason:`该配方需要 ${minimum===2?'II':'III'} 级设备`};
   // Divert incompatible loads already on the way when changing recipes.
   const diverted=(state.sorters??[]).filter(f=>f.to===key(x,y) && f.cargo && !recipe.in[f.cargo.id]);
   const loads:Inventory={};
@@ -451,7 +490,7 @@ function updateSorters(state:GameState,dt:number) {
     if(!cargo) continue;
     const dest=state.tiles[arm.to];
     if(!dest) continue;
-    const next=Math.min(1,cargo.progress+dt/.48);
+    const next=Math.min(1,cargo.progress+dt/.48*INDUSTRY_RATE[arm.tier??1]);
     if(next<.77) { cargo.progress=next; continue; }
     const run=dest.type==='belt'?beltRun(state,dest):null;
     const p=run?(.5-run.start)/run.length:0;
@@ -513,7 +552,7 @@ function updateBelts(state: GameState, dt: number): void {
   // Move every item exactly once, regardless of the order belts were built.
   for (const belt of belts) {
     const {length}=beltRun(state,belt);
-    for (const item of belt.items) item.p = Math.min(1, item.p + BELT_SPEED * dt/length);
+    for (const item of belt.items) item.p = Math.min(1, item.p + BELT_SPEED * INDUSTRY_RATE[belt.tier??1] * dt/length);
     belt.items.sort((a, b) => b.p - a.p);
     for (let i = 1; i < belt.items.length; i += 1) {
       const maximum = belt.items[i - 1].p - BELT_GAP/length;
@@ -578,7 +617,7 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
     const head=harvest(map,tile);
     const ore=head.ore!;
     if (eff > 0) {
-      tile.progress += dt * eff * head.rate / MINER_TIME;
+      tile.progress += dt * eff * head.rate * INDUSTRY_RATE[tile.tier??1] / MINER_TIME;
       while (tile.progress >= 1) {
         tile.progress -= 1;
         if(outbufCount(tile)>=MACHINE_OUT_CAP || !extract(state,map,tile,ore)) { tile.progress=0; break; }
@@ -595,7 +634,7 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
     if (!recipe) { tile.working = false; return; }
     const outputAdded = Object.values(recipe.out).reduce((sum, n) => sum + n, 0);
     if (eff > 0) {
-      tile.progress += dt * eff / recipe.time;
+      tile.progress += dt * eff * INDUSTRY_RATE[tile.tier ?? 1] / recipe.time;
       while (tile.progress >= 1) {
         tile.progress -= 1;
         let canRunNow = true;

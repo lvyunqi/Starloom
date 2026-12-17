@@ -1,7 +1,7 @@
 import { beltOwner,wrap,socket,offset } from './layout';
 import { canReturn,bins,receiving,used,BOX } from './inventory';
 import { harvest } from './mining';
-import { BELT_GAP, BELT_SPEED, DIRS, EJECTOR_CAP, MACHINE_IN_CAP, MAP_W, MAP_H, RECIPES } from './data';
+import { BELT_GAP, BELT_SPEED, DIRS, EJECTOR_CAP, INDUSTRY_RATE, MACHINE_IN_CAP, MAP_W, MAP_H, RECIPES } from './data';
 import type { BeltTile, Direction, GameState, ItemId, Sorter, Tile } from './types';
 
 export function adjacent(s: GameState, t: Tile, d: number) {
@@ -104,7 +104,7 @@ export function portBudget(t: Tile) {
   const r = 'recipe' in t && t.recipe && RECIPES[t.recipe];
   if (!r) return { inputs: 0, outputs: 0 };
   const lanes = (flow: typeof r.in) => Object.values(flow).reduce((sum, n) =>
-    sum + Math.ceil(n * BELT_GAP / (r.time * BELT_SPEED)), 0);
+    sum + Math.ceil(n * BELT_GAP / (r.time / INDUSTRY_RATE[('tier' in t ? t.tier??1 : 1) as 1|2|3] * BELT_SPEED)), 0);
   const inputs = lanes(r.in);
   return { inputs, outputs: Math.max(lanes(r.out), t.type === 'assembler' ? inputs : 1) };
 }

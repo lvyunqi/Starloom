@@ -3,7 +3,7 @@ import { goal,burn,refuel,fuelMJ,deliver,dispatch } from './game/expedition';
 import './styles.css';
 import './console.css';
 import {createUpdater} from './platform/updates';
-import {removeSelection} from './game/sim';
+import {removeSelection,upgradeIndustry} from './game/sim';
 import {beltSegment,paths} from './game/logistics';
 import type {StorageTile} from './game/types';
 import { workshop,enqueue,cancelJob,transfer } from './game/inventory';
@@ -202,7 +202,10 @@ async function boot() {
     if (buildMode === id && state.kits?.[id]) exitTool();
     else {
       if (!unlocked(state).buildings.has(id)) { ui.toast('尚未解锁：' + BUILDINGS[id].name, 'warn'); return; }
-      if(!state.kits?.[id]) {buildMode=null;refreshUI();ui.openPanel('bag');ui.focusKit(id);return;}
+      // Saves created before the craftable building-kit system have no `kits`
+      // field and intentionally keep unlimited placement. Only enforce stock
+      // when the save has opted into kit inventory.
+      if (state.kits && !state.kits[id]) { buildMode=null; refreshUI(); ui.openPanel('bag'); ui.focusKit(id); return; }
       buildMode = id; selected = null;
       if (id === 'assembler' || id === 'lab' || id === 'smelter') {
         const rec = defaultRecipeFor(id);
@@ -522,6 +525,15 @@ async function boot() {
         break;
       }
       case 'build-button': toggleBuild(id as BuildingId); break;
+      case 'upgrade-industry':
+      case 'upgrade-sorter': {
+        const target=inspected();
+        if(!target) break;
+        const result=upgradeIndustry(state,target,action==='upgrade-sorter'?Number(id):undefined);
+        if(result.ok) {invalidateLinks(state);stage.signature='';save.markDirty();ui.haptic();ui.toast('设备已升级 · 生产与物流速度提升','good');}
+        else ui.toast(result.reason||'升级失败','warn');
+        refreshUI();break;
+      }
       case 'inspect-issue': {
         const t = id && state.tiles[id];
         if (!t) break;

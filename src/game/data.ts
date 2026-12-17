@@ -169,6 +169,12 @@ export const TECHS: Tech[] = [
     unlocks:{recipes:batches.filter(([,r])=>r.stage===id).map(([k])=>k)}
   })),
 ];
+TECHS.push(
+  { id:'industrial_2',name:'高效工艺',tag:'工业',time:34,cost:{yellow_matrix:16,steel:24,circuit:18,coil:12},
+    desc:'解锁 II 级基础设备。设备产能提升 50%，采矿与加工耗电增加；升级消耗钢材、电路板和磁线圈。',unlocks:{effect:'industry_2'} },
+  { id:'industrial_3',name:'奇点制造',tag:'工业',time:48,cost:{purple_matrix:24,processor:12,alloy:16,diamond:12},
+    desc:'解锁 III 级基础设备。设备产能提升至 I 级的 2.25 倍，耗电同步增加；升级需要高阶合金、处理器和金刚石。',unlocks:{effect:'industry_3'} },
+);
 
 export const TECH_REQUIRES: Record<TechId, TechId[]> = {
   chemistry:['silicon'],precision:['chemistry','structure_matrix'],fusion:['precision','info_matrix','ion_drive'],
@@ -177,7 +183,20 @@ export const TECH_REQUIRES: Record<TechId, TechId[]> = {
   structure_matrix: ['energy_matrix'], silicon: ['energy_matrix'],
   info_matrix: ['structure_matrix', 'silicon'], dyson_theory: ['info_matrix'], sail_boost: ['dyson_theory'],
   jetpack: ['assembly'], ion_drive: ['jetpack', 'matrix_lab'], solar_wing: ['ion_drive', 'structure_matrix'],
+  industrial_2:['structure_matrix','info_matrix'],industrial_3:['industrial_2','fusion'],
 };
+
+/** Basic machine and logistics upgrade costs per step. Base formulas remain unchanged. */
+export const INDUSTRY_UPGRADE_COST: Record<2|3, Partial<Record<ItemId,number>>> = {
+  2:{steel:2,circuit:2,coil:1},
+  3:{alloy:2,processor:1,diamond:2},
+};
+export const INDUSTRY_RATE: Record<1|2|3,number> = {1:1,2:1.5,3:2.25};
+export const INDUSTRY_POWER: Record<1|2|3,number> = {1:1,2:2.1,3:4};
+export const INDUSTRY_RECIPE_TIER: Partial<Record<RecipeId,2|3>> = Object.fromEntries([
+  ...batches.filter(([,r])=>['chemistry','precision'].includes(r.stage)).map(([id])=>[id,2]),
+  ...batches.filter(([,r])=>['fusion','curvature','orbital'].includes(r.stage)).map(([id])=>[id,3]),
+]) as Partial<Record<RecipeId,2|3>>;
 
 /** Flight speed tiers unlocked by the three mobility techs (world units/s). Tier 0 = on foot only. */
 export const FLIGHT_TIERS: { speed: number; label: string; tech: TechId }[] = [

@@ -80,6 +80,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     if (t.x < 0 || t.x >= MAP_W || t.y < 0 || t.y >= MAP_H || !Number.isInteger(t.x) || !Number.isInteger(t.y)) return { ok: false, reason: '建筑坐标越界：' + k };
     const type = t.type as string;
     if (t.facing !== undefined && (typeof t.facing!=='number' || ![0,1,2,3].includes(t.facing))) return {ok:false,reason:'建筑朝向无效'};
+    if(t.tier!==undefined&&(typeof t.tier!=='number'||![1,2,3].includes(t.tier as number))) return {ok:false,reason:'设备等级无效：'+k};
     if (!['belt','miner','smelter','assembler','lab','wind','solar','depot','storage','ejector'].includes(type)) return { ok: false, reason: '未知建筑类型：' + k };
     if (type === 'belt') {
       if (typeof t.dir !== 'number' || ![0,1,2,3].includes(t.dir)) return { ok: false, reason: '传送带方向无效：' + k };
@@ -88,7 +89,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
       const decks=Array.isArray(t.decks)?t.decks:[];
       const heights=new Set<number>();
       for(const d of [t,...decks]) {
-        if(!isObj(d)||d.type!=='belt'||d.x!==t.x||d.y!==t.y||!Array.isArray(d.items)||typeof d.dir!=='number'||![0,1,2,3].includes(d.dir)) return {ok:false,reason:'高架带无效'};
+        if(!isObj(d)||d.type!=='belt'||d.x!==t.x||d.y!==t.y||!Array.isArray(d.items)||typeof d.dir!=='number'||![0,1,2,3].includes(d.dir)||(d.tier!==undefined&&![1,2,3].includes(d.tier as number))) return {ok:false,reason:'高架带无效'};
         if(d.feed!==undefined && (typeof d.feed!=='number'||![0,1,2,3].includes(d.feed))) return {ok:false,reason:'出口方向无效'};
         const h=d.level??0,exit=d.rise??h;
         if(typeof h!=='number'||typeof exit!=='number'||![0,1,2,3].includes(h)||![0,1,2,3].includes(exit)||Math.abs(h-exit)>1||heights.has(h)||heights.has(exit)) return {ok:false,reason:'带层重叠'};
@@ -122,6 +123,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     for (const f of g.sorters) {
       if (!isObj(f) || typeof f.from!=='string' || typeof f.to!=='string' || f.from===f.to ||
         !Object.hasOwn(g.tiles,f.from) || !Object.hasOwn(g.tiles,f.to)) return {ok:false,reason:'分拣器端点无效'};
+      if(f.tier!==undefined&&![1,2,3].includes(f.tier as number)) return {ok:false,reason:'分拣器等级无效'};
       const c=f.cargo;
       if(c!==undefined && (!isObj(c)||typeof c.id!=='string'||!Object.hasOwn(ITEMS,c.id)||
         (c.pickup!==undefined && (typeof c.pickup!=='number'||!Number.isFinite(c.pickup)||c.pickup<0||c.pickup>1))||
