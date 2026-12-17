@@ -54,7 +54,9 @@ try {
   const counts=()=>p.evaluate(()=>{const s=window.__starloom.state;return [s.tiles['24,68'].slots.coal,s.inv.coal||0]});
   assert.deepEqual(await counts(),[237,0]);
   await p.locator('[data-clear]').tap();
-  await stack.hover();await p.mouse.down();await p.waitForTimeout(550);await p.mouse.up();
+  await stack.hover();await p.mouse.down();
+  await p.locator('.half').waitFor({state:'visible'});
+  await p.mouse.up();
   assert.equal(await p.locator('.split-tools strong').innerText(),'37');
   await p.locator('.half').tap();
   assert.equal(await p.locator('.split-tools strong').innerText(),'19');

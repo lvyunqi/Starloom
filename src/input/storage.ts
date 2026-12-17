@@ -9,7 +9,7 @@ export class StoragePanel {
   private amount=0;
   private split=false;
   private timer=0;
-  private pointer?:{id:number;x:number;y:number;drag:boolean;button:HTMLElement};
+  private pointer?:{id:number;x:number;y:number;start:number;drag:boolean;button:HTMLElement};
   private box?:StorageTile;
   private pane?:HTMLElement;
   constructor(private send:(action:string,id?:string,value?:string)=>void,private haptic:()=>void) {}
@@ -97,7 +97,7 @@ export class StoragePanel {
       this.selection={item,layer:Number(l),offset:Number(o),total};
       this.amount=total;this.split=false;
     }
-    this.pointer={id:e.pointerId,x:e.clientX,y:e.clientY,drag:false,button};
+    this.pointer={id:e.pointerId,x:e.clientX,y:e.clientY,start:e.timeStamp,drag:false,button};
     this.pane!.setPointerCapture(e.pointerId);
     this.timer=window.setTimeout(()=>{
       if(!this.pointer) return;
@@ -127,6 +127,7 @@ export class StoragePanel {
     const target=document.elementFromPoint(e.clientX,e.clientY);
     const side=target?.closest<HTMLElement>('[data-side]')?.dataset.side;
     const layer=target?.closest<HTMLElement>('[data-layer]')?.dataset.layer;
+    if(!p.drag && e.timeStamp-p.start>=400) this.split=true;
     this.cancel();
     if(p.drag && side===(this.selection!.layer<0?'box':'bag')) this.commit(layer===undefined?undefined:Number(layer));
     else this.paint();
