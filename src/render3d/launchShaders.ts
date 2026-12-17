@@ -25,15 +25,15 @@ export const sky = noise + `
     vec3 amber = vec3(.048,.028,.032) + vec3(.12,.05,.011)*exp(-r*.67)
                + mix(vec3(.19,.32,.53),vec3(.66,.34,.13),smoothstep(-1.7,.45,p.x))*cloud;
     amber += vec3(.16,.088,.026)*exp(-abs(r-1.)*6.);
-    gl_FragColor = vec4(mix(amber,night,preview),1.);
+    vec3 mapSky = mix(night,amber,.38)+vec3(.33,.15,.045)*cloud;
+    mapSky += vec3(.095,.042,.009)*exp(-r*1.5);
+    gl_FragColor = vec4(mix(amber,mapSky,preview),1.);
   }
 `;
 
 // A turbulent limb, scattered light and a narrow anamorphic streak.
-export const corona = noise + `
-  varying vec2 pos;
-  uniform float time;
-  void main() {
+const solarLight = noise + `
+  vec3 sunlight(vec2 pos, float time) {
     float r = length(pos);
     vec2 ray = pos/max(r,.001);
     float plume = noise2(ray*12.+time*.24)*.7 + noise2(ray*45.-time*.18)*.3;
@@ -44,7 +44,40 @@ export const corona = noise + `
     light += vec3(1.,.40,.056)*exp(-r*3.8)*(.48+plume*.56);
     light += vec3(1.,.53,.19)*exp(-abs(pos.y)*125.-abs(pos.x)*1.7)*.55;
     light += vec3(.38,.13,.02)*exp(-abs(pos.y)*23.-r*.93)*pulse;
-    gl_FragColor = vec4(light,1.);
+    return light;
+  }
+`;
+
+export const corona = solarLight + `
+  varying vec2 pos;
+  uniform float time;
+  void main() { gl_FragColor = vec4(sunlight(pos,time),1.); }
+`;
+
+export const stellarLight = solarLight + `
+  varying vec2 pos;
+  uniform vec3 tint;
+  uniform float time, phase, hole, radio, home;
+  void main() {
+    float t = time+phase;
+    float r = length(pos);
+    vec3 light = sunlight(pos,t);
+    vec3 color = mix(tint*light.r + light.b*.77,light,home);
+    if (hole>.5) {
+      vec2 p = mat2(.96,-.28,.28,.96)*pos;
+      float disk = length(p*vec2(1.,4.8));
+      float swirl = .78+.22*sin(atan(p.y,p.x)*3.+disk*60.-t*2.);
+      color = tint*exp(-r*3.)*.38;
+      color += vec3(1.,.53,.21)*(exp(-abs(disk-.24)*9.)*swirl+exp(-abs(r-.15)*44.));
+      color += vec3(1.,.87,.73)*exp(-abs(r-.14)*115.);
+      if (r<.128) { gl_FragColor=vec4(0.,0.,0.,1.); return; }
+    }
+    if (radio>.5) {
+      float axis = abs(pos.x+.28*pos.y);
+      color += tint*exp(-axis*52.-r*2.8)*(.75+.45*sin(t*4.));
+    }
+    color *= 1.-smoothstep(1.,1.6,r);
+    gl_FragColor = vec4(color,0.);
   }
 `;
 

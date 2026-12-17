@@ -1,3 +1,4 @@
+import { Quaternion, Vector3 } from 'three';
 // DOM UI layer: HUD, build bar, inspector, tech tree, inventory, save panel, help, toasts.
 import {
   ITEMS, RECIPES, BUILDINGS, BUILD_ORDER, TECHS, TECH_REQUIRES, DIR_NAMES, DIRS, SAIL_GOAL, RECIPE_BY_BUILDING,
@@ -134,7 +135,10 @@ export class UI {
       else if (action === 'start-settings') this.renderStartNew(true);
       else if (action === 'start-back') this.renderStartMenu();
       else if (action === 'start-random') this.randomStartSeed();
+      else if (action === 'map-reset') this.resetPreview();
       else if (action === 'start-load') this.renderStartSlots();
+      else if (action === 'pick-slot') this.pickSlot(Number(el.dataset.id));
+      else if (action === 'start-import') this.startScreen.querySelector<HTMLInputElement>('#start-import-file')?.click();
       else this.handler(action, el.dataset.id, el.dataset.value);
     });
     window.addEventListener('keydown', (ev) => {
@@ -146,8 +150,12 @@ export class UI {
     });
     root.addEventListener('change', (ev) => {
       const t = ev.target as HTMLInputElement;
-      if (t?.id === 'start-new-slot') { this.startScreen.dataset.slot = t.value; return; }
-      if (t?.id === 'save-slot-select') { this.handler('select-save-slot', t.value); return; }
+      if (t?.id === 'save-slot-select') {
+        const slot = t.value;
+        t.value = String(this.info?.saveSlot);
+        this.handler('select-save-slot', slot);
+        return;
+      }
       if (t && (t.id === 'import-file' || t.id === 'start-import-file') && t.files && t.files[0]) { this.onImportFile?.(t.files[0]); t.value = ''; }
     });
   }
@@ -155,8 +163,12 @@ export class UI {
   private startSave?: number;
   startScene!: HTMLElement;
   previewGalaxy?: Galaxy;
-  previewYaw = 0;
-  previewPitch = 0.55;
+  readonly previewRotation = new Quaternion();
+  previewZoom = 1;
+  private resetPreview() {
+    this.previewRotation.identity();
+    this.previewZoom = 1;
+  }
 
   get startVisible() { return !this.startScreen.classList.contains('hidden'); }
   showStartMenu(seed?: number) {
@@ -190,19 +202,53 @@ export class UI {
           <button data-action="start-settings">世界设定</button>
         </nav>
         <div class="start-scene" aria-hidden="true"></div>
-        <input id="start-import-file" type="file" accept=".json,application/json,text/plain" hidden>
       </section>`;
     this.startScene = this.startScreen.querySelector('.start-scene')!;
   }
   private renderStartSlots() {
     const slots=this.info?.saveSlots??[];
-    const cards=slots.map(s=>`<button class="save-slot-card" data-action="start-load-slot" data-id="${s.slot}" ${s.exists?'':'disabled'}><b>存档位 ${s.slot}${s.active?' · 最近使用':''}</b><span>${s.corrupt?'存档损坏':s.exists?`种子 ${s.seed} · ${s.minutes} 分钟 · ${s.buildings} 座建筑${s.recovered?' · 可从备份恢复':''}`:'空存档位'}</span><small>${s.savedAt?new Date(s.savedAt).toLocaleString():'可用于新游戏'}</small></button>`).join('');
-    this.startScreen.innerHTML=`<section class="start-settings start-slots"><h1>载入存档</h1><p>选择要载入的存档位</p><div class="save-slot-list">${cards}</div><footer><button data-action="start-back">返回</button></footer></section>`;
+    const cards = slots.map(s => `
+      <button class="save-slot-card" data-action="pick-slot" data-id="${s.slot}">
+        <b>存档位 ${s.slot}${s.active && s.exists ? ' · 最近使用' : ''}</b>
+        <span>${s.corrupt ? '存档损坏' : s.exists ? `种子 ${s.seed} · ${s.minutes} 分钟 · ${s.buildings} 座建筑` : '空存档位'}</span>
+        ${s.savedAt ? `<small>${new Date(s.savedAt).toLocaleString()}${s.recovered ? ' · 备份恢复' : ''}</small>` : ''}
+      </button>`).join('');
+    this.startScreen.innerHTML = `<section class="start-settings start-slots">
+      <header><h1>载入存档</h1><output></output></header>
+      <div class="save-slot-list">${cards}</div>
+      <footer>
+        <button data-action="start-back">返回</button>
+        <button data-action="start-import">导入存档</button>
+        <button data-action="start-export">导出存档</button>
+        <button class="start-confirm" data-action="start-load-slot">载入游戏</button>
+      </footer>
+      <input id="start-import-file" type="file" accept=".json,application/json,text/plain" hidden>
+    </section>`;
+    this.startScene = this.startScreen;
+    this.pickSlot(this.info?.saveSlot ?? 1);
+    this.startScreen.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+  }
+  get pickedSlot() {
+    return Number(this.startScreen.querySelector<HTMLElement>('.save-slot-card[aria-pressed=true]')?.dataset.id);
+  }
+  private pickSlot(slot: number) {
+    const target = this.info?.saveSlots?.find(s => s.slot === slot);
+    if (!target) return;
+    this.startScreen.querySelectorAll<HTMLElement>('.save-slot-card').forEach(card =>
+      card.setAttribute('aria-pressed', String(Number(card.dataset.id) === slot)));
+    this.startScreen.querySelector('output')!.textContent = `已选存档位 ${slot}`;
+    this.startScreen.querySelectorAll<HTMLButtonElement>('[data-action=start-export],[data-action=start-load-slot]').forEach(button => {
+      button.disabled = !target.exists;
+      button.dataset.id = String(slot);
+    });
   }
   private renderStartNew(settings = false) {
     this.startScreen.innerHTML = `
-      <section class="start-settings">
-        <h1>${settings ? '世界设定' : '建立新世界'}</h1>
+      <section class="start-settings world-setup">
+        <header><h1>${settings ? '世界设定' : '建立新世界'}</h1>
+          <output class="world-info"></output>
+          <button data-action="map-reset" title="复位视角" aria-label="复位视角">复位视角</button>
+        </header>
         <div class="world-fields">
           <label>存档位<select id="start-new-slot">${(this.info?.saveSlots??[]).map(s=>`<option value="${s.slot}" ${s.slot===((this.info?.saveSlots??[]).find(x=>!x.exists&&!x.corrupt)?.slot??this.info?.saveSlot??1)?'selected':''}>${s.slot} · ${s.corrupt?'损坏':s.exists?`已有存档（种子 ${s.seed}）`:'空位'}</option>`).join('')}</select></label>
           <label>世界种子<input id="start-seed" inputmode="numeric" maxlength="10" value="20261216" enterkeyhint="done"></label>
@@ -217,7 +263,6 @@ export class UI {
           </select></label>
         </div>
         <div class="seed-preview-stage" data-seed-preview role="img" aria-label="三维星图"></div>
-        <output class="world-info"></output>
         <footer>
           <button data-action="start-back">返回</button>
           <button class="start-confirm" data-action="start-new-confirm">开始游戏</button>
@@ -227,6 +272,7 @@ export class UI {
     this.startScene = this.startScreen.querySelector('[data-seed-preview]')!;
     this.startScreen.querySelector('.world-fields')!.addEventListener('input', () => this.updatePreview());
     this.seedInput.onkeydown = e => { if (e.key === 'Enter') this.seedInput.blur(); };
+    this.resetPreview();
     this.bindSeedPreview();
     this.updatePreview();
   }
@@ -251,26 +297,44 @@ export class UI {
     const info = this.startScreen.querySelector('output')!;
     if (!valid) { info.textContent = '种子范围 1 至 2147483647'; return; }
     const galaxy = this.previewGalaxy = generateGalaxy(seed, this.getStartSettings());
+    this.startScene.replaceChildren(...galaxy.systems.map(system => {
+      const name = document.createElement('span');
+      name.className = 'map-label ' + (system.id === galaxy.homeSystemId ? 'home' : system.starType);
+      name.textContent = system.name;
+      return name;
+    }));
     const planets = galaxy.systems.flatMap(s => s.planets);
     info.textContent = `${galaxy.systems.length} 个星系　${planets.length} 颗行星　${planets.filter(p => p.hasLife).length} 颗生命星球`;
   }
 
   private bindSeedPreview() {
     const el = this.startScene;
-    let drag: { id: number; x: number; y: number } | undefined;
+    const pointers = new Map<number, PointerEvent>();
+    const zoom = (factor:number) => this.previewZoom = Math.max(.62,Math.min(2.8,this.previewZoom*factor));
+    el.onwheel = e => { e.preventDefault(); zoom(Math.exp(-e.deltaY*.001)); };
     el.onpointerdown = e => {
-      if (drag) return;
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      if (pointers.size >= 2) return;
+      pointers.set(e.pointerId,e);
       el.setPointerCapture(e.pointerId);
     };
     el.onpointermove = e => {
-      if (drag?.id !== e.pointerId) return;
-      this.previewYaw += (e.clientX - drag.x) * 0.01;
-      this.previewPitch = Math.max(-1.5, Math.min(1.5, this.previewPitch + (e.clientY - drag.y) * 0.01));
-      drag.x = e.clientX;
-      drag.y = e.clientY;
+      const prev = pointers.get(e.pointerId);
+      if (!prev) return;
+      const other = [...pointers.values()].find(p => p.pointerId !== e.pointerId);
+      if (other) {
+        const distance = (p:PointerEvent) => Math.max(8,Math.hypot(p.clientX-other.clientX,p.clientY-other.clientY));
+        zoom(distance(e)/distance(prev));
+      } else {
+        // Rotate around screen-space axes even after crossing either pole.
+        const dx = e.clientX-prev.clientX, dy = e.clientY-prev.clientY;
+        const angle = Math.hypot(dx,dy) * Math.min(.016, Math.max(.007, 3/el.clientHeight));
+        if (angle) this.previewRotation.premultiply(
+          new Quaternion().setFromAxisAngle(new Vector3(dy,dx,0).normalize(),angle)
+        ).normalize();
+      }
+      pointers.set(e.pointerId,e);
     };
-    el.onlostpointercapture = e => { if (drag?.id === e.pointerId) drag = undefined; };
+    el.onlostpointercapture = el.onpointercancel = el.onpointerup = e => { pointers.delete(e.pointerId); };
   }
 
   toast(msg: string, kind: 'info' | 'warn' | 'good' = 'info') {

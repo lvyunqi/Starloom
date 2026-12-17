@@ -43,23 +43,29 @@ export class SaveService {
 
   private async migrateLegacy(): Promise<void> {
     const migrated = await this.readKeyRaw('starloom.save.migrated-v1');
-    if (migrated.value === '1') {
-      const active = await this.readKeyRaw(ACTIVE_SAVE_SLOT_KEY);
-      const slot = Number(active.value);
-      this.activeSlot = Number.isInteger(slot) && slot >= 1 && slot <= SAVE_SLOT_COUNT ? slot : 1;
-      return;
+    if (!migrated.ok || migrated.value === '1') return;
+    for (const [key, oldKey] of [[SAVE_KEY, LEGACY_SAVE_KEY], [BACKUP_KEY, LEGACY_BACKUP_KEY]]) {
+      const current = await this.readKeyRaw(key);
+      if (!current.ok) return;
+      if (current.value) continue;
+      const legacy = await this.readKeyRaw(oldKey);
+      if (!legacy.ok) return;
+      if (legacy.value) {
+        try { await this.adapter.write(key, legacy.value); }
+        catch { return; } // Retry next launch when storage is available.
+      }
     }
-    const current = await this.readKeyRaw(SAVE_KEY);
-    const legacy = await this.readKeyRaw(LEGACY_SAVE_KEY);
-    if (!current.value && legacy.value) {
-      await this.adapter.write(SAVE_KEY, legacy.value).catch(() => undefined);
-      const legacyBackup = await this.readKeyRaw(LEGACY_BACKUP_KEY);
-      if (legacyBackup.value) await this.adapter.write(BACKUP_KEY, legacyBackup.value).catch(() => undefined);
-    }
-    const active = await this.readKeyRaw(ACTIVE_SAVE_SLOT_KEY);
-    const slot = Number(active.value);
-    this.activeSlot = Number.isInteger(slot) && slot >= 1 && slot <= SAVE_SLOT_COUNT ? slot : 1;
     await this.adapter.write('starloom.save.migrated-v1', '1').catch(() => undefined);
+  }
+
+  async exportSlot(slot: number): Promise<string | null> {
+    if (!Number.isInteger(slot) || slot < 1 || slot > SAVE_SLOT_COUNT) return null;
+    await this.queue;
+    for (const key of [slotKey(slot), backupKey(slot)]) {
+      const { value } = await this.readKeyRaw(key);
+      if (value && parseEnvelope(value).ok) return value;
+    }
+    return null;
   }
 
   async listSlots(): Promise<SaveSlotInfo[]> {
@@ -80,7 +86,7 @@ export class SaveService {
         slots.push({ slot, exists: true, savedAt: backup.env.savedAt, seed: g.seed, minutes: Math.floor(g.time / 60), buildings: Object.keys(g.tiles).length, active: slot === this.activeSlot, recovered: true });
         continue;
       }
-      const hasData = !!raw.value || !!backupRaw.value;
+      const hasData = !raw.ok || !backupRaw.ok || !!raw.value || !!backupRaw.value;
       slots.push({ slot, exists: false, ...(hasData ? { corrupt: true } : {}), active: slot === this.activeSlot });
     }
     return slots;
@@ -88,15 +94,21 @@ export class SaveService {
 
   async setActiveSlot(slot: number): Promise<boolean> {
     if (!Number.isInteger(slot) || slot < 1 || slot > SAVE_SLOT_COUNT) return false;
+    await this.queue;
+    await this.adapter.write(ACTIVE_SAVE_SLOT_KEY, String(slot));
     this.activeSlot = slot;
     this.memoryMain = null;
     this.lastSavedISO = null;
-    await this.adapter.write(ACTIVE_SAVE_SLOT_KEY, String(slot));
     return true;
   }
 
-  async load(slot = this.activeSlot): Promise<LoadOutcome> {
+  async load(slot?: number): Promise<LoadOutcome> {
+    await this.queue;
     await this.migrateLegacy();
+    if (slot === undefined) {
+      const recent = Number((await this.readKeyRaw(ACTIVE_SAVE_SLOT_KEY)).value);
+      slot = Number.isInteger(recent) && recent >= 1 && recent <= SAVE_SLOT_COUNT ? recent : this.activeSlot;
+    }
     if (!Number.isInteger(slot) || slot < 1 || slot > SAVE_SLOT_COUNT) return { source: 'new', warning: '存档位无效' };
     if (slot !== this.activeSlot) this.memoryMain = null;
     this.activeSlot = slot;
@@ -169,15 +181,18 @@ export class SaveService {
   }
 
   /** Used by import: keep the current save as backup, then write the imported envelope (queued). */
-  async installEnvelope(env: SaveEnvelope, current?: GameState, view?: SaveView): Promise<boolean> {
+  async installEnvelope(env: SaveEnvelope, current?: GameState, view?: SaveView, targetSlot = this.activeSlot): Promise<boolean> {
+    if (!Number.isInteger(targetSlot) || targetSlot < 1 || targetSlot > SAVE_SLOT_COUNT) return false;
     this.generation++;
-    const targetSlot = this.activeSlot;
     return this.enqueue(async () => {
       try {
         const key = slotKey(targetSlot), backup = backupKey(targetSlot);
-        const currentText = current ? JSON.stringify(makeEnvelope(current, view)) : (await this.readKeyRaw(key)).value;
-        if (currentText) { const pv = parseEnvelope(currentText); if (pv.ok) { try { await this.adapter.write(backup, currentText); } catch { /* best effort */ } } }
+        const currentText = current && targetSlot === this.activeSlot
+          ? JSON.stringify(makeEnvelope(current, view)) : await this.adapter.read(key);
+        if (currentText && parseEnvelope(currentText).ok) await this.adapter.write(backup, currentText);
         await this.adapter.write(key, JSON.stringify(env));
+        await this.adapter.write(ACTIVE_SAVE_SLOT_KEY, String(targetSlot)).catch(() => undefined);
+        this.activeSlot = targetSlot;
         this.memoryMain = JSON.stringify(env);
         this.dirty = false; this.suspended = false; this.lastSavedISO = env.savedAt; this.lastError = null;
         return true;
@@ -189,9 +204,10 @@ export class SaveService {
 
   async resetAll(): Promise<void> {
     this.generation++;
+    const targetSlot = this.activeSlot;
     return this.enqueue(async () => {
-      await this.adapter.remove(slotKey(this.activeSlot)).catch(() => undefined);
-      await this.adapter.remove(backupKey(this.activeSlot)).catch(() => undefined);
+      await this.adapter.remove(slotKey(targetSlot)).catch(() => undefined);
+      await this.adapter.remove(backupKey(targetSlot)).catch(() => undefined);
       this.memoryMain = null; this.dirty = false; this.lastSavedISO = null; this.suspended = false;
     });
   }

@@ -28,7 +28,7 @@ import { Joystick } from './input/joystick';
 import { UI, type UIInfo } from './ui';
 import { getAdapter, isNative } from './platform/native';
 import { SaveService } from './save/service';
-import { parseEnvelope, summarize, type SaveEnvelope } from './save/envelope';
+import { makeEnvelope, parseEnvelope, summarize } from './save/envelope';
 
 async function boot() {
   const canvas = document.getElementById('gl') as HTMLCanvasElement;
@@ -118,7 +118,20 @@ async function boot() {
   }
 
   // ---------- UI ----------
-  const ui = new UI(uiRoot, (action, id, value) => { void onAction(action, id, value); }, (file) => { void onFile(file); });
+  let changingSave = false;
+  async function withSaveLock(operation: () => Promise<void>) {
+    if (changingSave) return;
+    changingSave = true;
+    uiRoot.inert = true;
+    try { await operation(); }
+    catch (e) { ui.toast('存档操作失败：' + String(e), 'warn'); }
+    finally { changingSave = false; uiRoot.inert = false; }
+  }
+  const ui = new UI(uiRoot, (action, id, value) => {
+    const run = () => onAction(action, id, value);
+    if (['start-new-confirm','start-load-slot','select-save-slot','save-now','import-text','reset-game','start-export'].includes(action)) void withSaveLock(run);
+    else void run();
+  }, file => { void withSaveLock(() => onFile(file)); });
   const joystick = new Joystick(uiRoot.querySelector('#joy') as HTMLElement, uiRoot.querySelector('#joy-base') as HTMLElement, uiRoot.querySelector('#joy-knob') as HTMLElement);
   let boosting = false;  // pressed state of the ⏩ button
   const btnBoost = uiRoot.querySelector('#btn-boost') as HTMLElement;
@@ -428,6 +441,7 @@ async function boot() {
     if (!state.stats) state.stats = { placed: 0, removed: 0, delivered: 0, launched: 0 };
     if (!state.active) state.active = null;
     if (!state.flags) state.flags = { victory: false, victoryAt: null, tutorial: false };
+    firstRun = state.flags.tutorial;
     if (!state.world) state.world = { galaxySize: 'standard', resourceMultiplier: 1, ecology: 'varied' };
     if (!state.galaxy) state.galaxy = generateGalaxy(state.seed, state.world);
     victoryShown = !!state.flags.victory;
@@ -445,24 +459,28 @@ async function boot() {
     ui.toast('开始研究：' + (techById(id)?.name || id));
   }
 
-  let lastImportSummary = '';
-  async function importText(text: string): Promise<boolean> {
+  async function importText(text: string, slot = save.activeSlot): Promise<boolean> {
     const r = parseEnvelope(text);
     if (!r.ok || !r.env) { ui.toast('导入失败：' + (r.reason || '存档无效'), 'warn'); return false; }
     const env = r.env;
     const s = summarize(env);
-    const msg = '导入这份存档？\n\n保存时间：' + new Date(s.savedAt).toLocaleString() + '\n游玩时长：' + s.minutes + ' 分钟\n建筑：' + s.buildings + ' 座\n戴森球：' + s.sails + ' / ' + SAIL_GOAL + '\n已完成科技：' + s.techs + ' 项\n\n当前进度会先写入备份。';
+    const target = saveSlots.find(item => item.slot === slot);
+    if (!target) return false;
+    const warning = target.corrupt ? '将覆盖损坏的数据。' : target.exists || !ui.startVisible ? '将覆盖此存档位，原进度会先备份。' : '将写入空存档位。';
+    const msg = `导入到存档位 ${slot} 并载入游戏？\n\n种子 ${s.seed} · ${s.minutes} 分钟 · ${s.buildings} 座建筑\n${new Date(s.savedAt).toLocaleString()}\n\n${warning}`;
     if (!window.confirm(msg)) return false;
-    const ok = await save.installEnvelope(env, state, getView());
+    const ok = await save.installEnvelope(env, ui.startVisible ? undefined : state, getView(), slot);
     if (!ok) { ui.toast('写入存档失败：' + (save.lastError || ''), 'warn'); return false; }
     applyLoaded(JSON.parse(JSON.stringify(env.game)), env.view);
     saveSlots=await save.listSlots();
     ui.closePanel();
+    refreshUI();
     ui.toast('已导入存档（种子 ' + env.game.seed + '）', 'good');
     return true;
   }
   async function onFile(file: File) {
-    try { const text = await file.text(); if (await importText(text)) ui.hideStartMenu(); }
+    const slot = ui.startVisible ? ui.pickedSlot : save.activeSlot;
+    try { const text = await file.text(); if (await importText(text, slot)) ui.hideStartMenu(); }
     catch (e) { ui.toast('读取文件失败：' + String((e as Error)?.message || e), 'warn'); }
   }
 
@@ -682,13 +700,14 @@ async function boot() {
       case 'close-inspector': selected = null; refreshUI(); break;
       case 'close-panel': ui.closePanel(); if (state.flags.tutorial) { state.flags.tutorial = false; firstRun = false; save.markDirty(); } refreshUI(); break;
       case 'check-update': ui.closePanel(); void updater.check(); break;
-      case 'save-now': save.suspended = false; await save.saveNow(state, getView()); saveSlots=await save.listSlots(); ui.toast(save.lastError ? '保存失败：' + save.lastError : '已保存', save.lastError ? 'warn' : 'good'); refreshUI(); break;
+      case 'save-now': await save.saveNow(state, getView()); saveSlots=await save.listSlots(); ui.toast(save.lastError ? '保存失败：' + save.lastError : '已保存', save.lastError ? 'warn' : 'good'); refreshUI(); break;
       case 'select-save-slot': {
         const slot=Number(id);
         const target=saveSlots.find(s=>s.slot===slot);
         if(!target || slot===save.activeSlot) break;
         const previousSlot=save.activeSlot;
         const previousSuspended=save.suspended;
+        if(save.suspended) { ui.toast('请先手动保存恢复的进度','warn'); break; }
         if(!await save.saveNow(state,getView())) { ui.toast('切换失败，当前存档未能保存','warn'); break; }
         if(target.exists) {
           const loaded=await save.load(slot);
@@ -701,20 +720,26 @@ async function boot() {
         } else {
           const reason=target.corrupt?'现有存档数据损坏，':'此存档位为空，';
           if(!window.confirm(`存档位 ${slot} ${reason}是否在此建立新世界？${target.corrupt?'此操作会清除此槽位的损坏数据。':''}`)) { refreshUI(); break; }
-          await save.setActiveSlot(slot);
-          await save.resetAll();
-          applyLoaded(newGame()); save.markDirty();
-        saveSlots=await save.listSlots();
+          const fresh = newGame();
+          if (!await save.installEnvelope(makeEnvelope(fresh), undefined, undefined, slot)) { ui.toast('创建存档失败','warn'); break; }
+          applyLoaded(fresh);
         }
         saveSlots=await save.listSlots(); ui.closePanel(); refreshUI(); break;
       }
+      case 'start-export':
       case 'export-file': {
-        const text = await save.exportText(state, getView());
+        const slot = action === 'start-export' ? Number(id) : save.activeSlot;
+        const text = action === 'start-export' ? await save.exportSlot(slot) : await save.exportText(state, getView());
+        if (!text) { ui.toast('此存档位没有可导出的进度','warn'); break; }
         const d = new Date(); const pad = (n: number) => String(n).padStart(2, '0');
-        const name = 'starloom-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.starloom.json';
+        const name = 'starloom-' + slot + '-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '.starloom.json';
         if (isNative()) {
-          try { const { Share } = await import('@capacitor/share'); await Share.share({ title: '星茧存档', text, dialogTitle: '分享存档' }); ui.toast('已打开分享面板', 'good'); }
-          catch (e) { await navigator.clipboard?.writeText(text).catch(() => {}); ui.toast('已复制存档到剪贴板', 'good'); }
+          try {
+            const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
+            const { Share } = await import('@capacitor/share');
+            const { uri } = await Filesystem.writeFile({ path:name, directory:Directory.Cache, data:text, encoding:Encoding.UTF8 });
+            await Share.share({ title:'星茧存档', files:[uri], dialogTitle:'导出存档' });
+          } catch { ui.toast('导出已取消或文件分享不可用', 'warn'); }
         } else { downloadFile(name, text); ui.toast('已导出：' + name, 'good'); }
         break;
       }
@@ -751,9 +776,9 @@ async function boot() {
         if (exists && !window.confirm(`存档位 ${slot} 已有进度，开始新世界会覆盖该存档，确定继续？`)) break;
         const seed = ui.getStartSeed();
         const settings = ui.getStartSettings();
-        await save.setActiveSlot(slot);
-        await save.resetAll();
-        applyLoaded(newGame(seed, settings));
+        const fresh = newGame(seed, settings);
+        if (!await save.installEnvelope(makeEnvelope(fresh), undefined, undefined, slot)) { ui.toast('创建存档失败','warn'); break; }
+        applyLoaded(fresh);
         saveSlots=await save.listSlots();
         ui.hideStartMenu();
         firstRun = true;
@@ -833,7 +858,7 @@ async function boot() {
     const dtReal = Math.min(0.1, Math.max(0, (now - lastT) / 1000)); lastT = now;
     if (ui.startVisible) {
       stellar ??= new StellarScene();
-      stellar.render(stage.renderer, ui.startScene, ui.previewGalaxy, ui.previewYaw, ui.previewPitch, now);
+      stellar.render(stage.renderer, ui.startScene, ui.previewGalaxy, now, SAIL_GOAL, ui.previewRotation, ui.previewZoom);
       return;
     }
     if (stellar && stage.mode === 'planet') { stellar.dispose(); stellar = undefined; }
@@ -865,7 +890,7 @@ async function boot() {
       planned ? !planned.reason : !!buildMode && canPlace(state,buildMode,ghost.x,ghost.y,beltDir as Direction).ok);
     if (stage.mode === 'dyson') {
       stellar ??= new StellarScene();
-      stellar.render(stage.renderer, canvas, undefined, 0, 0, now, state.dyson.sails);
+      stellar.render(stage.renderer, canvas, undefined, now, state.dyson.sails);
     } else stage.render(state, dtReal, { stacking:!!stack,edit:stack?[stack]:moving.length?moving:selected?[inspected()!].filter(Boolean):[],delta:moving.length?delta:{x:0,y:0},valid:!moving.length||!ui.info?.reason, links:[],removing:demolition.tiles,focus,facing:beltDir as Direction, sorting, end, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !stack && !moving.length && !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
 
     uiAcc += dtReal;
@@ -875,13 +900,13 @@ async function boot() {
       autoAcc = 0;
       const sig = Math.floor(state.time * 2) + ':' + state.stats.placed + ':' + state.stats.removed + ':' + state.stats.delivered + ':' + state.stats.launched + ':' + state.done.length;
       if (sig !== lastSig) { lastSig = sig; save.markDirty(); }
-      if (!ui.startVisible) void save.maybeAutosave(state, getView());
+      if (!ui.startVisible && !changingSave) void save.maybeAutosave(state, getView());
       if (save.saveCount && save.lastSavedISO !== ui.info?.lastSavedISO) refreshUI();
     }
   }
 
   // ---------- persistence hooks ----------
-  const persistNow = () => { if(!ui.startVisible && !save.suspended) void save.saveNow(state, getView()); };
+  const persistNow = () => { if(!ui.startVisible && !changingSave && !save.suspended) void save.saveNow(state, getView()); };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') persistNow(); else { lastT = performance.now(); acc = 0; } });
   window.addEventListener('pagehide', persistNow);
   window.addEventListener('blur', () => { /* keep running */ });

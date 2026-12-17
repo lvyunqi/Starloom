@@ -84,6 +84,30 @@ function planet(seed: number, systemIndex: number, planetIndex: number, type: Pl
   };
 }
 
+// Equal-area directions around home. Choose a well-separated direction from
+// seeded candidates so small worlds also have depth, without a preferred axis.
+function systemPosition(seed: number, index: number, radius: number, systems: StarSystem[]) {
+  let best = { x: 0, y: 0, z: 0 }, clearance = -1;
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const key = 1000 + index * 64 + attempt * 2;
+    const y = num(seed, key, -1, 1);
+    const azimuth = hash(seed, key + 1) * 2 * Math.PI;
+    const horizontal = Math.sqrt(1 - y * y);
+    const x = horizontal * Math.cos(azimuth), z = horizontal * Math.sin(azimuth);
+    let nearest = 2;
+    for (const { position: p } of systems) {
+      const length = Math.hypot(p.x, p.y, p.z);
+      if (!length) continue;
+      nearest = Math.min(nearest, 1 - (x*p.x + y*p.y + z*p.z) / length);
+    }
+    if (nearest > clearance) {
+      clearance = nearest;
+      best = { x: Math.round(x * radius), y: Math.round(y * radius), z: Math.round(z * radius) };
+    }
+  }
+  return best;
+}
+
 /** Generate the galaxy map without touching the simulation or browser state. */
 export function generateGalaxy(seed = 20261216, settings: Partial<WorldSettings> = {}): Galaxy {
   const world: WorldSettings = {
@@ -111,12 +135,12 @@ export function generateGalaxy(seed = 20261216, settings: Partial<WorldSettings>
     });
     systems.push({
       id: `system-${i}`, name: `${STAR_NAMES[i % STAR_NAMES.length]}星系`, starType: type,
-      position: { x: Math.round(num(seed, i * 19, -900, 900)), y: Math.round(num(seed, i * 23, -260, 260)), z: Math.round(num(seed, i * 29, -900, 900)) },
+      position: systemPosition(seed, i, num(seed, 800 + i, 680, 1520), systems),
       planets,
     });
   }
   const far = 1800 + Math.floor(hash(seed, 901) * 650);
-  systems.push({ id: 'black-hole', name: '深渊边界', starType: 'black_hole', position: { x: far, y: Math.round(num(seed, 902, -140, 140)), z: -far }, planets: [] });
+  systems.push({ id: 'black-hole', name: '深渊边界', starType: 'black_hole', position: systemPosition(seed, count - 1, far, systems), planets: [] });
   return { seed, systems, blackHoleId: 'black-hole', homeSystemId: 'home' };
 }
 

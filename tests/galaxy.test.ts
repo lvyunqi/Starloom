@@ -14,7 +14,26 @@ describe('seeded galaxy generation', () => {
     expect(home.starType).toBe('yellow');
     expect(home.planets.map((planet) => planet.type)).toEqual(['starter', 'lava', 'gas_giant']);
     expect(galaxy.systems.filter((system) => system.starType === 'black_hole')).toHaveLength(1);
-    expect(galaxy.systems.find((system) => system.id === galaxy.blackHoleId)!.position.x).toBeGreaterThan(1500);
+    const hole = galaxy.systems.find((system) => system.id === galaxy.blackHoleId)!;
+    const holeDistance = Math.hypot(hole.position.x, hole.position.y, hole.position.z);
+    expect(holeDistance).toBeGreaterThan(1750);
+    expect(galaxy.systems.filter(system => system.id !== hole.id)
+      .every(system => Math.hypot(system.position.x, system.position.y, system.position.z) < holeDistance)).toBe(true);
+  });
+
+  it('distributes seeded stars through three-dimensional space', () => {
+    for (const size of ['compact','standard','vast'] as const) {
+      for (const seed of [1, 42, 20261216, 2147483647]) {
+        const galaxy = generateGalaxy(seed,{galaxySize:size});
+        const stars = galaxy.systems.filter(system => system.id !== 'home');
+        expect(stars.some(system=>system.position.x < -100)).toBe(true);
+        expect(stars.some(system=>system.position.x > 100)).toBe(true);
+        expect(stars.some(system=>system.position.y < -100)).toBe(true);
+        expect(stars.some(system=>system.position.y > 100)).toBe(true);
+        expect(stars.some(system=>system.position.z < -100)).toBe(true);
+        expect(stars.some(system=>system.position.z > 100)).toBe(true);
+      }
+    }
   });
 
   it('gives ocean worlds coal and water resources', () => {
