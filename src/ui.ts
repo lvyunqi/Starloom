@@ -599,7 +599,7 @@ export class UI {
       '<button class="menu-btn" data-action="panel" data-panel="help">❓<b>玩法帮助</b><span>操作与目标</span></button>' +
       '<button class="menu-btn" data-action="toggle-dyson">☀️<b>' + (info.dysonMode ? '返回星球' : '星茧视图') + '</b><span>' + (state.dyson?.sails || 0) + ' / ' + SAIL_GOAL + ' 枚太阳帆</span></button>' +
       '<button class="menu-btn" data-action="save-now">📥<b>立即保存</b><span>' + (info.lastSavedISO ? '上次 ' + new Date(info.lastSavedISO).toLocaleTimeString() : '尚未保存') + '</span></button>' +
-      '</div><div class="hint">存储：' + (info.storageKind === 'native' ? '设备本地（App 持久存储）' : '浏览器本地存储') + ' · 每 3 秒自动保存</div></div></div>';
+      '</div><button class="btn" style="width:100%;min-height:42px;margin-top:8px" data-action="check-update">'+(info.storageKind==='native'?'检查更新':'下载安卓版')+'</button><div class="hint">存储：' + (info.storageKind === 'native' ? '设备本地（App 持久存储）' : '浏览器本地存储') + ' · 每 3 秒自动保存</div></div></div>';
   }
 
   private saveHtml(state: GameState, info: UIInfo): string {

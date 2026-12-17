@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.lvyunqi.starloom',
+  appId: 'com.mryunqi.starloom',
   appName: '星茧',
   webDir: 'dist/web',
   backgroundColor: '#070b16',

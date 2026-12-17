@@ -1,5 +1,6 @@
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
+import {createUpdater} from './platform/updates';
 import {canRemove} from './game/sim';
 import type {StorageTile} from './game/types';
 import { workshop,enqueue,cancelJob,transfer } from './game/inventory';
@@ -619,6 +620,7 @@ async function boot() {
       }
       case 'close-inspector': selected = null; refreshUI(); break;
       case 'close-panel': ui.closePanel(); if (state.flags.tutorial) { state.flags.tutorial = false; firstRun = false; save.markDirty(); } refreshUI(); break;
+      case 'check-update': ui.closePanel(); void updater.check(); break;
       case 'save-now': save.suspended = false; await save.saveNow(state, getView()); ui.toast(save.lastError ? '保存失败：' + save.lastError : '已保存', save.lastError ? 'warn' : 'good'); refreshUI(); break;
       case 'export-file': {
         const text = await save.exportText(state, getView());
@@ -700,7 +702,10 @@ async function boot() {
   let acc = 0, uiAcc = 0, autoAcc = 0, lastT = performance.now(), raf = 0;
   let lastSig = '';
   // panels that must freeze the world: destructive/save dialogs. Bag / tech / inventory keep the factory + handcraft running.
-  function paused(): boolean { return ui.panel === 'save' || ui.panel === 'help' || ui.panel === 'victory'; }
+  const updater=createUpdater(async()=>{
+    if(save.suspended || !await save.saveNow(state,getView())) throw new Error('请先在存档管理中确认游戏进度');
+  });
+  function paused(): boolean { return updater.open || ui.panel === 'save' || ui.panel === 'help' || ui.panel === 'victory'; }
   function frame(now: number) {
     raf = requestAnimationFrame(frame);
     const dtReal = Math.min(0.1, Math.max(0, (now - lastT) / 1000)); lastT = now;
@@ -744,7 +749,7 @@ async function boot() {
   }
 
   // ---------- persistence hooks ----------
-  const persistNow = () => { void save.saveNow(state, getView()); };
+  const persistNow = () => { if(!save.suspended) void save.saveNow(state, getView()); };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') persistNow(); else { lastT = performance.now(); acc = 0; } });
   window.addEventListener('pagehide', persistNow);
   window.addEventListener('blur', () => { /* keep running */ });
@@ -753,6 +758,7 @@ async function boot() {
     const { App } = await import('@capacitor/app');
     App.addListener('appStateChange', ({ isActive }) => { if (!isActive) persistNow(); else { lastT = performance.now(); acc = 0; } });
     App.addListener('backButton', () => {
+      if(updater.open) {updater.close();return;}
       if(demolition.active) { demolition.close(); return; }
       if (ui.panel) { ui.closePanel(); return; }
       if (buildMode || sorting) { void onAction(anchor ? 'clear-plan' : 'cancel-build'); return; }
@@ -786,6 +792,8 @@ async function boot() {
   if (outcome.warning) ui.toast(outcome.warning, 'warn');
   if (outcome.source === 'new' && firstRun) ui.openPanel('help');
   else if (outcome.source === 'backup') ui.toast('已从备份恢复', 'good');
+
+  void updater.check(true);
 
   // expose for debugging / e2e
   (window as any).__starloom = { get state() { return state; }, stage, ui, save, get buildMode() { return buildMode; }, get selected() { return selected; }, select: (x: number, y: number) => { selected = { x, y }; refreshUI(); }, setBuildMode: (b: BuildingId | null) => { buildMode = b; refreshUI(); }, applyLoaded, onTap, getView, setDyson, refreshUI, joystick, get bot() { return { x: stage.botFx, y: stage.botFy }; }, get boosting() { return boosting; }, setBoost, flightTierNow, syncFlightTier };
