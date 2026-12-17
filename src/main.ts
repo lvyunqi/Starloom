@@ -37,6 +37,7 @@ async function boot() {
   const adapter = await getAdapter();
   const save = new SaveService(adapter);
   const outcome = await save.load();
+  let saveSlots = await save.listSlots();
   if (outcome.suspended) save.suspended = true;
   let state: GameState = outcome.state ?? newGame();
   workshop(state);
@@ -155,6 +156,7 @@ async function boot() {
       summary: stack?'储存箱 · 第 '+((stack.stacked??0)+2)+' 层':moving.length?'移动 ×'+moving.length:planSummary(),
       buildMode, beltDir, selected, hoverTile, ghostOk, guide: guideText(), dysonMode: stage.mode === 'dyson',
       lastSavedISO: save.lastSavedISO, storageKind: adapter.kind, showVictory: state.flags.victory,
+      saveSlots, saveSlot: save.activeSlot,
       flightUnlocked: flightTierNow() >= 1,
       flight: { tier: flightTierNow(), flying: stage.botFlying, airborne: stage.isAirborne(), speed: stage.flightSpeed, cap: stage.flightCap(), boost: boosting || joystick.boostHeld },
       hand: state.hand ? { id: state.hand.recipe, remaining: state.hand.remaining, total: state.hand.total, queue: state.hand.queue } : null,
@@ -454,6 +456,7 @@ async function boot() {
     const ok = await save.installEnvelope(env, state, getView());
     if (!ok) { ui.toast('写入存档失败：' + (save.lastError || ''), 'warn'); return false; }
     applyLoaded(JSON.parse(JSON.stringify(env.game)), env.view);
+    saveSlots=await save.listSlots();
     ui.closePanel();
     ui.toast('已导入存档（种子 ' + env.game.seed + '）', 'good');
     return true;
@@ -679,7 +682,32 @@ async function boot() {
       case 'close-inspector': selected = null; refreshUI(); break;
       case 'close-panel': ui.closePanel(); if (state.flags.tutorial) { state.flags.tutorial = false; firstRun = false; save.markDirty(); } refreshUI(); break;
       case 'check-update': ui.closePanel(); void updater.check(); break;
-      case 'save-now': save.suspended = false; await save.saveNow(state, getView()); ui.toast(save.lastError ? '保存失败：' + save.lastError : '已保存', save.lastError ? 'warn' : 'good'); refreshUI(); break;
+      case 'save-now': save.suspended = false; await save.saveNow(state, getView()); saveSlots=await save.listSlots(); ui.toast(save.lastError ? '保存失败：' + save.lastError : '已保存', save.lastError ? 'warn' : 'good'); refreshUI(); break;
+      case 'select-save-slot': {
+        const slot=Number(id);
+        const target=saveSlots.find(s=>s.slot===slot);
+        if(!target || slot===save.activeSlot) break;
+        const previousSlot=save.activeSlot;
+        const previousSuspended=save.suspended;
+        if(!await save.saveNow(state,getView())) { ui.toast('切换失败，当前存档未能保存','warn'); break; }
+        if(target.exists) {
+          const loaded=await save.load(slot);
+          if(!loaded.state) {
+            await save.load(previousSlot); save.suspended=previousSuspended;
+            ui.toast(loaded.warning||'该存档无法载入','warn'); refreshUI(); break;
+          }
+          applyLoaded(loaded.state,loaded.view);
+          save.suspended=!!loaded.suspended;
+        } else {
+          const reason=target.corrupt?'现有存档数据损坏，':'此存档位为空，';
+          if(!window.confirm(`存档位 ${slot} ${reason}是否在此建立新世界？${target.corrupt?'此操作会清除此槽位的损坏数据。':''}`)) { refreshUI(); break; }
+          await save.setActiveSlot(slot);
+          await save.resetAll();
+          applyLoaded(newGame()); save.markDirty();
+        saveSlots=await save.listSlots();
+        }
+        saveSlots=await save.listSlots(); ui.closePanel(); refreshUI(); break;
+      }
       case 'export-file': {
         const text = await save.exportText(state, getView());
         const d = new Date(); const pad = (n: number) => String(n).padStart(2, '0');
@@ -706,12 +734,27 @@ async function boot() {
         if (firstRun) ui.openPanel('help');
         break;
       }
+      case 'start-load-slot': {
+        const previousSlot=save.activeSlot;
+        const loaded=await save.load(Number(id));
+        if(!loaded.state) { await save.load(previousSlot); ui.toast(loaded.warning||'无法载入此存档','warn'); break; }
+        save.suspended=!!loaded.suspended;
+        applyLoaded(loaded.state,loaded.view);
+        saveSlots=await save.listSlots(); ui.hideStartMenu();
+        if(firstRun) ui.openPanel('help');
+        break;
+      }
       case 'start-new-confirm': {
-        if ((outcome.state || outcome.suspended) && !window.confirm('开始新世界将清除当前存档和备份，确定继续？')) break;
+        const slot=ui.getStartSlot();
+        const existing=saveSlots.find(s=>s.slot===slot);
+        const exists=!!existing?.exists || !!existing?.corrupt;
+        if (exists && !window.confirm(`存档位 ${slot} 已有进度，开始新世界会覆盖该存档，确定继续？`)) break;
         const seed = ui.getStartSeed();
         const settings = ui.getStartSettings();
+        await save.setActiveSlot(slot);
         await save.resetAll();
         applyLoaded(newGame(seed, settings));
+        saveSlots=await save.listSlots();
         ui.hideStartMenu();
         firstRun = true;
         save.markDirty();
@@ -723,6 +766,7 @@ async function boot() {
         if (!window.confirm('重置进度？当前工厂与科技会被清空，且不能撤销。')) break;
         await save.resetAll();
         applyLoaded(newGame());
+        saveSlots=await save.listSlots();
         ui.closePanel(); ui.toast('已重置，新的星球在等你'); break;
       }
       case 'toggle-dyson': setDyson(stage.mode !== 'dyson'); break;

@@ -52,6 +52,8 @@ export interface UIInfo {
   flight?: { tier: number; flying: boolean; airborne: boolean; speed: number; cap: number; boost: boolean };
   hand?: { id: string; remaining: number; total: number; queue: number } | null;
   flightUnlocked?: boolean;
+  saveSlots?: { slot:number; exists:boolean; savedAt?:string; seed?:number; minutes?:number; buildings?:number; active:boolean; corrupt?:boolean; recovered?:boolean }[];
+  saveSlot?: number;
 }
 
 const ICON: Record<BuildingId, string> = {
@@ -132,7 +134,7 @@ export class UI {
       else if (action === 'start-settings') this.renderStartNew(true);
       else if (action === 'start-back') this.renderStartMenu();
       else if (action === 'start-random') this.randomStartSeed();
-      else if (action === 'start-load') this.startScreen.querySelector<HTMLInputElement>('#start-import-file')?.click();
+      else if (action === 'start-load') this.renderStartSlots();
       else this.handler(action, el.dataset.id, el.dataset.value);
     });
     window.addEventListener('keydown', (ev) => {
@@ -144,6 +146,8 @@ export class UI {
     });
     root.addEventListener('change', (ev) => {
       const t = ev.target as HTMLInputElement;
+      if (t?.id === 'start-new-slot') { this.startScreen.dataset.slot = t.value; return; }
+      if (t?.id === 'save-slot-select') { this.handler('select-save-slot', t.value); return; }
       if (t && (t.id === 'import-file' || t.id === 'start-import-file') && t.files && t.files[0]) { this.onImportFile?.(t.files[0]); t.value = ''; }
     });
   }
@@ -190,11 +194,17 @@ export class UI {
       </section>`;
     this.startScene = this.startScreen.querySelector('.start-scene')!;
   }
+  private renderStartSlots() {
+    const slots=this.info?.saveSlots??[];
+    const cards=slots.map(s=>`<button class="save-slot-card" data-action="start-load-slot" data-id="${s.slot}" ${s.exists?'':'disabled'}><b>存档位 ${s.slot}${s.active?' · 最近使用':''}</b><span>${s.corrupt?'存档损坏':s.exists?`种子 ${s.seed} · ${s.minutes} 分钟 · ${s.buildings} 座建筑${s.recovered?' · 可从备份恢复':''}`:'空存档位'}</span><small>${s.savedAt?new Date(s.savedAt).toLocaleString():'可用于新游戏'}</small></button>`).join('');
+    this.startScreen.innerHTML=`<section class="start-settings start-slots"><h1>载入存档</h1><p>选择要载入的存档位</p><div class="save-slot-list">${cards}</div><footer><button data-action="start-back">返回</button></footer></section>`;
+  }
   private renderStartNew(settings = false) {
     this.startScreen.innerHTML = `
       <section class="start-settings">
         <h1>${settings ? '世界设定' : '建立新世界'}</h1>
         <div class="world-fields">
+          <label>存档位<select id="start-new-slot">${(this.info?.saveSlots??[]).map(s=>`<option value="${s.slot}" ${s.slot===((this.info?.saveSlots??[]).find(x=>!x.exists&&!x.corrupt)?.slot??this.info?.saveSlot??1)?'selected':''}>${s.slot} · ${s.corrupt?'损坏':s.exists?`已有存档（种子 ${s.seed}）`:'空位'}</option>`).join('')}</select></label>
           <label>世界种子<input id="start-seed" inputmode="numeric" maxlength="10" value="20261216" enterkeyhint="done"></label>
           <label>星系规模<select id="start-size">
             <option value="compact">紧凑 · 5</option><option value="standard" selected>标准 · 8</option><option value="vast">辽阔 · 12</option>
@@ -223,6 +233,7 @@ export class UI {
 
   private get seedInput() { return this.startScreen.querySelector<HTMLInputElement>('#start-seed')!; }
   getStartSeed() { return Number(this.seedInput.value); }
+  getStartSlot() { return Number(this.startScreen.querySelector<HTMLSelectElement>('#start-new-slot')?.value ?? 1); }
   getStartSettings(): WorldSettings {
     const value = (id: string) => this.startScreen.querySelector<HTMLSelectElement>(id)!.value;
     return { galaxySize: value('#start-size') as WorldSettings['galaxySize'],
@@ -740,8 +751,10 @@ export class UI {
 
   private saveHtml(state: GameState, info: UIInfo): string {
     const stats = state.stats;
+    const slotOptions=(info.saveSlots??[]).map(s=>`<option value="${s.slot}" ${s.slot===(info.saveSlot??1)?'selected':''}>存档位 ${s.slot} · ${s.corrupt?'损坏':s.exists?`种子 ${s.seed} · ${s.minutes} 分钟${s.recovered?' · 备份':''}`:'空'}</option>`).join('');
     return '<div class="sheet modal-sheet"><div class="sheet-head"><h2>💾 存档管理</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body">' +
-      '<div class="hint">自动保存已开启（每 3 秒 / 切后台立即存）。下面是手动备份与导入导出。</div>' +
+      '<div class="hint">自动保存已开启（每 3 秒 / 切后台立即存）。导入、导出和保存均作用于所选存档位。</div>' +
+      '<label class="save-slot-label">当前存档位<select id="save-slot-select">'+slotOptions+'</select></label>' +
       '<div class="save-actions">' +
       '<button class="btn primary" data-action="export-file">⬇️ 导出存档文件</button>' +
       '<button class="btn" data-action="export-copy">📋 复制存档文本</button>' +
