@@ -14,7 +14,7 @@ import { buildingIcon, itemIcon, tinyItemIcon } from './iconKit';
 export interface UIInfo {
   mode: BuildMode;
   anchor: { x: number; y: number } | null;
-  count: number;
+  focus: number | null;
   reason: string;
   copied: RecipeId | null;
   buildMode: BuildingId | null;
@@ -111,7 +111,7 @@ export class UI {
       else this.handler(action, el.dataset.id, el.dataset.value);
     });
     window.addEventListener('keydown', (ev) => {
-      if (ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (root.classList.contains('removing') || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       const tag = (ev.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (ev.code === 'KeyF' || ev.code === 'KeyE') { if (this.panel) this.closePanel(); else this.openPanel('bag'); this.handler('panel-refresh'); }
@@ -208,9 +208,9 @@ export class UI {
       '<button data-action="' + action + '" data-id="' + d + '" class="' + (action === 'dir-button' && d === info.beltDir ? 'on' : '') + '">' + name + '</button>').join('');
     const modes = ['precise', 'batch'].map((m, i) =>
       '<button class="mode ' + (info.mode === m ? 'on' : '') + '" data-action="place-mode" data-id="' + m + '">' + ['单格','批量'][i] + '</button>').join('');
-    const batch = info.mode === 'batch' && !info.sorting && !info.bridging;
+    const batch = info.buildMode !== 'belt' && info.mode === 'batch' && !info.sorting && !info.bridging;
     const guideHtml = building ? '<span class="dirs">' + (info.sorting ? '分拣器 · 铁锭 1　齿轮 1' : info.bridging ? '跨线桥' :
-        modes + arrows('dir-button')) +
+        (info.buildMode==='belt' ? '<span class="belt-label">'+(info.pathCount>1?'末端':'传送带')+'</span>' : modes) + arrows('dir-button')) +
       '<button data-action="cancel-build" class="x" title="退出建造">✕</button></span>' : '<span class="gt">' + esc(g) + '</span>';
     if (this.guideEl.dataset.sig !== guideHtml) { this.guideEl.dataset.sig = guideHtml; this.guideEl.innerHTML = guideHtml; }
     this.guideEl.classList.toggle('hidden', info.dysonMode || !g);
@@ -220,8 +220,10 @@ export class UI {
     plan.classList.toggle('hidden', !show);
     if (show) {
       const a = info.anchor;
-      const left = (batch ? '<button data-action="quantity" data-id="-1">−</button><b>' + info.count + '</b><button data-action="quantity" data-id="1">+</button>' : '') +
-        (a && !info.sorting && !info.bridging && info.pathCount<=1 ? arrows('nudge') : '');
+      const left = info.pathCount>1 ?
+        '<button data-action="undo-cell" title="撤回最后一格" aria-label="撤回最后一格">↶</button>' +
+        (batch ? '<button data-action="all-drafts" class="mode '+(info.focus===null?'on':'')+'">全部</button>' : '') :
+        (a && !info.sorting && !info.bridging ? arrows('nudge') : '');
       const rotate=info.bridging?'':info.sorting?'<button data-action="reverse-sorter" title="交换起点和终点">⇄</button>':
         '<button data-action="dir-button" title="旋转" data-id="' + (info.beltDir+1)%4 + '">↻</button>';
       const controls='<div class="dirs shift">'+left+'</div><div class="dirs commit">'+rotate+
@@ -264,7 +266,7 @@ export class UI {
     const gtTxt = info.buildMode ? BUILDINGS[info.buildMode].hint : '选一个建筑放置 · 传送带按住拖动';
     if (gtEl && gtEl.textContent !== gtTxt) gtEl.textContent = gtTxt;
     const costEl = this.buildbar.querySelector('.bb-costline') as HTMLElement | null;
-    const total = info.buildMode ? Object.fromEntries(Object.entries(BUILDINGS[info.buildMode].cost).map(([k, n]) => [k, n * (batch ? info.count : info.pathCount||1)])) : {};
+    const total = info.buildMode ? Object.fromEntries(Object.entries(BUILDINGS[info.buildMode].cost).map(([k, n]) => [k, n * (info.pathCount||1)])) : {};
     const costHtml = info.buildMode ? costLine(total, inv) : '';
     if (costEl && costEl.innerHTML !== costHtml) costEl.innerHTML = costHtml;
     this.buildbar.classList.toggle('hidden', info.dysonMode);

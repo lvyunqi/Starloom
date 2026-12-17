@@ -1,0 +1,49 @@
+import { MAP_W } from './data';
+import { key, neighbor } from './sim';
+import type { Direction, GameState } from './types';
+
+export type Cell = { x:number; y:number };
+export type Draft = Cell & { dir:Direction };
+const delta = (a:number,b:number) => ((b-a+MAP_W*1.5)%MAP_W)-MAP_W/2;
+const equal = (a:Cell,b:Cell) => a.x===b.x && a.y===b.y;
+
+export function extendStroke(path:Draft[], target:Cell, belt:boolean, facing:Direction, state:GameState) {
+  const last=path[path.length-1];
+  if(!last || equal(last,target)) return '';
+  // Walk cell boundaries in crossing order, preferring the current axis at a tie.
+  const dx=delta(last.x,target.x), dy=target.y-last.y;
+  const w=Math.abs(dx), h=Math.abs(dy);
+  let x=0,y=0;
+  while(x<w || y<h) {
+    const tail=path[path.length-1];
+    const diff=(2*x+1)*h-(2*y+1)*w;
+    const horizontal=diff<0 || (diff===0 && tail.dir%2===1);
+    const dir:Direction=horizontal ? dx>0?1:3 : dy>0?2:0;
+    if(horizontal) x++; else y++;
+    const next=neighbor(tail.x,tail.y,dir);
+    if(!next) break;
+    if(path.length>1 && equal(next,path[path.length-2])) {
+      path.pop();
+      if(belt && path.length>1) path[path.length-1].dir=path[path.length-2].dir;
+      continue;
+    }
+    if(path.some(c=>equal(c,next))) return '已有蓝图';
+    const existing=state.tiles[key(next.x,next.y)];
+    if(existing) {
+      if(belt && existing.type==='belt' && existing.dir!==(dir+2)%4) {
+        tail.dir=dir;
+        return '已接入';
+      }
+      return '前方占用';
+    }
+    if(path.length>=128) return '已达 128 格';
+    if(belt) tail.dir=dir;
+    path.push({...next,dir:belt?dir:facing});
+  }
+  return '';
+}
+
+export function orient(path:Draft[], index:number|null, facing:Direction) {
+  if(index===null) for(const cell of path) cell.dir=facing;
+  else if(path[index]) path[index].dir=facing;
+}

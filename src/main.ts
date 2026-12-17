@@ -1,5 +1,7 @@
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
+import { extendStroke, orient, type Draft } from './game/stroke';
+import { Demolition } from './input/demolition';
 import { harvest } from './game/mining';
 import { detachSorter, installSorter, sorterError, invalidateLinks } from './game/logistics';
 import { factoryGuide } from './game/guide';
@@ -36,7 +38,8 @@ async function boot() {
   let buildMode: BuildingId | null = null;
   let mode: BuildMode = 'precise';
   let anchor: { x: number; y: number } | null = null;
-  let count = 3;
+  let focus:number|null=null;
+  let stopped='';
   let copied: RecipeId | null = null;
   let beltDir = 1;                       // 0=north(up) 1=east(right) 2=south 3=west, same order as DIRS
   let selected: { x: number; y: number } | null = null;
@@ -105,9 +108,10 @@ async function boot() {
   type Cell = { x:number; y:number };
   let sorting=false, bridging=false;
   let end:Cell|null=null;
-  let path:(Cell & {dir:Direction})[]=[];
+  const demolition=new Demolition(uiRoot);
+  let path:Draft[]=[];
   const coord=(t:Cell)=>t.x+','+t.y;
-  function clearPlan() { anchor=null; path=[]; end=null; }
+  function clearPlan() { beforeStroke=null; painting=false; anchor=null; path=[]; end=null; focus=null; stopped=''; }
   function exitTool() { clearPlan(); sorting=bridging=false; buildMode=null; }
   const sortReason=()=>anchor && end ? sorterError(state,coord(anchor),coord(end)) : anchor ? '选择终点' : '选择起点';
   let botFx = START_X, botFy = START_Y;
@@ -116,7 +120,7 @@ async function boot() {
 
   function plan(): Plan | null {
     return anchor && buildMode && !bridging ? {
-      type: buildMode, dir: beltDir as Direction, origin: anchor, count: path.length || (mode === 'batch' ? count : 1), path:path.length?path:undefined,
+      type: buildMode, dir: beltDir as Direction, origin: anchor, count: path.length || 1, path:path.length?path:undefined,
       recipe: defaultRecipeFor(buildMode)
     } : null;
   }
@@ -125,7 +129,7 @@ async function boot() {
     const p = plan();
     planned = p && preview(state, p);
     return {
-      mode, anchor, count, copied, sorting, bridging, pathCount:path.length,
+      mode, anchor, focus, copied, sorting, bridging, pathCount:path.length,
       reason: sorting ? sortReason() : bridging ? bridgeReason() : planned?.reason || '',
       summary: planSummary(),
       buildMode, beltDir, selected, hoverTile, ghostOk, guide: guideText(), dysonMode: stage.mode === 'dyson',
@@ -135,7 +139,8 @@ async function boot() {
       hand: state.hand ? { id: state.hand.recipe, remaining: state.hand.remaining, total: state.hand.total, queue: state.hand.queue } : null,
     };
   }
-  function refreshUI() { ui.updateState(state, currentInfo()); }
+  let strokeDirty=false;
+  function refreshUI() { strokeDirty=false; ui.updateState(state, currentInfo()); }
   /** 0..3 from completed mobility techs (jetpack → ion_drive → solar_wing). */
   function flightTierNow(): number {
     if (state.done.includes('solar_wing')) return 3;
@@ -151,6 +156,7 @@ async function boot() {
 
   // ---------- actions ----------
   function toggleBuild(id: BuildingId | undefined) {
+    demolition.close();
     if (!id || !BUILDINGS[id]) return;
     if (stage.mode === 'dyson') setDyson(false);
     clearPlan(); sorting=bridging=false;
@@ -176,16 +182,20 @@ async function boot() {
   }
   function planSummary() {
     if(sorting) return anchor && end ? (state.tiles[coord(anchor)]?.type==='belt'?'进料 ': '出料 ')+coord(anchor)+' → '+coord(end) : '分拣器';
-    if(!anchor) return '选择位置';
+    if(!anchor) return buildMode==='belt'?'传送带蓝图':mode==='batch'?'批量蓝图':'选择位置';
     if(bridging) return '上层 '+DIR_NAMES[beltDir];
     if(buildMode==='miner' && mode!=='batch') {
       const h=harvest(getMap(state),{...anchor,facing:beltDir as Direction});
       return h.ore ? ITEMS[h.ore].name+' ×'+h.cells.length+' · '+Math.round(60*h.rate/0.9)+'/分 · 出口 '+DIR_NAMES[beltDir] : '';
     }
-    return path.length>1 ? '传送带 ×'+path.length : coord(anchor);
+    if((path.length>1 || stopped) && buildMode) return BUILDINGS[buildMode].short+' ×'+path.length+
+      (focus!==null?' · 第 '+(focus+1)+' 台':'')+(stopped?' · '+stopped:'');
+    return coord(anchor);
   }
 
   let painting=false;
+  const snapshot=()=>({anchor,end,path:path.map(c=>({...c})),focus,beltDir,stopped});
+  let beforeStroke:ReturnType<typeof snapshot>|null=null;
   function draw(px:number,py:number,start=false) {
     const t=tileAt(px,py);
     if(!t) return;
@@ -193,31 +203,36 @@ async function boot() {
       if(start && (!anchor || end)) { anchor=t; end=null; }
       else if(anchor) end=t;
     } else if(start || !path.length) {
-      anchor=t; path=[{...t,dir:beltDir as Direction}];
-    } else {
-      for(let i=0;i<64 && path.length<128;i++) {
-        const a=path[path.length-1];
-        if(a.x===t.x && a.y===t.y) break;
-        const dx=((t.x-a.x+MAP_W*1.5)%MAP_W)-MAP_W/2, dy=t.y-a.y;
-        const dir:Direction=Math.abs(dx)>=Math.abs(dy)?(dx>0?1:3):(dy>0?2:0);
-        const next=neighbor(a.x,a.y,dir);
-        if(!next) break;
-        const idx=path.findIndex(c=>coord(c)===coord(next));
-        if(idx>=0) { path.length=idx+1; continue; }
-        a.dir=dir;
-        if(state.tiles[coord(next)]?.type==='belt') { painting=false; break; }
-        path.push({...next,dir});
+      const i=path.findIndex(c=>coord(c)===coord(t));
+      if(i>=0 && path.length>1) {
+        if(buildMode!=='belt') { focus=i; beltDir=path[i].dir; }
+        if(i!==path.length-1) painting=false;
+        stopped='';
+      } else {
+        focus=null; stopped='';
+        anchor=t; path=[{...t,dir:beltDir as Direction}];
       }
+    } else {
+      if(coord(t)===coord(path[path.length-1])) {
+        if(stopped) { stopped=''; strokeDirty=true; }
+        return;
+      }
+      focus=null;
+      stopped=extendStroke(path,t,buildMode==='belt',beltDir as Direction,state);
+      if(buildMode==='belt') beltDir=path[path.length-1].dir;
+      if(stopped==='已接入') painting=false;
     }
-    refreshUI();
+    // Preserve each sample, but perform validation and layout only once per frame.
+    strokeDirty=true;
   }
 
   function onTap(px: number, py: number) {
     if (stage.mode === 'dyson') return;
     const t = tileAt(px, py);
+    if(demolition.active) { demolition.toggle(t ? tileAtPoint(t.x,t.y) : undefined); return; }
     if (bridging) return;
     if (buildMode || sorting) {
-      if(t) { anchor=t; path=[]; refreshUI(); }
+      if(t) { anchor=t; path=[]; focus=null; stopped=''; refreshUI(); }
       return;
     }
     if (!t) { selected = null; refreshUI(); return; }
@@ -228,24 +243,42 @@ async function boot() {
   // ---------- gestures ----------
   const gestures = new Gestures(canvas, {
     onTap,
-    onOrbit: (dx, dy) => { if (stage.mode === 'planet') stage.cam.rotate(dx, dy); },
-    onPinch: (factor) => { if (stage.mode === 'planet') stage.cam.zoomBy(1 / factor); },
-    onWheel: (deltaY) => { if (stage.mode === 'planet') stage.cam.zoomBy(1 + deltaY * 0.0012); },
-    onPaintStart: (x,y)=>{ painting=true; draw(x,y,true); },
+    startBox:(x,y)=>{
+      if(stage.mode!=='planet'||ui.panel||buildMode||sorting) return false;
+      selected=null; refreshUI(); ui.haptic();
+      demolition.start(state,stage,x,y);
+      return true;
+    },
+    moveBox:(x,y)=>demolition.move(x,y),
+    endBox:cancel=>demolition.finish(cancel),
+    onOrbit: (dx, dy) => { if (stage.mode === 'planet' && !demolition.active) stage.cam.rotate(dx, dy); },
+    onPinch: (factor) => { if (stage.mode === 'planet' && !demolition.active) stage.cam.zoomBy(1 / factor); },
+    onWheel: (deltaY) => { if (stage.mode === 'planet' && !demolition.active) stage.cam.zoomBy(1 + deltaY * 0.0012); },
+    onPaintStart: (x,y)=>{ beforeStroke=snapshot(); painting=true; draw(x,y,true); },
     onPaintMove: (x,y)=>{ if(painting) draw(x,y); },
-    onPaintEnd: ()=>{ painting=false; refreshUI(); },
+    onPaintEnd: cancelled=>{
+      if(cancelled && beforeStroke) ({anchor,end,path,focus,beltDir,stopped}=beforeStroke);
+      beforeStroke=null;
+      painting=false;
+      refreshUI();
+    },
     onHover: (px, py) => { if (window.matchMedia('(pointer: fine)').matches) { hoverTile = tileAt(px, py); } },
     onHoverEnd: () => { hoverTile = null; },
-    isPaintMode: () => (sorting || (buildMode==='belt' && !bridging && mode==='precise')) && stage.mode==='planet',
+    isPaintMode: () => (sorting || (!!buildMode && !bridging && (buildMode==='belt'||mode==='batch'))) && stage.mode==='planet',
   });
 
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
     const tg = (e.target as HTMLElement | null)?.tagName; if (tg === 'INPUT' || tg === 'TEXTAREA') return;
+    if(demolition.active) {
+      if(e.code==='Escape') demolition.close();
+      return;
+    }
     if(e.code==='KeyR' && buildMode && !bridging) void onAction('dir-button',String((beltDir+1)%4));
     if (e.code === 'Space') { e.preventDefault(); void onAction('fly'); }
   });
   function setDyson(on: boolean) {
+    demolition.close();
     stage.mode = on ? 'dyson' : 'planet';
     if (on) { exitTool(); selected = null; ui.closePanel(); }
     refreshUI();
@@ -253,6 +286,7 @@ async function boot() {
 
   function applyLoaded(newState: GameState, view?: { yaw: number; pitch: number; dist: number; bx?: number; by?: number }) {
     state = newState;
+    demolition.close();
     exitTool(); copied=null; mode='precise';
     for (const k of Object.keys(lastRecipe)) delete lastRecipe[k as BuildingId];
     state.events = [];
@@ -317,7 +351,17 @@ async function boot() {
       case 'reverse-sorter':
         if(anchor && end) { [anchor,end]=[end,anchor]; refreshUI(); }
         break;
+      case 'cancel-remove': demolition.close(); break;
+      case 'confirm-remove': {
+        const list=demolition.tiles.filter(t=>state.tiles[coord(t)]===t);
+        demolition.close();
+        for(const t of list) remove(state,t.x,t.y);
+        save.markDirty(); ui.haptic(); refreshUI();
+        ui.toast('已拆除 '+list.length+' 格，材料和货物已退回');
+        break;
+      }
       case 'sorter':
+        demolition.close();
         if(stage.mode==='dyson') setDyson(false);
         clearPlan(); buildMode=null; selected=null; bridging=false; sorting=!sorting; refreshUI(); break;
       case 'detach':
@@ -333,11 +377,16 @@ async function boot() {
       case 'place-mode':
         mode = id as BuildMode; clearPlan(); refreshUI(); break;
       case 'nudge':
-        path=[];
+        if(path.length>1) break;
+        path=[]; stopped='';
         if (anchor) anchor = neighbor(anchor.x, anchor.y, Number(id)) ?? anchor;
         refreshUI(); break;
-      case 'quantity':
-        count = Math.max(2, Math.min(12, count + Number(id))); refreshUI(); break;
+      case 'all-drafts': focus=null; refreshUI(); break;
+      case 'undo-cell':
+        path.pop(); focus=null; stopped='';
+        if(!path.length) clearPlan();
+        else if(buildMode==='belt' && path.length>1) beltDir=path[path.length-1].dir=path[path.length-2].dir;
+        refreshUI(); break;
       case 'confirm-line': {
         if(sorting && anchor && end) {
           const r=installSorter(state,coord(anchor),coord(end));
@@ -370,7 +419,10 @@ async function boot() {
         break;
       }
       case 'cancel-build': exitTool(); refreshUI(); break;
-      case 'dir-button': beltDir = Number(id); if(path.length) path[path.length-1].dir=beltDir as Direction; refreshUI(); break;
+      case 'dir-button':
+        beltDir=Number(id);
+        orient(path,buildMode==='belt'?path.length-1:focus,beltDir as Direction);
+        refreshUI(); break;
       case 'research': await doResearch(id!); break;
       case 'paste-recipe':
       case 'recipe': {
@@ -499,7 +551,7 @@ async function boot() {
     clampSelection();
 
     // Third-person movement.
-    if (stage.mode === 'planet' && !paused()) {
+    if (stage.mode === 'planet' && !paused() && !demolition.active) {
       const j = joystick.value;
       stage.updateBot(dtReal, j.active ? j.x : 0, j.active ? j.y : 0, boosting || joystick.boostHeld);
       if (stage.landDenied) { stage.landDenied = false; ui.toast('下方有建筑，先飞开一点再降落', 'warn'); }
@@ -509,12 +561,13 @@ async function boot() {
     }
 
     // the tile grid is only an aid while placing buildings
+    if(strokeDirty) refreshUI();
     const showGhost = (buildMode !== null || sorting) && stage.mode==='planet';
     stage.setGridVisible(showGhost);
     const ghost = showGhost ? anchor ?? hoverTile : null;
     const okGhost = !!ghost && (sorting ? !sortReason() : bridging ? !bridgeReason() :
       planned ? !planned.reason : !!buildMode && canPlace(state,buildMode,ghost.x,ghost.y,beltDir as Direction).ok);
-    stage.render(state, dtReal, { facing:beltDir as Direction, sorting, end, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
+    stage.render(state, dtReal, { removing:demolition.tiles,focus,facing:beltDir as Direction, sorting, end, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
 
     uiAcc += dtReal;
     if (uiAcc >= 0.2) { uiAcc = 0; refreshUI(); }
@@ -538,6 +591,7 @@ async function boot() {
     const { App } = await import('@capacitor/app');
     App.addListener('appStateChange', ({ isActive }) => { if (!isActive) persistNow(); else { lastT = performance.now(); acc = 0; } });
     App.addListener('backButton', () => {
+      if(demolition.active) { demolition.close(); return; }
       if (ui.panel) { ui.closePanel(); return; }
       if (buildMode || sorting) { void onAction(anchor ? 'clear-plan' : 'cancel-build'); return; }
       if (selected) { selected = null; refreshUI(); return; }
