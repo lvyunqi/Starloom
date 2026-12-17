@@ -12,12 +12,31 @@ const point=(a:Cell,h:number)=>new THREE.Vector3(...tilePoint(MAP_W-1-a.x,a.y,h)
 const turn=(a:Cell,d:Direction)=>new THREE.Quaternion(...beltQuat(MAP_W-1-a.x,a.y,(4-d)%4));
 const steel=new THREE.MeshStandardMaterial({color:0x39485e,metalness:0.56,roughness:0.32});
 const trim=new THREE.MeshStandardMaterial({color:0xe3c69a});
-const holo=new THREE.MeshBasicMaterial({color:0x71ffff,toneMapped:false,transparent:true,depthWrite:false,depthTest:false,side:THREE.DoubleSide});
-const arrowShape=new THREE.Shape();
-arrowShape.moveTo(0,2.8);
-for(const [x,y] of [[2.1,.6],[.75,.6],[.75,-2],[-.75,-2],[-.75,.6],[-2.1,.6],[0,2.8]]) arrowShape.lineTo(x,y);
-const projected=new THREE.ShapeGeometry(arrowShape).rotateX(Math.PI/2);
-const square=new THREE.PlaneGeometry(4.6,4.6).rotateX(-Math.PI/2);
+// The local +Z axis always points from the pickup to the delivery foot.
+const film=new THREE.PlaneGeometry(1,1).rotateX(Math.PI/2);
+const flow=new THREE.ShaderMaterial({
+  transparent:true,depthWrite:false,side:THREE.DoubleSide,
+  uniforms:{clock:{value:0}},
+  vertexShader:`
+    varying vec2 v;
+    void main(){
+      v=uv;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }`,
+  fragmentShader:`
+    uniform float clock;
+    varying vec2 v;
+    void main(){
+      float side=abs(v.x*2.-1.);
+      float phase=fract(2.*v.y+side*.14-clock*1.55);
+      float pulse=pow(phase,3.)*(1.-smoothstep(.9,1.,phase));
+      float edge=1.-smoothstep(.72,1.,side);
+      vec3 tint=mix(vec3(.015,.18,.23),vec3(.38,1.,.94),pulse);
+      gl_FragColor=vec4(tint,.93*edge);
+      #include <colorspace_fragment>
+    }`
+});
+const square=new THREE.PlaneGeometry(3.8,3.8).rotateX(-Math.PI/2);
 const plate=new THREE.MeshBasicMaterial({transparent:true,depthTest:false,depthWrite:false,toneMapped:false,side:THREE.DoubleSide,opacity:.86});
 
 export class PortHints {
@@ -29,7 +48,7 @@ export class PortHints {
     this.group.add(this.pads);
   }
   update(s:GameState,type:string,x:number,y:number,a:Cell|undefined,b:Cell|undefined,time:number) {
-    holo.opacity=.83+.16*Math.sin(5*time);
+    flow.uniforms.clock.value=time;
     this.group.visible=type==='sorter'||type==='belt';
     if(!this.group.visible) {this.key='';return;}
     x=Math.round(x);y=Math.round(y);
@@ -54,7 +73,7 @@ export class PortHints {
           const active=type==='sorter'?selected && port(t,selected).id===p.id:
             [a,b].some(c=>c && wrap(p.x+dx)===c.x && p.y+dy===c.y);
           const pad=socket(t,outer);
-          const shift=t.wide?.18:.61;
+          const shift=t.wide ? .3 : .61;
           dummy.position.copy(point({x:pad.x+dx*shift,y:pad.y+dy*shift},2.6));
           dummy.quaternion.copy(turn(t,0));
           dummy.scale.setScalar(active?1.22:1);
@@ -157,10 +176,10 @@ export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material) {
     foot.position.set(0,-1,side*(length/2-0.8));
     foot.scale.set(3.7,3,1.45);
   }
-  const arrow=mesh(pivot,projected,holo);
-  arrow.position.set(0,3,0);
-  arrow.scale.setScalar(Math.min(1.45,length/6));
-  arrow.renderOrder=18;
+  const strip=mesh(pivot,film,flow);
+  strip.scale.set(2.2,1,Math.max(.4,length-2.8));
+  strip.position.y=.44;
+  strip.renderOrder=14;
 }
 
 export class Blueprint {

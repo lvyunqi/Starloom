@@ -216,8 +216,14 @@ async function boot() {
   const snapshot=()=>({anchor,end,fromMachine,toMachine,path:path.map(c=>({...c})),focus,beltDir,height,stopped});
   let beforeStroke:ReturnType<typeof snapshot>|null=null;
   function draw(px:number,py:number,start=false) {
-    const t=tileAt(px,py);
+    let t=tileAt(px,py);
     if(!t) return;
+    const first=path[0];
+    if(!start && !dragOrigin && buildMode==='belt' && first?.feed!==undefined && path.length===1) {
+      const dx=offset(first.x,t.x),dy=t.y-first.y;
+      const [fx,fy]=[[0,-1],[1,0],[0,1],[-1,0]][first.feed];
+      if(dx*fx+dy*fy<0 && (dx*fy || dy*fx)) t=fx?{x:first.x,y:t.y}:{x:t.x,y:first.y};
+    }
     const hit=owner(state,t,start?undefined:path.at(-1));
     const belt=buildMode==='belt';
     const r=buildMode?radius(buildMode):0;
