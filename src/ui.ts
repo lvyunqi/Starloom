@@ -188,13 +188,14 @@ export class UI {
       ? '按住并拖动铺传送带 · 点方向键切换朝向 · 松手结束'
       : info.guide;
     const building = (info.buildMode || info.sorting) && !info.dysonMode;
+    this.root.classList.toggle('planning',!!building);
     const arrows = (action: string) => DIR_NAMES.map((name, d) =>
       '<button data-action="' + action + '" data-id="' + d + '" class="' + (action === 'dir-button' && d === info.beltDir ? 'on' : '') + '">' + name + '</button>').join('');
     const modes = ['precise', 'batch'].map((m, i) =>
       '<button class="mode ' + (info.mode === m ? 'on' : '') + '" data-action="place-mode" data-id="' + m + '">' + ['单格','批量'][i] + '</button>').join('');
     const batch = info.mode === 'batch' && !info.sorting && !info.bridging;
     const guideHtml = building ? '<span class="dirs">' + (info.sorting ? '分拣器 · 铁锭 1　齿轮 1' : info.bridging ? '跨线桥' :
-        modes + arrows('dir-button') + '<button data-action="dir-button" title="旋转" data-id="' + (info.beltDir+1)%4 + '">↻</button>') +
+        modes + arrows('dir-button')) +
       '<button data-action="cancel-build" class="x" title="退出建造">✕</button></span>' : '<span class="gt">' + esc(g) + '</span>';
     if (this.guideEl.dataset.sig !== guideHtml) { this.guideEl.dataset.sig = guideHtml; this.guideEl.innerHTML = guideHtml; }
     this.guideEl.classList.toggle('hidden', info.dysonMode || !g);
@@ -204,9 +205,12 @@ export class UI {
     plan.classList.toggle('hidden', !show);
     if (show) {
       const a = info.anchor;
-      const controls = '<div class="dirs">' +
-        (batch ? '<button data-action="quantity" data-id="-1">−</button><b>' + info.count + '</b><button data-action="quantity" data-id="1">+</button>' : '') +
-        (a ? (info.sorting || info.bridging || info.pathCount>1 ? '' : arrows('nudge')) + '<button class="mode" data-action="clear-plan">取消</button><button class="mode on" data-action="confirm-line"' + (info.reason ? ' disabled' : '') + '>确认</button>' : '') + '</div>';
+      const left = (batch ? '<button data-action="quantity" data-id="-1">−</button><b>' + info.count + '</b><button data-action="quantity" data-id="1">+</button>' : '') +
+        (a && !info.sorting && !info.bridging && info.pathCount<=1 ? arrows('nudge') : '');
+      const rotate=info.bridging?'':info.sorting?'<button data-action="reverse-sorter" title="交换起点和终点">⇄</button>':
+        '<button data-action="dir-button" title="旋转" data-id="' + (info.beltDir+1)%4 + '">↻</button>';
+      const controls='<div class="dirs shift">'+left+'</div><div class="dirs commit">'+rotate+
+        (a?'<button class="mode" data-action="clear-plan">取消</button><button class="mode on" data-action="confirm-line"' + (info.reason ? ' disabled' : '') + '>确认</button>':'')+'</div>';
       if (plan.dataset.sig !== controls) {
         plan.dataset.sig = controls;
         plan.innerHTML = '<span></span>' + controls;

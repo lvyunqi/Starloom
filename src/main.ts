@@ -314,6 +314,9 @@ async function boot() {
         selected = { x: t.x, y: t.y };
         refreshUI(); break;
       }
+      case 'reverse-sorter':
+        if(anchor && end) { [anchor,end]=[end,anchor]; refreshUI(); }
+        break;
       case 'sorter':
         if(stage.mode==='dyson') setDyson(false);
         clearPlan(); buildMode=null; selected=null; bridging=false; sorting=!sorting; refreshUI(); break;

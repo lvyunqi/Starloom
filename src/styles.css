@@ -446,6 +446,29 @@ svg.ico { display: inline-block; width: 1.5em; height: 1.5em; vertical-align: -0
 #issues span { grid-row:2; color:#d8e4f0; }
 #issues em { grid-column:2; grid-row:1/3; align-self:center; color:#8edfff; font-style:normal; }
 #issues button:hover { background:#17334a; }
+#ui.planning #actions, #ui.planning #speed { display:none; }
+#ui.planning #plan {
+  pointer-events:none; display:flex; align-items:end; justify-content:space-between;
+  left:calc(10px + var(--sal)); right:calc(10px + var(--sar)); transform:none;
+  background:transparent; border:0; width:auto; bottom:calc(80px + var(--sab));
+}
+#plan .dirs:not(:empty), #plan > span {
+  border:1px solid #45627e; padding:4px; background:#071627ee; border-radius:8px;
+}
+#plan > span { position:absolute; right:4px; bottom:100%; padding:5px 10px; color:#a8ecff; font-size:12px; }
+#plan.blocked > span { color:#ffa599; border-color:#874955; }
+#plan .dirs { pointer-events:auto; }
+#plan .dirs button { height:44px; min-width:43px; font-size:18px; }
+#plan .commit .mode { font-size:14px; min-width:58px; }
+#plan .commit button.on { min-width:74px; font-weight:bold; }
+#plan .dirs button:active, #guide .dirs button:active { transform:scale(.92); }
+#auto-place { min-height:40px; font-size:13px; padding:6px 10px; color:#adf2ff; border-radius:8px; }
+#auto-place b { font-size:18px; }
+@media(max-width:600px) {
+  #plan .dirs button { min-width:35px; height:38px; }
+  #plan .shift { flex-wrap:wrap; max-width:168px; }
+  #plan .commit button.on { min-width:54px; }
+}
 #guide.placing ~ #toast { top:calc(var(--sat) + 80px); }
 #guide:not(.placing) .gt { white-space:normal; line-height:1.4; }
 @media (max-width:700px) {

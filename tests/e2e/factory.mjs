@@ -115,6 +115,14 @@ try {
   await p.setViewportSize({width:844,height:390});
   await p.waitForTimeout(600);
   await shot('crossing-phone');
+  const markerState = ()=>p.evaluate(()=>{
+    const m=window.__starloom.stage.markers;
+    return [m.children[0].count,m.children[1].count,m.children[1].instanceMatrix.array[0]];
+  });
+  const frame=await markerState();
+  assert.ok(frame[0]>0 && frame[1]>0);
+  await p.waitForTimeout(400);
+  assert.notEqual(frame[2],(await markerState())[2]);
   await tap('build-button','miner');
   await tap('dir-button','1');
   const aim=async (x,y)=>{
@@ -128,6 +136,11 @@ try {
   await aim(18,21);
   console.log(await p.locator('#plan').innerText());
   await shot('fan');
+  await p.setViewportSize({width:640,height:320});
+  await shot('compact');
+  const confirmBox=await p.locator('[data-action=confirm-line]').boundingBox();
+  assert.ok(confirmBox.x+confirmBox.width<=640 && confirmBox.height>=40);
+  await p.setViewportSize({width:844,height:390});
   await tap('confirm-line');
   assert.equal(await p.evaluate(()=>window.__starloom.state.tiles['18,21'].type),'miner');
   await tap('cancel-build');

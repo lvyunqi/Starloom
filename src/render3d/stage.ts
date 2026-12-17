@@ -1,5 +1,6 @@
 // Three.js stage (v2): a whole-sphere planet with a third-person engineer robot, PBR materials, bloom lighting.
 import { Blueprint, arm } from './planning';
+import { OreMarkers } from './oreMarkers';
 import { junction, accepts, connections, entries, outputs, track } from '../game/logistics';
 import { BELT_SPEED } from '../game/data';
 import type { BeltTile, Direction, Tile } from '../game/types';
@@ -117,6 +118,7 @@ export class Stage {
   private itemDummy = new THREE.Object3D();
   private itemColor = new THREE.Color();
   private preview = new Blueprint();
+  private markers=new OreMarkers();
   private arms=new THREE.Group();
   private merges=new Set<BeltTile>();
   private ghostRing!: THREE.Mesh; private ghostTile!: THREE.Mesh; private ghostModel!: THREE.Mesh;
@@ -457,7 +459,8 @@ export class Stage {
     this.portMeshes = [];
     this.arms.clear();
     this.merges.clear();
-    if(!this.arms.parent) this.scene.add(this.arms,this.preview.group);
+    if(!this.arms.parent) this.scene.add(this.arms,this.preview.group,this.markers);
+    this.markers.rebuild(state);
     this.ports = [];
     this.defaultEntry.clear();
     if (this.beltMesh) { this.scene.remove(this.beltMesh); this.beltMesh.geometry.dispose(); this.beltMesh = null; }
@@ -565,6 +568,7 @@ export class Stage {
 
   private updateWeather(state: any, dt: number) {
     this.clock += dt;
+    this.markers.animate(state.time);
     if (this.beltDeckTex) this.beltDeckTex.offset.y = -(state.time * BELT_SPEED % 1);
     this.portTimer -= dt;
     const ports = this.portMeshes[0];
