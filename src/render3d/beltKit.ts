@@ -6,6 +6,7 @@ import type { GameState, BeltTile } from '../game/types';
 import { TILE_ALT } from './geoKit';
 
 export function elevation(b: BeltTile, p: number) {
+  if(b.level||b.rise) return 6*((b.level??0)+((b.rise??b.level??0)-(b.level??0))*p*p*(3-2*p));
   return b.elevated ? 4.4 * Math.sin(Math.PI * p) ** 2 : 0;
 }
 
@@ -32,16 +33,16 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     const inputs=entries(state,b);
     inputs.forEach((from, layer) => {
       if (inputs.length>1 && layer>0) {
-        strip(2,p=>({...junction(b,from,p*0.4999),h:0}),layer);
+        strip(6,p=>({...junction(b,from,p*0.4999),h:elevation(b,p*0.4999)}),layer);
         return;
       }
-      strip(b.elevated ? 16 : (from + 2) % 4 === b.dir ? 3 : 10, p => ({
+      strip(b.elevated || b.rise!==undefined ? 16 : (from + 2) % 4 === b.dir ? 3 : 10, p => ({
         ...track(b, from, p), h: elevation(b, p)
       }), layer);
     });
   }
   if(includeLinks) for (const links of connections(state).outgoing.values()) for (const {source:a,target:b,entry,sorter} of links) {
-    if(sorter || !belts.includes(b as BeltTile)) continue;
+    if(sorter || !belts.includes((a.type==='belt'?a:b) as BeltTile)) continue;
     const d = DIRS[entry];
     let x = a.x, y = a.y, tx = b.x, ty = b.y;
     if (tx - x > MAP_W/2) tx -= MAP_W;

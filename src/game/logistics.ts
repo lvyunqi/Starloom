@@ -1,4 +1,5 @@
 import { socket,offset } from './layout';
+import { canReturn,bins,receiving,used,BOX } from './inventory';
 import { harvest } from './mining';
 import { BELT_GAP, BELT_SPEED, DIRS, EJECTOR_CAP, MACHINE_IN_CAP, MAP_W, MAP_H, RECIPES } from './data';
 import type { BeltTile, Direction, GameState, ItemId, Tile } from './types';
@@ -11,6 +12,7 @@ export function adjacent(s: GameState, t: Tile, d: number) {
 
 export function accepts(t: Tile, item?: ItemId) {
   if (t.type === 'depot') return true;
+  if(t.type==='storage') return item?!!receiving(t,item):bins(t).some(b=>used(b)<BOX);
   if (t.type === 'ejector') return (!item || item === 'solar_sail') && (t.inbuf.solar_sail ?? 0) < EJECTOR_CAP;
   if (!('recipe' in t) || !t.recipe) return false;
   const r = RECIPES[t.recipe];
@@ -19,6 +21,7 @@ export function accepts(t: Tile, item?: ItemId) {
 }
 
 export function outputs(s: GameState, t: Tile): ItemId[] {
+  if(t.type==='storage') return bins(t).flatMap(bin=>Object.keys(bin).filter(k=>bin[k as ItemId]) as ItemId[]);
   if (t.type === 'miner') {
     const ore = s._map && harvest(s._map,t).ore;
     return ore ? [ore] : [];
@@ -27,6 +30,11 @@ export function outputs(s: GameState, t: Tile): ItemId[] {
   return [];
 }
 
+export function paths(b:BeltTile) {return [b,...b.decks??[],...b.bridge?[b.bridge]:[]];}
+export function downstream(b:BeltTile,cell:BeltTile) {
+  if(cell.bridge) return (b.rise??b.level??0)===0 ? lane(cell,b.dir) : undefined;
+  return paths(cell).find(t=>(t.level??0)===(b.rise??b.level??0));
+}
 export function entries(s: GameState, b: BeltTile) {
   if (b.elevated || b.bridge) return [(b.dir + 2) % 4 as Direction];
   const dirs: Direction[] = [];
@@ -34,7 +42,7 @@ export function entries(s: GameState, b: BeltTile) {
   for (const i of [2, 1, 3]) {
     const d = (b.dir + i) % 4 as Direction;
     const n = adjacent(s, b, d);
-    if ((n?.type === 'belt' && n.dir === (d + 2) % 4) || feeds.some(f => f.source.type === 'miner' && f.entry === d)) dirs.push(d);
+    if ((n?.type === 'belt' && paths(n).some(t=>t.dir===(d+2)%4 && (t.rise??t.level??0)===(b.level??0))) || feeds.some(f => f.source.type === 'miner' && f.entry === d)) dirs.push(d);
   }
   if (dirs.length > 1 && !dirs.includes((b.dir+2)%4 as Direction)) dirs.unshift((b.dir+2)%4 as Direction);
   return dirs.length ? dirs : [(b.dir + 2) % 4 as Direction];
@@ -49,6 +57,7 @@ export function lane(b: BeltTile, dir: number) {
 export function portBudget(t: Tile) {
   if (t.type === 'miner') return { inputs: 0, outputs: 1 };
   if (t.type === 'depot') return { inputs: 4, outputs: 0 };
+  if (t.type === 'storage') return { inputs: 4, outputs: 4 };
   if (t.type === 'ejector') return { inputs: 1, outputs: 0 };
   const r = 'recipe' in t && t.recipe && RECIPES[t.recipe];
   if (!r) return { inputs: 0, outputs: 0 };
@@ -73,29 +82,34 @@ export function sorterError(s:GameState, from:string, to:string) {
       return other && socket(t,other).id===port.id;
     })) return '接口已占用';
   }
+  if ((a.type==='belt'&&(a.level||a.rise))||(b.type==='belt'&&(b.level||b.rise))) return '分拣器只能接地面带';
+  if (a.type==='storage'||b.type==='storage') return '储存箱四边中央直接接带';
   if (a.type==='miner' || b.type==='miner') return '采矿机只从固定出口直连传送带';
   if (a.type==='belt' && b.type==='belt') return '至少一端需要建筑';
   if (s.sorters?.some(f=>f.from===from && f.to===to || f.from===to && f.to===from)) return '已有分拣器';
   if (a.type!=='belt' && (s.sorters?.filter(f=>f.from===from).length ?? 0)>=portBudget(a).outputs) return '起点无可用出口';
   if (b.type!=='belt' && (s.sorters?.filter(f=>f.to===to).length ?? 0)>=portBudget(b).inputs) return '终点无可用入口';
   if (a.type!=='belt' && b.type!=='belt' && !outputs(s,a).some(id=>b.type==='depot'||(b.type==='ejector'?id==='solar_sail':'recipe' in b && b.recipe && RECIPES[b.recipe].in[id]))) return '两端配方不匹配';
+  if(s.kits) return s.kits.sorter?'':'请先制造分拣器';
   if (!s.inv.gear || !s.inv.iron_ingot) return '需要齿轮和铁锭各 1';
   return '';
 }
 export function installSorter(s:GameState,from:string,to:string) {
   const reason=sorterError(s,from,to);
   if(reason) return {ok:false,reason};
-  s.inv.gear!--; s.inv.iron_ingot!--;
+  if(s.kits) s.kits.sorter!--; else { s.inv.gear!--; s.inv.iron_ingot!--; }
   (s.sorters ??= []).push({from,to});
   invalidateLinks(s);
   return {ok:true};
 }
 export function detachSorter(s:GameState,index:number) {
-  if(!s.sorters?.[index]) return;
+  if(!s.sorters?.[index] || !canReturn(s,{sorter:1})) return false;
   s.sorters.splice(index,1);
+  if(s.kits) {s.kits.sorter=(s.kits.sorter??0)+1;invalidateLinks(s);return true;}
   s.inv.gear=(s.inv.gear ?? 0)+1;
   s.inv.iron_ingot=(s.inv.iron_ingot ?? 0)+1;
   invalidateLinks(s);
+  return true;
 }
 
 export interface Link { sorter?:boolean; source: Tile; target: Tile; entry: Direction }
@@ -119,10 +133,17 @@ export function connections(s: GameState): Network {
     incoming.get(target)!.push(link);
   }
   for (const source of Object.values(s.tiles)) {
+    if(source.type==='storage') for(const d of [0,1,2,3] as Direction[]) {
+      const [dx,dy]=DIRS[d];
+      const b=s.tiles[((source.x+dx*2+MAP_W)%MAP_W)+','+(source.y+dy*2)];
+      if(b?.type!=='belt'||b.level||b.rise) continue;
+      if(b.dir===d) connect({source,target:b,entry:(d+2)%4 as Direction});
+      if(b.dir===(d+2)%4) connect({source:b,target:source,entry:d});
+    }
     if(source.type!=='miner') continue;
     const d=source.facing ?? 1;
     const target=adjacent(s,source,d);
-    if(target?.type==='belt' && lane(target,d).dir===d) connect({source,target:lane(target,d),entry:(d+2)%4 as Direction});
+    if(target?.type==='belt' && !target.level && !target.rise && lane(target,d).dir===d) connect({source,target:lane(target,d),entry:(d+2)%4 as Direction});
   }
   for (const f of s.sorters ?? []) {
     const source=s.tiles[f.from], target=s.tiles[f.to];

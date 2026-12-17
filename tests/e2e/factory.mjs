@@ -17,6 +17,7 @@ try {
   const tap = (a, id) => p.locator('[data-action="'+a+'"]'+(id ? '[data-id="'+id+'"]':'')).first().tap();
   await p.goto('http://127.0.0.1:4182/');
   await tap('close-panel');
+  await p.evaluate(()=>Object.assign(window.__starloom.state.kits,{smelter:4,miner:2,belt:60,sorter:4}));
   await tap('build-button','smelter');
   await tap('place-mode','batch');
   const pos = (x,y) => p.evaluate(([x,y])=>window.__starloom.stage.projectDir(x,y),[x,y]);
@@ -26,7 +27,7 @@ try {
   });
   await p.waitForTimeout(500);
   const center={x:25,y:70};
-  const begin=await pos(23,70), mid=await pos(25,70), last=await pos(27,70);
+  const begin=await pos(21,70), mid=await pos(25,70), last=await pos(29,70);
   console.log('Projected',center,begin,mid,last);
   await p.mouse.move(begin.px,begin.py);
   await p.mouse.down();
@@ -36,9 +37,9 @@ try {
   assert.equal(await p.evaluate(()=>window.__starloom.ui.info.pathCount),3);
   const shift=await pos(26,70);
   await p.mouse.move(mid.px,mid.py); await p.mouse.down(); await p.mouse.move(shift.px,shift.py); await p.mouse.up();
-  assert.equal(await p.evaluate(()=>window.__starloom.ui.info.anchor.x),24);
+  assert.equal(await p.evaluate(()=>window.__starloom.ui.info.anchor.x),22);
   await p.mouse.down(); await p.mouse.move(mid.px,mid.py); await p.mouse.up();
-  assert.equal(await p.evaluate(()=>window.__starloom.ui.info.anchor.x),23);
+  assert.equal(await p.evaluate(()=>window.__starloom.ui.info.anchor.x),21);
   await tap('dir-button','2');
   await p.touchscreen.tap(mid.px,mid.py);
   assert.equal(await p.evaluate(()=>window.__starloom.ui.info.focus),1);
@@ -52,7 +53,7 @@ try {
   assert.deepEqual(await p.evaluate(()=>Object.values(window.__starloom.state.tiles).filter(t=>t.type==='smelter').map(t=>t.facing)),[2,3,2]);
   await tap('place-mode','precise');
   await p.touchscreen.tap(420,201);
-  await tap('nudge','1');
+  await tap('dir-button');
   await shot('precise');
   assert.equal(await p.locator('.chart-icon').isVisible(), true);
   await tap('clear-plan');
@@ -86,30 +87,30 @@ try {
   };
   await trace([[24,72],[25,72],[25,71]]);
   await shot('live-port');
-  assert.match(await p.locator('#plan').innerText(),/南2口进料/);
   assert.deepEqual(await inventory(),stock);
   const beforeLink=await p.evaluate(()=>structuredClone(window.__starloom.state));
-  await trace([[24,72],[26,72]]);
+  await tap('confirm-line');
+  assert.equal(await p.evaluate(()=>window.__starloom.state.sorters?.length??0),0);
+  await tap('sorter');
+  await trace([[25,72],[25,70]]);
   await shot('moved-port');
   await tap('confirm-line');
-  assert.deepEqual(await p.evaluate(()=>window.__starloom.state.sorters),[{from:'27,72',to:'27,70'}]);
+  assert.deepEqual(await p.evaluate(()=>window.__starloom.state.sorters),[{from:'25,72',to:'25,70'}]);
   await p.evaluate(s=>window.__starloom.applyLoaded(s),beforeLink);
-  await tap('build-button','belt');
-  await tap('cancel-build');
-  const select = offset => p.evaluate(([a,i]) => window.__starloom.select((a.x+2*i)%320,a.y),[anchor,offset]);
+  const select = offset => p.evaluate(([a,i]) => window.__starloom.select((a.x+4*i)%320,a.y),[anchor,offset]);
   await select(0);
   await tap('recipe','smelt_copper');
   await tap('copy-recipe');
   await select(1);
   await shot('paste');
   await tap('paste-recipe');
-  assert.equal(await p.evaluate(a=>window.__starloom.state.tiles[((a.x+2)%320)+','+a.y].recipe,anchor),'smelt_copper');
+  assert.equal(await p.evaluate(a=>window.__starloom.state.tiles[((a.x+4)%320)+','+a.y].recipe,anchor),'smelt_copper');
   await tap('close-inspector');
   const saved=await p.evaluate(()=>structuredClone(window.__starloom.state));
   await group();
   await tap('confirm-remove');
   assert.equal(await p.evaluate(()=>window.__starloom.state.stats.removed),3);
-  assert.equal((await inventory()).iron_ingot,stock.iron_ingot+30);
+  assert.equal((await inventory()).iron_ingot,stock.iron_ingot);
   await p.evaluate(s=>window.__starloom.applyLoaded(s),saved);
   await p.evaluate(a=>{
     const g = window.__starloom;
@@ -117,8 +118,8 @@ try {
     s.tiles['1,1'] = {type:'wind',x:1,y:1};
     s.tiles['1,2'] = {type:'wind',x:1,y:2};
     s.tiles[a.x+','+a.y].outbuf = {copper_ingot:16};
-    s.tiles[((a.x+2)%320)+','+a.y].inbuf = {copper_ore:8};
-    s.tiles[((a.x+2)%320)+','+a.y].progress = 0.99;
+    s.tiles[((a.x+4)%320)+','+a.y].inbuf = {copper_ore:8};
+    s.tiles[((a.x+4)%320)+','+a.y].progress = 0.99;
     for (const [x,y,dir] of [[22,20,2],[22,21,1],[23,21,1],[24,21,1],[25,21,2],[25,22,2]]) {
       s.tiles[x+','+y]={type:'belt',x,y,dir,items:x===22?[{id:'copper_ingot',p:0.2}]:[]};
     }
@@ -194,7 +195,7 @@ try {
   await p.waitForTimeout(400);
   assert.notEqual(frame[2],(await markerState())[2]);
   await tap('build-button','miner');
-  await tap('dir-button','1');
+  while(await p.evaluate(()=>window.__starloom.ui.info.beltDir!==1)) await tap('dir-button');
   const aim=async (x,y)=>{
     const a=await position(x,y);
     await p.touchscreen.tap(a.px,a.py);

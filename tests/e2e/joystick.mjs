@@ -20,6 +20,7 @@ try {
   await p.goto('http://127.0.0.1:4183');
   await p.locator('[data-action=close-panel]').tap();
   await p.evaluate(()=>{
+    window.__starloom.state.kits.wind=1;
     window.contacts=[];
     for (const event of ['pointerdown','pointerup','lostpointercapture','pointercancel'])
       document.addEventListener(event,e=>window.contacts.push([event,e.pointerId,e.target.id||e.target.tagName]),true);

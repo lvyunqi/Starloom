@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { address,mounting as socket } from '../game/layout';
-import { buildDeck } from './beltKit';
-import { adjacent, entries, track, connections } from '../game/logistics';
+import { buildDeck,elevation } from './beltKit';
+import { downstream, adjacent, entries, track, connections } from '../game/logistics';
 import type { BeltTile, Tile } from '../game/types';
 import { TILE_ALT } from './geoKit';
 import { MAP_W, DIRS, type Direction, type GameState } from '../game';
@@ -27,6 +27,7 @@ function mesh(parent:THREE.Object3D,geo:THREE.BufferGeometry,material:THREE.Mate
 export class RemovalPreview {
   group=new THREE.Group();
   private previous:Tile[]=[];
+  private shift='';
   private deck?:THREE.BufferGeometry;
   private red=new THREE.MeshBasicMaterial({color:0xff152c,transparent:true,opacity:.56,depthTest:false,depthWrite:false});
   private cross:THREE.SpriteMaterial;
@@ -42,23 +43,35 @@ export class RemovalPreview {
     ctx.strokeStyle='#ff3646'; ctx.lineWidth=11; ctx.stroke();
     this.cross=new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),depthTest:false,depthWrite:false,transparent:true});
   }
-  update(s:GameState,tiles:Tile[],bodies:Record<string,THREE.BufferGeometry>,scale:(type:string)=>number) {
-    if(tiles.length===this.previous.length && tiles.every((t,i)=>this.previous[i]===t)) return;
+  update(s:GameState,tiles:Tile[],bodies:Record<string,THREE.BufferGeometry>,scale:(type:string)=>number,delta?:Cell,valid=true,stacking=false) {
+    const shift=JSON.stringify([delta,valid,stacking,tiles.map(t=>t.type==='storage'?t.stacked:t.type==='belt'?[t.dir,t.bridge?.dir]:t.facing)]);
+    if(shift===this.shift && tiles.length===this.previous.length && tiles.every((t,i)=>this.previous[i]===t)) return;
+    this.shift=shift;
+    this.red.color.setHex(delta&&valid?0x26ff9e:0xff152c);
     this.previous=tiles.slice();
     this.group.clear();
     this.deck?.dispose();
     this.deck=undefined;
     const belts:BeltTile[]=[];
-    for(const t of tiles) {
+    for(const original of tiles) {
+      const t=delta?{...original,x:(original.x+delta.x+MAP_W)%MAP_W,y:original.y+delta.y}:original;
       if(t.type==='belt') {
         belts.push(t);
-        if(t.bridge) belts.push(t.bridge);
+        for(const extra of [...t.decks??[],...t.bridge?[t.bridge]:[]]) belts.push({...extra,x:t.x,y:t.y});
       } else if(bodies[t.type]) {
         const body=mesh(this.group,bodies[t.type],this.red);
         body.position.copy(point(t,TILE_ALT));
         body.quaternion.copy(turn(t,t.facing??1));
         body.scale.setScalar(t.type==='wind'?1:scale(t.type));
+        if(stacking && t.type==='storage') {
+          body.position.copy(point(t,TILE_ALT+10.3*((t.stacked??0)+1)));
+        } else if(t.type==='storage') for(let i=1;i<=(t.stacked??0);i++){
+          const layer=body.clone();
+          layer.position.copy(point(t,TILE_ALT+10.3*i));
+          this.group.add(layer);
+        }
       }
+      if(delta) continue;
       const mark=new THREE.Sprite(this.cross);
       mark.position.copy(point(t,t.type==='belt'?2:5));
       mark.scale.setScalar(6);
@@ -110,8 +123,8 @@ export class Blueprint {
     this.deck?.dispose();
     this.deck=undefined;
     if(!cells.length) return;
-    const color=ok?0x299cff:0xff3042;
-    this.mat.color.setHex(color); this.fill.color.setHex(color); this.edge.color.setHex(ok?0x74eaff:0xff5151);
+    const color=ok?0x24ed8d:0xff3042;
+    this.mat.color.setHex(color); this.fill.color.setHex(color); this.edge.color.setHex(ok?0x82ffbb:0xff5151);
     if(type==='belt') {
       const temp={...s,tiles:{...s.tiles}};
       const belts:BeltTile[]=cells.map(c=>({...c,type:'belt',items:[]}));
@@ -123,8 +136,10 @@ export class Blueprint {
       };
       for(const b of belts) {
         const n=adjacent(temp,b,b.dir);
-        if(n?.type==='belt' && s.tiles[address(n)] && n.dir!==(b.dir+2)%4) {affected.add(n);mark(n);}
-        if(connections(temp).incoming.get(b)?.some(l=>l.source.type==='miner')) mark(b);
+        const link=n?.type==='belt' && downstream(b,n);
+        if(link && s.tiles[address(link)] && link.dir!==(b.dir+2)%4) {affected.add(link);mark(link);}
+        const network=connections(temp);
+        if(network.incoming.get(b)?.some(l=>!l.sorter) || network.outgoing.get(b)?.some(l=>!l.sorter)) mark(b);
       }
       for(const link of links) {
         const a=temp.tiles[link.from],b=temp.tiles[link.to];
@@ -140,9 +155,9 @@ export class Blueprint {
       for(const b of belts) {
         const mid=track(b,entries(temp,b)[0],0.5);
         const arrow=mesh(this.group,triangle,this.edge);
-        arrow.position.copy(point(mid,2));
+        arrow.position.copy(point(mid,2+elevation(b,.5)));
         arrow.up.copy(arrow.position).normalize();
-        arrow.lookAt(point({x:mid.x+mid.dx*.1,y:mid.y+mid.dy*.1},2));
+        arrow.lookAt(point({x:mid.x+mid.dx*.1,y:mid.y+mid.dy*.1},2+elevation(b,.5)));
         arrow.renderOrder=13;
       }
       return;
@@ -181,17 +196,18 @@ export class Blueprint {
         const socket=mesh(base,block,this.edge);
         socket.position.set(0,2.2,5); socket.scale.set(5,0.55,0.65);
       } else if(type!=='wind' && type!=='solar') {
-        if(type==='smelter') {
+        if(type==='smelter'||type==='assembler'||type==='storage') {
+          const half=type==='assembler'?20:10;
           for(const [x,z] of DIRS) {
             const border=mesh(base,block,this.edge);
-            border.position.set(x*10,.1,z*10);
-            border.scale.set(x?.26:20,.15,z?.26:20);
+            border.position.set(x*half,.1,z*half);
+            border.scale.set(x?.26:half*2,.15,z?.26:half*2);
           }
         }
-        for(const [x,z] of DIRS) for(const lane of [-1,0,1]) {
+        for(const [x,z] of DIRS) for(const lane of type==='storage'?[0]:[-1,0,1]) {
           const slot=mesh(base,block,this.edge);
-          const w=type==='smelter'?8:10;
-          slot.position.set(w*(x+lane*z),1,w*(-z+lane*x));
+          const w=type==='smelter'||type==='storage'?8:type==='assembler'?17:10;
+          slot.position.set(w*x+9*lane*z,1,-w*z+9*lane*x);
           slot.scale.set(x?1:3,1,z?1:3);
         }
       }

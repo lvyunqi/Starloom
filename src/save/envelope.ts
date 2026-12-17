@@ -1,6 +1,7 @@
 // Save envelope: format, creation, validation and summaries. Pure logic (no DOM).
 import type { GameState } from '../game/types';
-import { MAP_W, MAP_H } from '../game/data';
+import { isKit,used,BOX } from '../game/inventory';
+import { HAND_RECIPES, ITEMS, MAP_W, MAP_H } from '../game/data';
 
 export const SAVE_FORMAT = 'starloom-save';
 export const SAVE_VERSION = 1;
@@ -46,6 +47,8 @@ export function validateEnvelope(raw: unknown): ValidationResult {
   for (const [k, v] of Object.entries(g.inv)) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return { ok: false, reason: '库存数据无效：' + k };
   }
+  if(g.kits!==undefined && (!isObj(g.kits)||Object.entries(g.kits).some(([id,n])=>!isKit(id)||typeof n!=='number'||!Number.isSafeInteger(n)||n<0))) return {ok:false,reason:'设备库存无效'};
+  if(g.jobs!==undefined && (!Array.isArray(g.jobs)||g.jobs.some(j=>!isObj(j)||typeof j.id!=='string'||(!isKit(j.id)&&!HAND_RECIPES.some(r=>r.id===j.id))||typeof j.left!=='number'||typeof j.duration!=='number'||j.left<0||j.left>j.duration))) return {ok:false,reason:'制造队列无效'};
   if (!isObj(g.tiles)) return { ok: false, reason: '存档缺少建筑数据' };
   for (const [k, t] of Object.entries(g.tiles)) {
     if (!isObj(t)) return { ok: false, reason: '建筑数据无效：' + k };
@@ -56,20 +59,35 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     if (t.x < 0 || t.x >= MAP_W || t.y < 0 || t.y >= MAP_H || !Number.isInteger(t.x) || !Number.isInteger(t.y)) return { ok: false, reason: '建筑坐标越界：' + k };
     const type = t.type as string;
     if (t.facing !== undefined && (typeof t.facing!=='number' || ![0,1,2,3].includes(t.facing))) return {ok:false,reason:'建筑朝向无效'};
-    if (!['belt','miner','smelter','assembler','lab','wind','solar','depot','ejector'].includes(type)) return { ok: false, reason: '未知建筑类型：' + k };
+    if (!['belt','miner','smelter','assembler','lab','wind','solar','depot','storage','ejector'].includes(type)) return { ok: false, reason: '未知建筑类型：' + k };
     if (type === 'belt') {
       if (typeof t.dir !== 'number' || ![0,1,2,3].includes(t.dir)) return { ok: false, reason: '传送带方向无效：' + k };
       if (!Array.isArray(t.items)) return { ok: false, reason: '传送带缺少物品列表：' + k };
+      if(t.decks!==undefined && (!Array.isArray(t.decks)||t.decks.length>3||t.bridge)) return {ok:false,reason:'带层无效'};
+      const decks=Array.isArray(t.decks)?t.decks:[];
+      const heights=new Set<number>();
+      for(const d of [t,...decks]) {
+        if(!isObj(d)||d.type!=='belt'||d.x!==t.x||d.y!==t.y||!Array.isArray(d.items)||typeof d.dir!=='number'||![0,1,2,3].includes(d.dir)) return {ok:false,reason:'高架带无效'};
+        const h=d.level??0,exit=d.rise??h;
+        if(typeof h!=='number'||typeof exit!=='number'||![0,1,2,3].includes(h)||![0,1,2,3].includes(exit)||Math.abs(h-exit)>1||heights.has(h)||heights.has(exit)) return {ok:false,reason:'带层重叠'};
+        heights.add(h);heights.add(exit);
+      }
       const bridge = t.bridge;
       if (t.elevated || (bridge !== undefined && (!isObj(bridge) || bridge.elevated !== true ||
         bridge.type !== 'belt' || bridge.x !== t.x || bridge.y !== t.y || bridge.bridge !== undefined ||
         typeof bridge.dir !== 'number' || ![0,1,2,3].includes(bridge.dir) || bridge.dir % 2 === t.dir % 2 ||
         !Array.isArray(bridge.items)))) return { ok: false, reason: '跨线桥数据无效：' + k };
       const upper = isObj(bridge) && Array.isArray(bridge.items) ? bridge.items : [];
-      for (const it of [...t.items, ...upper]) {
+      for (const it of [...t.items, ...upper,...decks.flatMap(d=>d.items)]) {
         if (isObj(it) && it.from !== undefined && (typeof it.from !== 'number' || ![0,1,2,3].includes(it.from))) return { ok: false, reason: '货物入口方向无效：' + k };
         if (!isObj(it) || typeof it.id !== 'string' || typeof it.p !== 'number' || !Number.isFinite(it.p) || it.p < -0.001 || it.p > 1.001) return { ok: false, reason: '传送带物品数据无效：' + k };
       }
+    }
+    if (type === 'storage') {
+      const upper=t.upper??[];
+      if(!Array.isArray(upper)||upper.length>7||upper.length!==t.stacked||t.capacity!==24*(1+upper.length)||
+        [t.slots,...upper].some(b=>!isObj(b)||Object.entries(b).some(([id,n])=>!Object.hasOwn(ITEMS,id)||typeof n!=='number'||!Number.isSafeInteger(n)||n<0)||used(b as Record<string,number>)>BOX)) return {ok:false,reason:'储存层无效'};
+      if(!isObj(t.slots) || typeof t.capacity!=='number' || t.capacity<1 || (t.stacked!==undefined && (typeof t.stacked!=='number' || !Number.isInteger(t.stacked)||t.stacked<0))) return {ok:false,reason:'储存箱数据无效：'+k};
     }
     if (type === 'miner' || type === 'smelter' || type === 'assembler' || type === 'lab' || type === 'ejector') {
       if (typeof t.progress !== 'number' || !Number.isFinite(t.progress) || t.progress < 0 || t.progress > 1000) return { ok: false, reason: '机器进度无效：' + k };

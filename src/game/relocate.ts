@@ -1,0 +1,40 @@
+import {address,blocked,wrap} from './layout';
+import {canReturn} from './inventory';
+import {harvest} from './mining';
+import {invalidateLinks} from './logistics';
+import type {GameState,Tile} from './types';
+
+export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=false) {
+  const grid={...s,tiles:{...s.tiles}};
+  const moved=new Map<string,string>();
+  for(const t of group) {
+    if(s.tiles[address(t)]!==t) return '选区已变化';
+    delete grid.tiles[address(t)];
+  }
+  for(const t of group) {
+    const p={x:wrap(t.x+dx),y:t.y+dy};
+    if(blocked(grid,p,t.size??(t.wide?t.type==='smelter'?2:3:1))) return '占地冲突';
+    if(t.type==='miner' && s._map && !harvest(s._map,{...p,facing:t.facing}).ore) return '采集范围内无矿';
+    const copy={...t,...p};
+    if(copy.type==='belt') {
+      if(copy.bridge) copy.bridge={...copy.bridge,...p};
+      if(copy.decks) copy.decks=copy.decks.map(d=>({...d,...p}));
+    }
+    moved.set(address(t),address(p));
+    grid.tiles[address(p)]=copy;
+  }
+  const returned=s.sorters?.filter(f=>moved.has(f.from)!==moved.has(f.to)).length??0;
+  if(returned && !canReturn(s,{sorter:returned})) return '背包空间不足，无法回收分拣器';
+  if(!commit) return '';
+  if(!dx&&!dy) return '请选择新位置';
+  s.sorters=(s.sorters??[]).flatMap(f=>{
+    const a=moved.get(f.from),b=moved.get(f.to);
+    if(a&&b) return [{from:a,to:b}];
+    if(!a&&!b) return [f];
+    if(s.kits) s.kits.sorter=(s.kits.sorter??0)+1;
+    return [];
+  });
+  s.tiles=grid.tiles;
+  invalidateLinks(s);
+  return '';
+}
