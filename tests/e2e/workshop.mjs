@@ -33,6 +33,7 @@ try {
   await aim(22,70);
   await tap('stack-storage');
   assert.equal(await p.evaluate(()=>window.__starloom.state.kits.storage),1);
+  assert.match(await p.locator('#plan').innerText(),/第 2 层/);
   await shot('stack');
   await tap('confirm-line');
   await tap('store','iron_ingot');

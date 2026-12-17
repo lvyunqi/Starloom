@@ -33,7 +33,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     const inputs=entries(state,b);
     inputs.forEach((from, layer) => {
       if (inputs.length>1 && layer>0) {
-        strip(2,p=>({...junction(b,from,p*0.4999),h:0}),layer);
+        strip(6,p=>({...junction(b,from,p*0.4999),h:elevation(b,p*0.4999)}),layer);
         return;
       }
       strip(b.elevated || b.rise!==undefined ? 16 : (from + 2) % 4 === b.dir ? 3 : 10, p => ({

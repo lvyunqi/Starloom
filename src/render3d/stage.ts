@@ -76,7 +76,7 @@ export class BotCamera {
 
 export interface RenderHints {
   links:{from:string;to:string}[];
-  edit:Tile[];delta:{x:number;y:number};valid:boolean;
+  stacking:boolean;edit:Tile[];delta:{x:number;y:number};valid:boolean;
   removing: Tile[]; focus: number|null;
   line?: { x: number; y: number; dir:Direction }[];
   facing:Direction; sorting:boolean; bridging:boolean; end: {x:number;y:number}|null;
@@ -1043,7 +1043,7 @@ export class Stage {
       const type=view.sorting?'sorter':view.bridging?'bridge':view.ghostType??'';
       const cells=view.showGhost && view.hoverTile ? view.line ?? [{...view.hoverTile,dir:view.facing}] : [];
       this.preview.update(state,cells,type,this.kit.bodies[type],machineScale(type),!!view.ghostOk,view.focus,view.links,view.end);
-      this.editing.update(state,view.edit,this.kit.bodies,machineScale,view.delta,view.valid);
+      this.editing.update(state,view.edit,this.kit.bodies,machineScale,view.delta,view.valid,view.stacking);
       this.removal.update(state,view.removing,this.kit.bodies,machineScale);
       this.setSelected(view.selected??null);
     }

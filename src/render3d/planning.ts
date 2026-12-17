@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { address,mounting as socket } from '../game/layout';
 import { buildDeck,elevation } from './beltKit';
-import { adjacent, entries, track, connections } from '../game/logistics';
+import { downstream, adjacent, entries, track, connections } from '../game/logistics';
 import type { BeltTile, Tile } from '../game/types';
 import { TILE_ALT } from './geoKit';
 import { MAP_W, DIRS, type Direction, type GameState } from '../game';
@@ -43,8 +43,8 @@ export class RemovalPreview {
     ctx.strokeStyle='#ff3646'; ctx.lineWidth=11; ctx.stroke();
     this.cross=new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),depthTest:false,depthWrite:false,transparent:true});
   }
-  update(s:GameState,tiles:Tile[],bodies:Record<string,THREE.BufferGeometry>,scale:(type:string)=>number,delta?:Cell,valid=true) {
-    const shift=JSON.stringify([delta,valid,tiles.map(t=>t.type==='storage'?t.stacked:t.facing)]);
+  update(s:GameState,tiles:Tile[],bodies:Record<string,THREE.BufferGeometry>,scale:(type:string)=>number,delta?:Cell,valid=true,stacking=false) {
+    const shift=JSON.stringify([delta,valid,stacking,tiles.map(t=>t.type==='storage'?t.stacked:t.type==='belt'?[t.dir,t.bridge?.dir]:t.facing)]);
     if(shift===this.shift && tiles.length===this.previous.length && tiles.every((t,i)=>this.previous[i]===t)) return;
     this.shift=shift;
     this.red.color.setHex(delta&&valid?0x26ff9e:0xff152c);
@@ -63,7 +63,9 @@ export class RemovalPreview {
         body.position.copy(point(t,TILE_ALT));
         body.quaternion.copy(turn(t,t.facing??1));
         body.scale.setScalar(t.type==='wind'?1:scale(t.type));
-        if(t.type==='storage') for(let i=1;i<=(t.stacked??0);i++){
+        if(stacking && t.type==='storage') {
+          body.position.copy(point(t,TILE_ALT+10.3*((t.stacked??0)+1)));
+        } else if(t.type==='storage') for(let i=1;i<=(t.stacked??0);i++){
           const layer=body.clone();
           layer.position.copy(point(t,TILE_ALT+10.3*i));
           this.group.add(layer);
@@ -134,8 +136,10 @@ export class Blueprint {
       };
       for(const b of belts) {
         const n=adjacent(temp,b,b.dir);
-        if(n?.type==='belt' && s.tiles[address(n)] && n.dir!==(b.dir+2)%4) {affected.add(n);mark(n);}
-        if(connections(temp).incoming.get(b)?.some(l=>l.source.type==='miner')) mark(b);
+        const link=n?.type==='belt' && downstream(b,n);
+        if(link && s.tiles[address(link)] && link.dir!==(b.dir+2)%4) {affected.add(link);mark(link);}
+        const network=connections(temp);
+        if(network.incoming.get(b)?.some(l=>!l.sorter) || network.outgoing.get(b)?.some(l=>!l.sorter)) mark(b);
       }
       for(const link of links) {
         const a=temp.tiles[link.from],b=temp.tiles[link.to];
