@@ -1,5 +1,6 @@
+import { owner,blocked,offset,wrap } from './layout';
 import { MAP_W } from './data';
-import { key, neighbor } from './sim';
+import { neighbor } from './sim';
 import type { Direction, GameState } from './types';
 
 export type Cell = { x:number; y:number };
@@ -28,7 +29,7 @@ export function extendStroke(path:Draft[], target:Cell, belt:boolean, facing:Dir
       continue;
     }
     if(path.some(c=>equal(c,next))) return '已有蓝图';
-    const existing=state.tiles[key(next.x,next.y)];
+    const existing=owner(state,next);
     if(existing) {
       if(belt && existing.type==='belt' && existing.dir!==(dir+2)%4) {
         tail.dir=dir;
@@ -41,6 +42,19 @@ export function extendStroke(path:Draft[], target:Cell, belt:boolean, facing:Dir
     path.push({...next,dir:belt?dir:facing});
   }
   return '';
+}
+
+export function extendRow(path:Draft[],t:Cell,facing:Direction,s:GameState,size:number) {
+  while(path.length<128) {
+    const tail=path[path.length-1],dx=offset(tail.x,t.x),dy=t.y-tail.y;
+    if(Math.max(Math.abs(dx),Math.abs(dy))<size) return '';
+    const horizontal=Math.abs(dx)>=Math.abs(dy);
+    const next={x:wrap(tail.x+(horizontal?size*Math.sign(dx):0)),y:tail.y+(horizontal?0:size*Math.sign(dy))};
+    if(path.length>1 && equal(next,path[path.length-2])) {path.pop();continue;}
+    if(path.some(c=>equal(c,next))||blocked(s,next,size)) return '前方占用';
+    path.push({...next,dir:facing});
+  }
+  return '已达 128 格';
 }
 
 export function orient(path:Draft[], index:number|null, facing:Direction) {

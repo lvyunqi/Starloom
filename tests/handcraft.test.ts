@@ -88,7 +88,7 @@ describe('ejector sail loading from backpack', () => {
     const map = getMap(s);
     let spot: { x: number; y: number } | null = null;
     for (let y = 18; y < 40 && !spot; y += 1) for (let x = 16; x < 50 && !spot; x += 1) {
-      if (map.res[y * 128 + x]) continue;
+      if (map.res[y * map.W + x]) continue;
       const r = place(s, 'ejector', x, y);
       if (r.ok) spot = { x, y };
     }

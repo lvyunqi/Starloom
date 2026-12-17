@@ -1,3 +1,4 @@
+import { socket,offset } from './layout';
 import { harvest } from './mining';
 import { BELT_GAP, BELT_SPEED, DIRS, EJECTOR_CAP, MACHINE_IN_CAP, MAP_W, MAP_H, RECIPES } from './data';
 import type { BeltTile, Direction, GameState, ItemId, Tile } from './types';
@@ -61,8 +62,17 @@ export const sorterCost = { gear:1, iron_ingot:1 };
 export function sorterError(s:GameState, from:string, to:string) {
   const a=s.tiles[from], b=s.tiles[to];
   if (!a || !b || a===b) return '选择两个不同的端点';
-  const dx=Math.min(Math.abs(a.x-b.x),MAP_W-Math.abs(a.x-b.x)), dy=Math.abs(a.y-b.y);
-  if (dx*dx+dy*dy>4) return '分拣距离最多两格';
+  const pa=socket(a,b),pb=socket(b,a);
+  const dx=offset(pa.x,pb.x),dy=pa.y-pb.y;
+  if(dx*dx+dy*dy>4) return '分拣距离最多两格';
+  for(const t of [a,b]) {
+    if(!t.wide) continue;
+    const key=t===a?from:to,port=t===a?pa:pb;
+    if(s.sorters?.some(f=>{
+      const other=f.from===key?s.tiles[f.to]:f.to===key?s.tiles[f.from]:null;
+      return other && socket(t,other).id===port.id;
+    })) return '接口已占用';
+  }
   if (a.type==='miner' || b.type==='miner') return '采矿机只从固定出口直连传送带';
   if (a.type==='belt' && b.type==='belt') return '至少一端需要建筑';
   if (s.sorters?.some(f=>f.from===from && f.to===to || f.from===to && f.to===from)) return '已有分拣器';

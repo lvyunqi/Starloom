@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { address,mounting as socket } from '../game/layout';
 import { buildDeck } from './beltKit';
-import { entries, track } from '../game/logistics';
+import { adjacent, entries, track, connections } from '../game/logistics';
 import type { BeltTile, Tile } from '../game/types';
 import { TILE_ALT } from './geoKit';
 import { MAP_W, DIRS, type Direction, type GameState } from '../game';
@@ -101,8 +102,8 @@ export class Blueprint {
   private edge=this.mat.clone();
   private fill=this.mat.clone();
   constructor(){ this.edge.opacity=0.92; this.fill.opacity=0.14; this.mat.side=THREE.FrontSide; this.mat.opacity=0.24; this.accent.opacity=.43; this.accent.side=THREE.FrontSide; }
-  update(s:GameState,cells:(Cell & {dir:Direction})[],type:string,geo:THREE.BufferGeometry|undefined,scale:number,ok:boolean,focus:number|null,end?:Cell|null) {
-    const key=JSON.stringify([s.seed,cells,type,ok,end,focus]);
+  update(s:GameState,cells:(Cell & {dir:Direction})[],type:string,geo:THREE.BufferGeometry|undefined,scale:number,ok:boolean,focus:number|null,links:{from:string;to:string}[],end?:Cell|null) {
+    const key=JSON.stringify([s.seed,cells,type,ok,end,focus,links,s.stats.placed,s.stats.removed]);
     if(key===this.key) return;
     this.key=key;
     this.group.clear();
@@ -115,7 +116,24 @@ export class Blueprint {
       const temp={...s,tiles:{...s.tiles}};
       const belts:BeltTile[]=cells.map(c=>({...c,type:'belt',items:[]}));
       for(const b of belts) temp.tiles[b.x+','+b.y]=b;
-      this.deck=buildDeck(temp,belts,false);
+      const affected=new Set(belts);
+      const mark=(p:Cell)=>{
+        const m=mesh(this.group,rim,ok?this.gold:this.edge);
+        m.position.copy(point(p,3));m.quaternion.copy(turn(p,0));m.scale.setScalar(.45);
+      };
+      for(const b of belts) {
+        const n=adjacent(temp,b,b.dir);
+        if(n?.type==='belt' && s.tiles[address(n)] && n.dir!==(b.dir+2)%4) {affected.add(n);mark(n);}
+        if(connections(temp).incoming.get(b)?.some(l=>l.source.type==='miner')) mark(b);
+      }
+      for(const link of links) {
+        const a=temp.tiles[link.from],b=temp.tiles[link.to];
+        if(!a||!b) continue;
+        const start=socket(a,b),finish=socket(b,a);
+        arm(this.group,start,finish,this.edge);
+        mark(a.type==='belt'?finish:start);
+      }
+      this.deck=buildDeck(temp,[...affected]);
       this.belt.color.setHex(color);
       this.belt.opacity=0.68;
       mesh(this.group,this.deck,this.belt);
@@ -136,7 +154,10 @@ export class Blueprint {
       base.quaternion.copy(turn(a,a.dir));
       if(type==='sorter') {
         mesh(base,rim,this.edge);
-        if(end && (a.x!==end.x||a.y!==end.y)) arm(this.group,a,end,this.mat);
+        if(end && (a.x!==end.x||a.y!==end.y)) {
+          const src=s.tiles[address(a)]??a,dst=s.tiles[address(end)]??end;
+          arm(this.group,socket(src,dst),socket(dst,src),this.edge);
+        }
         continue;
       }
       if(type==='bridge') {
@@ -152,18 +173,26 @@ export class Blueprint {
       mesh(base,triangle,i===focus?this.gold:this.edge).position.set(0,1,9.2);
       if(type==='miner') {
         const fan=mesh(base,sector,this.fill);
-        fan.scale.setScalar(65);
+        fan.scale.setScalar(24);
         for(const c of harvest(s._map!,{...a,facing:a.dir}).cells) {
           const mark=mesh(this.group,rim,this.edge);
-          mark.position.copy(point(c,4)); mark.quaternion.copy(turn(c,0));
+          mark.scale.setScalar(.6); mark.position.copy(point(c,4)); mark.quaternion.copy(turn(c,0));
         }
         const socket=mesh(base,block,this.edge);
-        socket.position.set(0,2.2,9); socket.scale.set(5,0.55,0.65);
+        socket.position.set(0,2.2,5); socket.scale.set(5,0.55,0.65);
       } else if(type!=='wind' && type!=='solar') {
-        for(const [x,z] of DIRS) {
-          const socket=mesh(base,block,this.edge);
-          socket.position.set(6*x,1,-6*z);
-          socket.scale.set(x?0.75:3,1,z?0.75:3);
+        if(type==='smelter') {
+          for(const [x,z] of DIRS) {
+            const border=mesh(base,block,this.edge);
+            border.position.set(x*10,.1,z*10);
+            border.scale.set(x?.26:20,.15,z?.26:20);
+          }
+        }
+        for(const [x,z] of DIRS) for(const lane of [-1,0,1]) {
+          const slot=mesh(base,block,this.edge);
+          const w=type==='smelter'?8:10;
+          slot.position.set(w*(x+lane*z),1,w*(-z+lane*x));
+          slot.scale.set(x?1:3,1,z?1:3);
         }
       }
     }

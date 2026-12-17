@@ -1,6 +1,7 @@
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
-import { extendStroke, orient, type Draft } from './game/stroke';
+import { owner, offset, socket, wrap, span, radius, expandWorld, LAT_SHIFT, portName } from './game/layout';
+import { extendRow, extendStroke, orient, type Draft } from './game/stroke';
 import { Demolition } from './input/demolition';
 import { harvest } from './game/mining';
 import { detachSorter, installSorter, sorterError, invalidateLinks } from './game/logistics';
@@ -31,6 +32,8 @@ async function boot() {
   const outcome = await save.load();
   if (outcome.suspended) save.suspended = true;
   let state: GameState = outcome.state ?? newGame();
+  expandWorld(state,outcome.view,!outcome.state);
+  stage.setBot(START_X+.5,START_Y+LAT_SHIFT+3);
   let victoryShown = state.flags.victory;
   let firstRun = state.flags.tutorial;
 
@@ -69,14 +72,14 @@ async function boot() {
   rebuildTerrain();
   syncFlightTier();
   if (outcome.view) { applyView(outcome.view); if (typeof (outcome.view as any).bx === 'number') { stage.setBot((outcome.view as any).bx, (outcome.view as any).by); } else { stage.cam.yaw = 0; } }
-  stage.blocked = (x, y) => { const t = state.tiles[x + ',' + y]; return !!t && t.type !== 'belt'; };
+  stage.blocked = (x, y) => { const t = owner(state,{x,y}); return !!t && t.type !== 'belt'; };
 
   // ---------- helpers ----------
   function tileAt(px: number, py: number): { x: number; y: number } | null {
     if (stage.mode !== 'planet') return null;
     return stage.pickTile(px, py);
   }
-  function tileAtPoint(x: number, y: number): Tile | undefined { return state.tiles[x + ',' + y]; }
+  function tileAtPoint(x: number, y: number): Tile | undefined { return owner(state,{x,y}); }
 
   function defaultRecipeFor(type: BuildingId): RecipeId | undefined {
     const list = RECIPE_BY_BUILDING[type as 'smelter' | 'assembler' | 'lab'] || [];
@@ -110,8 +113,18 @@ async function boot() {
   let end:Cell|null=null;
   const demolition=new Demolition(uiRoot);
   let path:Draft[]=[];
+  let dragOrigin:Cell|null=null;
+  let fromMachine:Tile|null=null, toMachine:Tile|null=null;
+  const sorterPlans=()=>{
+    const links:{from:string;to:string}[]=[];
+    if(buildMode==='belt' && path.length) {
+      if(fromMachine && fromMachine.type!=='miner') links.push({from:coord(fromMachine),to:coord(path[0])});
+      if(toMachine) links.push({from:coord(path[path.length-1]),to:coord(toMachine)});
+    }
+    return links;
+  };
   const coord=(t:Cell)=>t.x+','+t.y;
-  function clearPlan() { beforeStroke=null; painting=false; anchor=null; path=[]; end=null; focus=null; stopped=''; }
+  function clearPlan() { fromMachine=toMachine=dragOrigin=null; beforeStroke=null; painting=false; anchor=null; path=[]; end=null; focus=null; stopped=''; }
   function exitTool() { clearPlan(); sorting=bridging=false; buildMode=null; }
   const sortReason=()=>anchor && end ? sorterError(state,coord(anchor),coord(end)) : anchor ? '选择终点' : '选择起点';
   let botFx = START_X, botFy = START_Y;
@@ -120,7 +133,7 @@ async function boot() {
 
   function plan(): Plan | null {
     return anchor && buildMode && !bridging ? {
-      type: buildMode, dir: beltDir as Direction, origin: anchor, count: path.length || 1, path:path.length?path:undefined,
+      links:sorterPlans(),type: buildMode, dir: beltDir as Direction, origin: anchor, count: path.length || 1, path:path.length?path:undefined,
       recipe: defaultRecipeFor(buildMode)
     } : null;
   }
@@ -129,7 +142,7 @@ async function boot() {
     const p = plan();
     planned = p && preview(state, p);
     return {
-      mode, anchor, focus, copied, sorting, bridging, pathCount:path.length,
+      mode, anchor, focus, sorterCount:sorterPlans().length, copied, sorting, bridging, pathCount:path.length,
       reason: sorting ? sortReason() : bridging ? bridgeReason() : planned?.reason || '',
       summary: planSummary(),
       buildMode, beltDir, selected, hoverTile, ghostOk, guide: guideText(), dysonMode: stage.mode === 'dyson',
@@ -182,6 +195,11 @@ async function boot() {
   }
   function planSummary() {
     if(sorting) return anchor && end ? (state.tiles[coord(anchor)]?.type==='belt'?'进料 ': '出料 ')+coord(anchor)+' → '+coord(end) : '分拣器';
+    if(path.length && buildMode==='belt') {
+      const a=fromMachine ? portName(fromMachine,path[0])+'出料' : '';
+      const b=toMachine ? portName(toMachine,path[path.length-1])+'进料' : '';
+      if(a || b) return [a,'带 ×'+path.length,b].filter(Boolean).join(' · ');
+    }
     if(!anchor) return buildMode==='belt'?'传送带蓝图':mode==='batch'?'批量蓝图':'选择位置';
     if(bridging) return '上层 '+DIR_NAMES[beltDir];
     if(buildMode==='miner' && mode!=='batch') {
@@ -194,32 +212,86 @@ async function boot() {
   }
 
   let painting=false;
-  const snapshot=()=>({anchor,end,path:path.map(c=>({...c})),focus,beltDir,stopped});
+  const snapshot=()=>({anchor,end,fromMachine,toMachine,path:path.map(c=>({...c})),focus,beltDir,stopped});
   let beforeStroke:ReturnType<typeof snapshot>|null=null;
   function draw(px:number,py:number,start=false) {
     const t=tileAt(px,py);
     if(!t) return;
+    const hit=owner(state,t,start?undefined:path.at(-1));
+    const belt=buildMode==='belt';
+    const r=buildMode?radius(buildMode):0;
+    if(start) dragOrigin=null;
     if(sorting) {
-      if(start && (!anchor || end)) { anchor=t; end=null; }
-      else if(anchor) end=t;
+      const p=hit?{x:hit.x,y:hit.y}:t;
+      if(start && (!anchor || end)) { anchor=p; end=null; }
+      else if(anchor) end=p;
+    } else if(dragOrigin && beforeStroke) {
+      const dx=offset(dragOrigin.x,t.x),dy=t.y-dragOrigin.y;
+      const source=beforeStroke.path;
+      if(source.some(c=>c.y+dy<0||c.y+dy>=MAP_H)) return;
+      path=source.map(c=>({x:wrap(c.x+dx),y:c.y+dy,dir:c.dir}));
+      anchor=path[0];
+      if(dx||dy) {
+        focus=null; stopped='';
+        const machineAt=(p:Draft,d:number)=>{
+          const n=neighbor(p.x,p.y,d);
+          const target=n && owner(state,n,p);
+          return target && target.type!=='belt'?target:null;
+        };
+        const first=path[0],last=path[path.length-1];
+        fromMachine=belt?machineAt(first,(first.dir+2)%4):null;
+        toMachine=belt?machineAt(last,last.dir):null;
+      } else {
+        fromMachine=beforeStroke.fromMachine;
+        toMachine=beforeStroke.toMachine;
+      }
     } else if(start || !path.length) {
-      const i=path.findIndex(c=>coord(c)===coord(t));
-      if(i>=0 && path.length>1) {
-        if(buildMode!=='belt') { focus=i; beltDir=path[i].dir; }
-        if(i!==path.length-1) painting=false;
+      const i=path.findIndex(c=>Math.abs(offset(c.x,t.x))<=r && Math.abs(c.y-t.y)<=r);
+      if(i>=0) {
+        if(!belt || i!==path.length-1) dragOrigin=t;
+        if(!belt) { focus=i; beltDir=path[i].dir; }
         stopped='';
       } else {
-        focus=null; stopped='';
-        anchor=t; path=[{...t,dir:beltDir as Direction}];
+        focus=null; stopped=''; fromMachine=toMachine=null;
+        anchor=t;
+        if(belt && hit && hit.type!=='belt') {
+          fromMachine=hit;
+          const dir=hit.type==='miner'?hit.facing??1:socket(hit,t).side;
+          const p=socket(hit,t);
+          anchor=neighbor(p.x,p.y,dir)??t;
+          beltDir=dir;
+        } else if(belt) {
+          for(let d=0;d<4;d++) {
+            const p=neighbor(t.x,t.y,(d+2)%4);
+            const m=p && owner(state,p);
+            if(m?.type==='miner' && (m.facing??1)===d) {fromMachine=m; beltDir=d;break;}
+          }
+        }
+        path=[{...anchor,dir:beltDir as Direction}];
       }
     } else {
-      if(coord(t)===coord(path[path.length-1])) {
+      const tail=path[path.length-1];
+      if(belt && hit && hit.type!=='belt') {
+        if(hit===fromMachine) return;
+        const p=socket(hit,tail);
+        const outer=neighbor(p.x,p.y,p.side);
+        if(outer) {
+          stopped=extendStroke(path,outer,true,beltDir as Direction,state);
+          const last=path[path.length-1];
+          if(coord(last)===coord(outer)) {
+            toMachine=hit;
+            beltDir=last.dir=(p.side+2)%4 as Direction;
+          }
+        }
+        strokeDirty=true; return;
+      }
+      if(coord(t)===coord(tail)) {
         if(stopped) { stopped=''; strokeDirty=true; }
         return;
       }
-      focus=null;
-      stopped=extendStroke(path,t,buildMode==='belt',beltDir as Direction,state);
-      if(buildMode==='belt') beltDir=path[path.length-1].dir;
+      focus=null; toMachine=null;
+      stopped=r?extendRow(path,t,beltDir as Direction,state,span(buildMode!)):extendStroke(path,t,belt,beltDir as Direction,state);
+      if(belt) beltDir=path[path.length-1].dir;
       if(stopped==='已接入') painting=false;
     }
     // Preserve each sample, but perform validation and layout only once per frame.
@@ -232,11 +304,12 @@ async function boot() {
     if(demolition.active) { demolition.toggle(t ? tileAtPoint(t.x,t.y) : undefined); return; }
     if (bridging) return;
     if (buildMode || sorting) {
-      if(t) { anchor=t; path=[]; focus=null; stopped=''; refreshUI(); }
+      if(t) { anchor=t; path=[{...t,dir:beltDir as Direction}]; focus=null; stopped=''; refreshUI(); }
       return;
     }
     if (!t) { selected = null; refreshUI(); return; }
-    if (state.tiles[t.x + ',' + t.y]) { selected = t; refreshUI(); }
+    const hit=owner(state,t);
+    if (hit) { selected = {x:hit.x,y:hit.y}; refreshUI(); }
     else { selected = null; refreshUI(); }
   }
 
@@ -257,14 +330,14 @@ async function boot() {
     onPaintStart: (x,y)=>{ beforeStroke=snapshot(); painting=true; draw(x,y,true); },
     onPaintMove: (x,y)=>{ if(painting) draw(x,y); },
     onPaintEnd: cancelled=>{
-      if(cancelled && beforeStroke) ({anchor,end,path,focus,beltDir,stopped}=beforeStroke);
+      if(cancelled && beforeStroke) ({anchor,end,fromMachine,toMachine,path,focus,beltDir,stopped}=beforeStroke);
       beforeStroke=null;
       painting=false;
       refreshUI();
     },
     onHover: (px, py) => { if (window.matchMedia('(pointer: fine)').matches) { hoverTile = tileAt(px, py); } },
     onHoverEnd: () => { hoverTile = null; },
-    isPaintMode: () => (sorting || (!!buildMode && !bridging && (buildMode==='belt'||mode==='batch'))) && stage.mode==='planet',
+    isPaintMode: () => (sorting || (!!buildMode && !bridging && (buildMode==='belt'||mode==='batch'||!!anchor))) && stage.mode==='planet',
   });
 
   window.addEventListener('keydown', (e) => {
@@ -285,6 +358,9 @@ async function boot() {
   }
 
   function applyLoaded(newState: GameState, view?: { yaw: number; pitch: number; dist: number; bx?: number; by?: number }) {
+    const fresh=!view && !newState.gridWidth && !newState.stats?.placed;
+    expandWorld(newState,view,fresh);
+    if(fresh) stage.setBot(START_X+.5,START_Y+LAT_SHIFT+3);
     state = newState;
     demolition.close();
     exitTool(); copied=null; mode='precise';
@@ -378,12 +454,15 @@ async function boot() {
         mode = id as BuildMode; clearPlan(); refreshUI(); break;
       case 'nudge':
         if(path.length>1) break;
-        path=[]; stopped='';
-        if (anchor) anchor = neighbor(anchor.x, anchor.y, Number(id)) ?? anchor;
+        fromMachine=toMachine=null; stopped='';
+        if(anchor) {
+          anchor=neighbor(anchor.x,anchor.y,Number(id))??anchor;
+          path=[{x:anchor.x,y:anchor.y,dir:beltDir as Direction}];
+        }
         refreshUI(); break;
       case 'all-drafts': focus=null; refreshUI(); break;
       case 'undo-cell':
-        path.pop(); focus=null; stopped='';
+        path.pop(); toMachine=null; focus=null; stopped='';
         if(!path.length) clearPlan();
         else if(buildMode==='belt' && path.length>1) beltDir=path[path.length-1].dir=path[path.length-2].dir;
         refreshUI(); break;
@@ -567,7 +646,7 @@ async function boot() {
     const ghost = showGhost ? anchor ?? hoverTile : null;
     const okGhost = !!ghost && (sorting ? !sortReason() : bridging ? !bridgeReason() :
       planned ? !planned.reason : !!buildMode && canPlace(state,buildMode,ghost.x,ghost.y,beltDir as Direction).ok);
-    stage.render(state, dtReal, { removing:demolition.tiles,focus,facing:beltDir as Direction, sorting, end, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
+    stage.render(state, dtReal, { links:sorterPlans(),removing:demolition.tiles,focus,facing:beltDir as Direction, sorting, end, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
 
     uiAcc += dtReal;
     if (uiAcc >= 0.2) { uiAcc = 0; refreshUI(); }

@@ -61,14 +61,14 @@ it('advances on the matching receipt, not starting inventory or arbitrary delive
 
 it('hands off at a shared midpoint across the longitude seam and turns toward the exit', () => {
   const s = newGame();
-  const a: BeltTile = { type: 'belt', x: 127, y: 19, dir: 1, items: [{ id: 'coal', p: 1 }] };
+  const a: BeltTile = { type: 'belt', x: 319, y: 19, dir: 1, items: [{ id: 'coal', p: 1 }] };
   const b: BeltTile = { type: 'belt', x: 0, y: 19, dir: 2, items: [] };
-  s.tiles['127,19'] = a; s.tiles['0,19'] = b;
+  s.tiles['319,19'] = a; s.tiles['0,19'] = b;
   tick(s, 0.05);
   expect(entries(s, b)).toEqual([3]);
   expect(b.items[0].from).toBe(3);
   expect(b.items[0].p).toBeCloseTo(0.075);
-  expect(track(a, 3, 1).x - track(b, 3, 0).x).toBe(128);
+  expect(track(a, 3, 1).x - track(b, 3, 0).x).toBe(320);
   expect(track(b, 3, 0).dx).toBe(1);
   expect(track(b, 3, 1).dy).toBeCloseTo(1);
   expect(track(b, 3, 0.5).x).toBeLessThan(0);
@@ -100,8 +100,8 @@ it('checks item type, recipe and free input space', () => {
 
 it('validates the entire line before charging and preserves copied recipe on each machine', () => {
   const s = newGame();
-  const plan: Plan = { origin: { x: 127, y: 20 }, type: 'smelter', dir: 1, count: 3, recipe: 'smelt_copper' };
-  expect(preview(s, plan).cells.map(t => t.x)).toEqual([127,0,1]);
+  const plan: Plan = { origin: { x: 319, y: 20 }, type: 'smelter', dir: 1, count: 3, recipe: 'smelt_copper' };
+  expect(preview(s, plan).cells.map(t => t.x)).toEqual([319,0,1]);
   const inv = { ...s.inv };
   s.inv.iron_ingot = BUILDINGS.smelter.cost.iron_ingot!;
   expect(buildLine(s, plan).reason).toBeTruthy();

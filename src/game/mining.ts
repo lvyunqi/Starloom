@@ -7,8 +7,8 @@ function scan(map:GeneratedMap, t:Head) {
   const [dx,dy] = DIRS[t.facing ?? 1];
   const cells: { x:number; y:number }[] = [];
   let ore: ItemId | null = null;
-  for (let depth=0;depth<=3;depth++) {
-    for (const side of [0,-1,1,-2,2]) {
+  for (let depth=0;depth<=2;depth++) {
+    for (const side of [0,-1,1]) {
       if (Math.abs(side)>depth) continue;
       const x=(t.x-dx*depth-dy*side+MAP_W)%MAP_W;
       const y=t.y-dy*depth+dx*side;

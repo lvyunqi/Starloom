@@ -47,7 +47,7 @@ export const MINER_TIME = 0.9;
 export const EJECTOR_TIME = 1.5;
 
 export interface Neighbor { x: number; y: number }
-export interface PlaceOptions { dir?: Direction; recipe?: RecipeId }
+export interface PlaceOptions { wide?:boolean; dir?: Direction; recipe?: RecipeId }
 export interface PowerStats { supply: number; demand: number; eff: number }
 export interface ResearchResult extends OperationResult {}
 export interface PlacementResult extends OperationResult { tile?: Tile }
@@ -72,7 +72,7 @@ export function neighbor(x: number, y: number, dir: number): Neighbor | null {
 }
 
 export function getMap(state: GameState): GeneratedMap {
-  if (!state._map) state._map = generateMap(state.seed);
+  if (!state._map) state._map = generateMap(state.seed,state.expandedAt);
   return state._map;
 }
 
@@ -211,6 +211,7 @@ export function place(state: GameState, type: BuildingId, x: number, y: number, 
   } else {
     tile = newMachine(type, x, y, type === 'miner' ? null : recipe);
   }
+  if(options.wide) tile.wide=true;
   if(tile.type!=='belt') tile.facing=options.dir ?? 1;
   state.tiles[key(x, y)] = tile;
   state.stats.placed += 1;
