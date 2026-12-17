@@ -1,5 +1,5 @@
 import {BUILDINGS,ITEMS,RECIPES,SAIL_GOAL,TECHS} from './game/data';
-import {cargoLimit,fuelMJ,goal,requirements,route} from './game/expedition';
+import {cargoLimit,distanceAU,fuelMJ,goal,requirements,route} from './game/expedition';
 import type {GameState,Inventory,ItemId,RecipeId} from './game/types';
 import type {Galaxy} from './game/galaxy';
 import {itemIcon} from './iconKit';
@@ -59,8 +59,9 @@ export function survey(g:Galaxy,i:number,j:number,state?:GameState) {
     const trip=state&&route(state,i,j,id);
     return `<div>${head}${trip?`<button class="btn" data-action="dispatch" data-id="${i},${j},${key}" ${trip.reason?'disabled':''}>${trip.reason||'采运 '+trip.amount+' 份 · '+trip.time+' 秒'}</button>`:''}</div>`;
   }).join('');
+  const au=i===0?'本地恒星系':`${num(distanceAU(system))} AU · ${system.starType==='blue_giant'?'蓝巨星':system.starType==='red'?'红矮星':system.starType==='radio'?'射电星':'恒星'}`;
   return selector+`<div class="planet-row">${planets}</div><h3>${esc(p.name)}　${esc(p.ecology)}</h3>
-    <p>${p.hasLife?'生命星球':'未探测到生命'} · ${p.type==='gas_giant'?'气态巨行星':'轨道 '+p.orbit} · 剩余储量</p>
-    ${local?'<p>点资源查看矿点坐标与余量</p>':state?'<p>每次往返消耗聚变棒 ×1'+(i?'、曲率芯 ×2':'')+'，最多带回 '+cargoLimit+' 份。</p>':''}
+    <p>${p.hasLife?'生命星球':'未探测到生命'} · ${p.type==='gas_giant'?'气态巨行星':'轨道 '+p.orbit}${p.orbitAU?` · ${num(p.orbitAU)} AU`:''} · ${au} · 半径 ${num(p.radius)} R⊕ · 剩余储量</p>
+    ${local?'<p>点资源查看矿点坐标与余量。水井由抽水机直接接入流体管线。</p>':state?'<p>每次往返消耗聚变棒 ×1'+(i?'、曲率芯 ×2':'')+'，最多带回 '+cargoLimit+' 份。航程按三维 AU 距离估算。</p>':''}
     <div class="stock">${list}</div>`;
 }

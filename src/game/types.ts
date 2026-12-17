@@ -28,7 +28,7 @@ export type Inventory = Partial<Record<ItemId, number>>;
 export interface ItemDef {
   name: string;
   color: string;
-  kind: 'ore' | 'ingot' | 'part' | 'sail' | 'matrix';
+  kind: 'ore' | 'ingot' | 'part' | 'sail' | 'matrix' | 'battery' | 'fluid';
   desc: string;
 }
 

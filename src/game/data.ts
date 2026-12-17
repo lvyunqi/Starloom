@@ -19,7 +19,7 @@ export const SAVE_KEY = 'starloom.save.v1';
 const batches=Object.entries(processes) as [Product,typeof processes[Product]][];
 const extras=Object.fromEntries([
   ...Object.entries(materials).map(([id,[name,color]])=>[id,{name,color,kind:'ore',desc:'行星资源'}]),
-  ...batches.map(([id,r])=>[id,{name:r.name,color:tones[r.stage],kind:id==='green_matrix'?'matrix':r.building==='smelter'?'ingot':'part',desc:stages[r.stage][0]}])
+  ...batches.map(([id,r])=>[id,{name:r.name,color:tones[r.stage],kind:id==='battery_pack'||id==='battery_charge'?'battery':id==='green_matrix'?'matrix':r.building==='smelter'?'ingot':'part',desc:stages[r.stage][0]}])
 ]) as Record<ExtraItem,ItemDef>;
 
 export const ITEMS: Record<ItemId, ItemDef> = {

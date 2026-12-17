@@ -59,6 +59,10 @@ function treeShape(pine:boolean) {
       [0x346947,0x577d38,0x688d44,0xa4af4f][j],j===3?0:Math.cos(j*2.1),3+j*.45,j===3?0:Math.sin(j*2.1));
   }
   const merged=mergeGeometries(parts)!;
+  // Life-world vegetation should read at the engineer's scale instead of
+  // looking like decorative shrubs. Keep the footprint unchanged for mobile
+  // batching and raise the canopy into the robot's sight line.
+  merged.scale(1,1.48,1);
   parts.forEach(g=>g.dispose());
   return merged;
 }

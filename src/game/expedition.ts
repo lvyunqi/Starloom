@@ -5,6 +5,11 @@ import type { GameState,Inventory,ItemId } from './types';
 export const cargoLimit=600;
 export const fuelMJ={coal:12,graphite:30,fuel:75,rod:120};
 export const capacity=120;
+/** Three-dimensional interstellar distance used by the route planner. */
+export function distanceAU(system:{position?:{x:number;y:number;z:number};positionAU?:{x:number;y:number;z:number}}) {
+  const p=system.positionAU??system.position;
+  return p?Math.hypot(p.x,p.y,p.z):0;
+}
 export function refuel(s:GameState,id:keyof typeof fuelMJ) {
   if(!Object.hasOwn(fuelMJ,id)||!s.inv[id]) return false;
   const current=s.charge??60;
@@ -24,7 +29,9 @@ export function route(s:GameState,i:number,j:number,id:ItemId) {
   if(!system||!p||p.type==='starter'||!Object.hasOwn(ITEMS,id)) return;
   const inter=i!==0;
   const amount=Math.min(cargoLimit,p.resources[id]??0);
-  const time=inter?Math.ceil(Math.hypot(system.position.x,system.position.y,system.position.z)/50)+20:20;
+  // The simulation compresses interstellar flight into seconds while keeping
+  // the persisted distance in AU for the star map and future seamless flight.
+  const time=inter?Math.ceil(distanceAU(system)/10000)+20:20;
   const reason=!amount?'已耗尽':s.voyage?'任务进行中':!s.done.includes('fusion')?'需聚变动力':
     inter&&!s.done.includes('curvature')?'需曲率航行':inter&&(s.inv.warp??0)<2?'缺曲率芯 ×2':!s.inv.rod?'缺聚变棒':'';
   return {amount,time,reason,inter,p};

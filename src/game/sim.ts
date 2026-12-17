@@ -84,7 +84,7 @@ export function neighbor(x: number, y: number, dir: number): Neighbor | null {
 export function getMap(state: GameState): GeneratedMap {
   if (!state._map) {
     const settings=state.world;
-    const factor=Math.min(3,Math.max(.5,settings?.resourceMultiplier??1));
+    const factor=Math.min(3,Math.max(.25,settings?.resourceMultiplier??1));
     const galaxy=generateGalaxy(state.seed, settings);
     if(!state.galaxy?.systems?.[0]?.planets?.[0]) state.galaxy=galaxy;
     if(!state.geology) {

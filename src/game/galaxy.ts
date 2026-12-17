@@ -17,6 +17,8 @@ export interface PlanetSeed {
   name: string;
   type: PlanetType;
   orbit: number;
+  /** Semi-major orbit in AU. The home system keeps its authored values. */
+  orbitAU?: number;
   radius: number;
   hasLife: boolean;
   water: number;
@@ -29,6 +31,11 @@ export interface StarSystem {
   name: string;
   starType: StarType;
   position: { x: number; y: number; z: number };
+  /** Persisted three-dimensional position in astronomical units. */
+  positionAU?: { x: number; y: number; z: number };
+  /** Stellar properties used for scale-aware planet generation and map UI. */
+  starMass?: number;
+  starRadius?: number;
   planets: PlanetSeed[];
 }
 
@@ -57,6 +64,14 @@ function hash(seed: number, index: number): number {
 function pick<T>(list: readonly T[], seed: number, index: number): T { return list[Math.floor(hash(seed, index) * list.length) % list.length]; }
 function num(seed: number, index: number, min: number, max: number): number { return min + hash(seed, index) * (max - min); }
 
+const STAR_PROFILE: Record<StarType, { mass: [number, number]; radius: [number, number] }> = {
+  yellow: { mass: [0.82, 1.18], radius: [0.82, 1.22] },
+  red: { mass: [0.12, 0.62], radius: [0.16, 0.72] },
+  blue_giant: { mass: [7, 24], radius: [3.5, 9] },
+  radio: { mass: [1.2, 3.8], radius: [1.3, 3.2] },
+  black_hole: { mass: [8, 32], radius: [0.01, 0.08] },
+};
+
 function resources(seed: number, index: number, settings: WorldSettings, type: PlanetType): Partial<Record<ItemId | 'water', number>> {
   const factor = settings.resourceMultiplier;
   if(type==='starter') return initialStock(seed,factor);
@@ -79,12 +94,21 @@ function planet(seed: number, systemIndex: number, planetIndex: number, type: Pl
     type==='starter'?pick({varied:['温带森林','风蚀草海','赤道湿地'],abundant:['巨木雨林','高原湖群'],frontier:['冷杉台地','稀薄苔原']}[settings.ecology],seed,index+5):
     type==='forest'?pick(ECOLOGIES[settings.ecology],seed,index+5):
     ({lava:'玄武岩熔流',gas_giant:'氢氦风暴',ice:'冰封裂谷',desert:'风蚀沙丘',barren:'陨坑岩原'})[type];
+  const radiusRange: Record<PlanetType, [number, number]> = {
+    // The home system is authored below, while remote systems use these
+    // seeded ranges to keep gas worlds visibly larger than rocky worlds.
+    starter: [1.12, 1.12], lava: [.72, 1.14], gas_giant: [4.2, 8.6], ocean: [.9, 1.45],
+    desert: [.72, 1.28], forest: [.92, 1.5], ice: [.68, 1.2], barren: [.55, 1.1],
+  };
+  const [rMin,rMax]=radiusRange[type];
+  const radius=Math.round(num(seed,index,rMin,rMax)*100)/100;
   return {
     id: `s${systemIndex}-p${planetIndex}`,
     name,
     type,
     orbit: planetIndex + 1,
-    radius: Math.round(num(seed, index, 0.72, 1.28) * 100) / 100,
+    orbitAU: type==='gas_giant' ? Math.round(num(seed,index+91,5.2,14.5)*100)/100 : Math.round(num(seed,index+91,.45,3.8)*100)/100,
+    radius,
     hasLife: life,
     water: type==='ocean'?1:type==='starter'?({varied:.32,abundant:.46,frontier:.17})[settings.ecology]:type==='forest'?.56:0,
     ecology,
@@ -120,19 +144,21 @@ function systemPosition(seed: number, index: number, radius: number, systems: St
 export function generateGalaxy(seed = 20261216, settings: Partial<WorldSettings> = {}): Galaxy {
   const world: WorldSettings = {
     galaxySize: settings.galaxySize ?? 'standard',
-    resourceMultiplier: Number.isFinite(settings.resourceMultiplier) ? Math.max(0.5, Math.min(3, settings.resourceMultiplier!)) : 1,
+    resourceMultiplier: Number.isFinite(settings.resourceMultiplier) ? Math.max(0.25, Math.min(3, settings.resourceMultiplier!)) : 1,
     ecology: settings.ecology ?? 'varied',
   };
   const count = SIZE_COUNT[world.galaxySize];
   const systems: StarSystem[] = [];
   const home: StarSystem = {
-    id: 'home', name: '启明星系', starType: 'yellow', position: { x: 0, y: 0, z: 0 }, planets: [
+    id: 'home', name: '启明星系', starType: 'yellow', position: { x: 0, y: 0, z: 0 },
+    positionAU: { x: 0, y: 0, z: 0 }, starMass: 1, starRadius: 1, planets: [
       planet(seed, 0, 0, 'starter', world, '启明'),
       planet(seed, 0, 1, 'lava', world, '烬海'),
       planet(seed, 0, 2, 'gas_giant', world, '穹气'),
     ],
   };
   systems.push(home);
+  const auScale=100;
   for (let i = 1; i < count - 1; i++) {
     const type = pick<StarType>(['yellow', 'red', 'blue_giant', 'radio'], seed, i * 13);
     const planetTypes: PlanetType[] = ['forest', 'desert', 'ice', 'barren', 'ocean'];
@@ -141,14 +167,22 @@ export function generateGalaxy(seed = 20261216, settings: Partial<WorldSettings>
       const pt = i===1 && p===0 ? 'forest' : pick(planetTypes, seed, i * 37 + p);
       return planet(seed, i, p, pt, world, `${STAR_NAMES[i % STAR_NAMES.length]}-${p + 1}`);
     });
+    const position=systemPosition(seed, i, num(seed, 800 + i, 680, 1520), systems);
+    const profile=STAR_PROFILE[type];
     systems.push({
       id: `system-${i}`, name: `${STAR_NAMES[i % STAR_NAMES.length]}星系`, starType: type,
-      position: systemPosition(seed, i, num(seed, 800 + i, 680, 1520), systems),
+      position,
+      positionAU: { x: position.x*auScale, y: position.y*auScale, z: position.z*auScale },
+      starMass: Math.round(num(seed, 1200+i, profile.mass[0], profile.mass[1])*100)/100,
+      starRadius: Math.round(num(seed, 1400+i, profile.radius[0], profile.radius[1])*100)/100,
       planets,
     });
   }
   const far = 1800 + Math.floor(hash(seed, 901) * 650);
-  systems.push({ id: 'black-hole', name: '深渊边界', starType: 'black_hole', position: systemPosition(seed, count - 1, far, systems), planets: [] });
+  const holePosition=systemPosition(seed, count - 1, far, systems);
+  systems.push({ id: 'black-hole', name: '深渊边界', starType: 'black_hole', position: holePosition,
+    positionAU: { x: holePosition.x*auScale, y: holePosition.y*auScale, z: holePosition.z*auScale },
+    starMass: Math.round(num(seed, 1700, 8, 32)*100)/100, starRadius: .04, planets: [] });
   return { seed, systems, blackHoleId: 'black-hole', homeSystemId: 'home' };
 }
 

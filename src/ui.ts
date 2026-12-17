@@ -257,7 +257,7 @@ export class UI {
             <option value="compact">紧凑 · 5</option><option value="standard" selected>标准 · 8</option><option value="vast">辽阔 · 12</option>
           </select></label>
           <label>资源丰度<select id="start-resources">
-            <option value="0.75">75%</option><option value="1" selected>100%</option><option value="1.5">150%</option><option value="2">200%</option>
+            <option value="0.25">25% · 极难</option><option value="0.5">50% · 困难</option><option value="0.75">75%</option><option value="1" selected>100%</option><option value="1.5">150%</option><option value="2">200%</option>
           </select></label>
           <label>生态分布<select id="start-ecology">
             <option value="varied">多样</option><option value="frontier">边疆</option><option value="abundant">繁茂</option>
