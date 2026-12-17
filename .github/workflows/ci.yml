@@ -22,3 +22,14 @@ jobs:
         with:
           name: starloom-web
           path: dist/web
+      - uses: actions/setup-java@v5
+        if: github.event_name == 'pull_request'
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Check Android client
+        if: github.event_name == 'pull_request'
+        run: |
+          npx cap sync android
+          cd android
+          bash gradlew assembleRelease --no-daemon

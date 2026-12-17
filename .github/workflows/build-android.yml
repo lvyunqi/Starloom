@@ -7,6 +7,10 @@ on:
   release:
     types: [published]
 
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -35,8 +39,8 @@ jobs:
         run: ./gradlew assembleRelease --no-daemon
       - name: Sign and verify release certificate
         env:
-          KEYSTORE: ${{ secrets.STARLOOM_KEYSTORE_BASE64 }}
-          STORE_PASS: ${{ secrets.STARLOOM_KEYSTORE_PASSWORD }}
+          KEYSTORE: ${{ secrets.MRYUNQI_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.MRYUNQI_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
           umask 077
@@ -48,14 +52,54 @@ jobs:
             --out starloom.apk android/app/build/outputs/apk/release/app-release-unsigned.apk
           "$tools" verify --verbose --print-certs starloom.apk | tee certificate.txt
           digest="$(awk '/certificate SHA-256 digest:/ {print tolower($NF)}' certificate.txt | sort -u)"
-          test "$digest" = 717b9afa8aece4423becc3de8b4dcca2c41ff2e076c2e043765ec108d6e58f37
+          test "$digest" = 015f9d99b4d5da9faa4cc051b0f72cec4a5332ab2a4f28ee63942eec353d4ab3
           sha256sum starloom.apk
       - uses: actions/upload-artifact@v4
         with:
           name: starloom-apk
           path: starloom.apk
+      - name: Package website with the latest signed APK
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          aapt="$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)"
+          "$aapt" dump badging starloom.apk > badging.txt
+          grep -Fq "package: name='com.mryunqi.starloom'" badging.txt
+          version="$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" badging.txt)"
+          code="$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" badging.txt)"
+          test -n "$version"
+          test "$code" = "$GITHUB_RUN_NUMBER"
+          cp starloom.apk dist/web/starloom.apk
+          jq -n --arg version "$version" --argjson code "$code" \
+            --argjson size "$(stat -c %s starloom.apk)" \
+            --arg sha256 "$(sha256sum starloom.apk | cut -d' ' -f1)" \
+            --rawfile notes release-notes.txt \
+            '{version:$version,code:$code,size:$size,sha256:$sha256,notes:$notes}' > dist/web/version.json
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: dist/web
       - name: Attach to release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
           files: starloom.apk
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Confirm this is still the latest main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - id: deployment
+        uses: actions/deploy-pages@v4

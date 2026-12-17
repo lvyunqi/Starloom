@@ -1,4 +1,4 @@
-package com.lvyunqi.starloom;
+package com.mryunqi.starloom;
 
 import android.graphics.Color;
 import android.os.Build;
@@ -18,6 +18,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(StarloomUpdatePlugin.class);
         super.onCreate(savedInstanceState);
         Window window = getWindow();
         WindowCompat.setDecorFitsSystemWindows(window, false);

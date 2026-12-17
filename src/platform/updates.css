@@ -1,0 +1,24 @@
+#updater {
+  margin:auto; width:min(440px,92vw); max-height:94vh; overflow:auto;
+  border:1px solid #467780; border-radius:8px; padding:20px 22px;
+  background:#0c1e29; color:#e8f5fa; box-shadow:0 14px 42px #0008;
+  text-align:left; user-select:none; pointer-events:auto;
+}
+#updater::backdrop { background:#020b14ac }
+#updater header, #updater footer, #updater section div {display:flex; align-items:center; gap:12px}
+#updater img {width:44px;height:44px;border-radius:8px}
+#updater h2 {font-size:18px;margin:0 0 4px}
+#updater small {color:#85e7cb;font-size:13px}
+#updater p {font-size:14px; color:#c5d7df;white-space:pre-line;line-height:1.65;overflow-wrap:anywhere;margin:16px 0}
+#updater section div {justify-content:space-between;font-variant-numeric:tabular-nums;font-size:13px}
+#updater strong {color:#87f9d6}
+#updater progress {width:100%;height:8px;appearance:none;border:none;margin-top:8px;display:block}
+#updater progress::-webkit-progress-bar {background:#25424d;border-radius:4px}
+#updater progress::-webkit-progress-value {background:#71efbf;border-radius:4px;transition:width .1s linear}
+#updater footer {justify-content:flex-end;margin-top:18px}
+#updater button {min-height:42px;min-width:84px;border:1px solid #395866;border-radius:6px;padding:0 16px;font-size:14px;background:#193543;color:#d7eaf0}
+#updater .primary {color:#0b2423;background:#77f1ca;border-color:#a8f8c5;font-weight:700}
+#updater button:active {filter:brightness(.8)}
+#updater [hidden] {display:none}
+#updater button:focus-visible {outline:2px solid #ffa952;outline-offset:2px}
+@media(max-height:350px){#updater {padding:13px 16px} #updater p {margin:10px 0} #updater footer {margin-top:12px}}
