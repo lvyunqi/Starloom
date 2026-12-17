@@ -33,7 +33,7 @@ export function footprint(p:Point,size:number) {
 }
 export function snap(s:GameState,p:Point,type:BuildingId) {
   const size=span(type);
-  if(size===1||!blocked(s,p,size)||owner(s,p)) return p;
+  if(size===1||!blocked(s,p,size,type)||owner(s,p)) return p;
   for(const [x,y] of [[1,0],[-1,0],[0,1],[0,-1]]) {
     const q={x:wrap(p.x+x),y:p.y+y};
     const gap=Math.floor(size/2)+1;
@@ -43,11 +43,20 @@ export function snap(s:GameState,p:Point,type:BuildingId) {
   return p;
 }
 
-export function blocked(s:GameState,p:Point,size:number) {
+// A belt follows grid lines. The perimeter of a 2x2 furnace is available.
+export function beltOwner(s:GameState,p:Point,approach?:Point) {
+  const t=owner(s,p,approach);
+  if(t?.type==='smelter' && t.wide && address(t)!==address(p)) return;
+  return t;
+}
+
+export function blocked(s:GameState,p:Point,size:number,type?:BuildingId) {
   const r=Math.floor(size/2);
   if(p.y-r<0||p.y+r>=MAP_H) return true;
   for(let j=-3;j<=3;j++) for(let i=-3;i<=3;i++) {
     const t=s.tiles[wrap(p.x+i)+','+(p.y+j)];
+    if((i||j) && ((type==='belt' && t?.type==='smelter' && t.wide) ||
+      (type==='smelter' && t?.type==='belt'))) continue;
     if(t && overlaps(p,size,t,t.size??(t.wide?(t.type==='assembler'?3:span(t.type)):1))) return true;
   }
   return false;
@@ -58,7 +67,7 @@ export function socket(a:Point & {wide?:boolean;size?:number;type?:string},b:Poi
   const dx=offset(a.x,b.x),dy=b.y-a.y;
   const east=Math.abs(dx)>=Math.abs(dy);
   const side=east?(dx>0?1:3):(dy>0?2:0);
-  const slot=a.wide && a.type!=='storage'?Math.max(-1,Math.min(1,east?dy:dx)):0;
+  const slot=a.wide && a.type!=='storage' && a.type!=='smelter'?Math.max(-1,Math.min(1,east?dy:dx)):0;
   const edge=a.size===4?2:a.wide?1:0;
   return {x:wrap(a.x+(east?Math.sign(dx)*edge:slot)),y:a.y+(east?slot:Math.sign(dy)*edge),
     side,slot,id:side+'_'+slot};

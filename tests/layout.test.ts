@@ -21,7 +21,7 @@ it('reserves four squares across longitude, previews and charges one sorter on c
   expect(footprint(t,2)).toHaveLength(4);
   expect(preview(s,{...m,origin:{x:1,y:71}}).reason).toBeTruthy();
   expect(preview(s,{...m,origin:{x:2,y:70}}).reason).toBe('');
-  expect([69,70,71].map(y=>socket(t,{x:2,y}).id)).toEqual(['1_-1','1_0','1_1']);
+  expect([69,70,71].map(y=>socket(t,{x:2,y}).id)).toEqual(['1_0','1_0','1_0']);
   const p:Plan={type:'belt',origin:{x:2,y:69},count:1,dir:1,links:[{from:'0,70',to:'2,69'}]};
   const inv={...s.inv};
   expect(preview(s,p).reason).toBe('');

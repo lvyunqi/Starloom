@@ -1,4 +1,6 @@
 // Three.js stage (v2): a whole-sphere planet with a third-person engineer robot, PBR materials, bloom lighting.
+import {escapeBase,obstructed,slide} from '../game/walking';
+import type {GameState as WalkMap} from '../game/types';
 import { mounting as socketPoint, radius } from '../game/layout';
 import { PortHints, Blueprint, RemovalPreview, arm } from './planning';
 import { OreMarkers } from './oreMarkers';
@@ -732,7 +734,18 @@ export class Stage {
   private botWalkPhase = 0;
   botHeadingTarget = 0;
   private camYawSmooth = 0; private camPitchSmooth = 0.46; private camDistSmooth = 180;
-  blocked: ((x: number, y: number) => boolean) | null = null;
+  private ground?:WalkMap;
+  private groundTiles?:WalkMap['tiles'];
+  private groundPlaced=-1;
+  private checkFooting=true;
+  setGround(state:WalkMap) {
+    this.ground=state;
+    if(this.groundTiles!==state.tiles||this.groundPlaced!==state.stats.placed) {
+      this.checkFooting=true;
+      this.groundTiles=state.tiles;
+      this.groundPlaced=state.stats.placed;
+    }
+  }
   // ---------------- flight (jetpack) ----------------
   /** Current altitude above ground (0 = standing on the ground). */
   botAlt = 0;
@@ -762,7 +775,7 @@ export class Stage {
     return true;
   }
 
-  setBot(x: number, y: number) { this.botFx = x; this.botFy = y; this.camReady = false; }
+  setBot(x: number, y: number) { this.checkFooting=true; this.botFx = x; this.botFy = y; this.camReady = false; }
   botTile(): { x: number; y: number } { return { x: ((Math.round(this.botFx) % MAP_W) + MAP_W) % MAP_W, y: Math.max(0, Math.min(MAP_H - 1, Math.round(this.botFy))) }; }
   /** Grid direction (0=north,1=east,2=south,3=west) the robot is facing. */
   botGridDir(): number { const k = Math.round(this.botHeading / (Math.PI / 2)); return (((-k) % 4) + 4) % 4; }
@@ -808,18 +821,24 @@ export class Stage {
     const nd = up.clone().multiplyScalar(Math.cos(ang)).addScaledVector(tang, Math.sin(ang)).normalize();
     const f = this.fracFromDir(nd);
     if (f.y < 0.5 || f.y > MAP_H - 1.5) return false;
-    if (!airborne) {
-      const tx = ((Math.round(f.x) % MAP_W) + MAP_W) % MAP_W, ty = Math.round(f.y);
-      if (this.blocked && this.blocked(tx, ty)) return false;
-    }
-    this.botFx = f.x; this.botFy = f.y;
+    const from={x:this.botFx,y:this.botFy};
+    const dest=airborne||!this.ground?f:slide(this.ground,from,f);
+    if(Math.abs(dest.x-from.x)+Math.abs(dest.y-from.y)<1e-7) return false;
+    this.botFx=dest.x; this.botFy=dest.y;
     return true;
   }
   /** main calls this every frame with screen-space input: mx right+, my forward+; boost = accelerate button / Shift. */
   updateBot(dt: number, mx: number, my: number, boost = false): void {
+    if(this.checkFooting && this.ground && !this.botFlying && this.botAlt===0) {
+      const free=escapeBase(this.ground,{x:this.botFx,y:this.botFy});
+      this.botFx=free.x;
+      this.botFy=free.y;
+      this.checkFooting=false;
+    }
     this.boosting = boost;
     let mag = Math.hypot(mx, my);
     // ---------- altitude (lift / hover / land) ----------
+    const descending = !this.botFlying && this.botAlt>0;
     const wantAlt = this.botFlying ? Stage.HOVER_ALT : 0;
     if (this.botAlt !== wantAlt) {
       const upRate = this.botFlying ? (46 + 14 * this.flightTier) : 58;
@@ -875,25 +894,19 @@ export class Stage {
         this.walkCur += (targetSpd - this.walkCur) * Math.min(1, dt * 10);
         const spd = Math.max(0.01, this.walkCur);
         moved = this.moveBot(dir, dt, spd, false);
-        if (!moved) {
-          // slide along the blocking building: try each axis separately
-          const lx = Math.abs(mx) > Math.abs(my) ? mx : 0, ly = Math.abs(my) >= Math.abs(mx) ? my : 0;
-          if (lx) moved = this.moveBot(sb.right.clone().multiplyScalar(Math.sign(mx)), dt, spd * Math.abs(mx), false);
-          if (!moved && ly) moved = this.moveBot(sb.up.clone().multiplyScalar(Math.sign(my)), dt, spd * Math.abs(my), false);
-        }
+
       }
     }
     // ---------- landing check: can't touch down on a building tile ----------
     if (!this.botFlying && this.botAlt <= 0.8) {
-      const t = this.botTile();
-      if (this.flightCap() > 0 && this.blocked && this.blocked(t.x, t.y)) {
+      if (descending && this.flightCap()>0 && this.ground && obstructed(this.ground,{x:this.botFx,y:this.botFy})) {
         this.botAlt = Math.max(this.botAlt, 3.5); this.botFlying = true; this.landDenied = true; this.flightSpeed = 0;
       } else { this.botAlt = 0; this.flightSpeed = Math.min(this.flightSpeed, 0); }
     }
     if (!this.botFlying && this.botAlt <= 0.05) { this.botAlt = 0; this.flightSpeed = 0; }
-    this.botMoving = moved;
-    if (moved) {
-      if (!airborne) this.botWalkPhase += dt * 9.5;
+    this.botMoving = moved || (!airborne && mag>.08);
+    if (this.botMoving) {
+      if (!airborne) this.botWalkPhase += dt * (moved ? 9.5 : 5);
       const d = angleDiff(this.botHeadingTarget, this.botHeading);
       this.botHeading += d * Math.min(1, dt * (airborne ? 6 : 12));
     }

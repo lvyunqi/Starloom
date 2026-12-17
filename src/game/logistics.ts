@@ -1,4 +1,4 @@
-import { owner,wrap,socket,offset } from './layout';
+import { beltOwner,wrap,socket,offset } from './layout';
 import { canReturn,bins,receiving,used,BOX } from './inventory';
 import { harvest } from './mining';
 import { BELT_GAP, BELT_SPEED, DIRS, EJECTOR_CAP, MACHINE_IN_CAP, MAP_W, MAP_H, RECIPES } from './data';
@@ -163,7 +163,7 @@ export function connections(s: GameState): Network {
 export function endsAtMachine(s:GameState,b:BeltTile,side:number) {
   if(b.level || b.rise || b.elevated) return false;
   const [dx,dy]=DIRS[side];
-  const t=owner(s,{x:wrap(b.x+dx),y:b.y+dy},b);
+  const t=beltOwner(s,{x:wrap(b.x+dx),y:b.y+dy},b);
   if(!t || t.type==='belt') return false;
   const net=connections(s);
   const direct=side===b.dir?net.outgoing.get(b):net.incoming.get(b);
