@@ -31,14 +31,16 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
   };
   // Fill a single hub. Adjacent mouths share a tangent quarter-circle rail.
   function hub(b:BeltTile, mouths:number[]) {
-    const [fx,fy]=DIRS[b.dir];
+    // Sample plain steel between the rail and the chevrons. A fan of
+    // triangles cannot carry the scrolling arrow UVs without pinching them.
+    const plate=.16;
     const vertex=(x:number,y:number,h:number,u:number,v:number)=>{
       const id=pos.length/3;
       pos.push(...tilePoint(MAP_W-1-b.x-x,b.y+y,TILE_ALT+.78+h));
       uv.push(u,v);
       return id;
     };
-    const centre=vertex(0,0,elevation(b,.5),.5,.5);
+    const centre=vertex(0,0,elevation(b,.5),plate,.5);
     for(let i=0;i<mouths.length;i++){
       const side=mouths[i],next=mouths[(i+1)%mouths.length];
       const [x,y]=DIRS[side];
@@ -46,8 +48,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
       const steps=bend?14:12;
       const height=(d:number)=>elevation(b,d===b.dir?1:0);
       const edge=(u:number,v:number)=>[x*u-y*v,y*u+x*v];
-      const deck=(a:number,c:number,h:number)=>vertex(a,c,h,
-        .5+Math.max(-.39,Math.min(.39,(x*c-y*a)*4.38)),.5+(side===b.dir?1:-1)*(x*a+y*c));
+      const deck=(a:number,c:number,h:number)=>vertex(a,c,h,plate,.5+x*a+y*c);
       const left=edge(.5,-.089),right=edge(.5,.089);
       index.push(centre,deck(left[0],left[1],height(side)),deck(right[0],right[1],height(side)));
       let prev=0;
@@ -58,7 +59,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
           edge(.5-t,width);
         const [a,c]=point(.089),[ra,rc]=point(.11);
         const h=height(side)+(height(next)-height(side))*t*t*(3-2*t);
-        const k=vertex(a,c,h,.5+Math.max(-.39,Math.min(.39,(fx*c-fy*a)*4.38)),.5+fx*a+fy*c);
+        const k=vertex(a,c,h,plate,t);
         vertex(ra,rc,h+.14,.03,t);
         vertex(ra,rc,h-.66,0,t);
         if(j) {

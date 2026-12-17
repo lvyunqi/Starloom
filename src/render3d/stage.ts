@@ -660,6 +660,12 @@ export class Stage {
     }
     if (this.itemsMesh) {
       let n = 0;
+      const pointOnBelt=(t:BeltTile,distance:number,entry?:Direction)=>{
+        const p=this.starts.has(t)?Math.max(.5,distance):this.stops.has(t)?Math.min(.5,distance):distance;
+        const from=!t.elevated && !t.bridge && entry!==undefined && entry!==t.dir ? entry : this.defaultEntry.get(t)!;
+        const route=this.merges.has(t)?junction:track;
+        return {path:route(t,from,p),route,from,p};
+      };
       const smooth=(p:number)=>p<=0?0:p>=1?1:p*p*(3-2*p);
       for(const [sorter,{pivot,length}] of this.carriers) {
         if(!sorter.cargo || n>=800) continue;
@@ -669,6 +675,18 @@ export class Stage {
         const box=this.itemDummy;
         box.position.set(0,ITEM_ALT-3.6+(5.05-ITEM_ALT)*lift,length*(along-.5));
         box.position.applyQuaternion(pivot.quaternion).add(pivot.position);
+        // A short arm can overhang its belt. Lift from the actual waiting
+        // parcel and lower to the receiving lane, even on a curved tile.
+        if(lift<1) {
+          const pickup=p<.5;
+          const belt=state.tiles[pickup?sorter.from:sorter.to];
+          if(belt?.type==='belt') {
+            const run=beltRun(state,belt);
+            const distance=pickup && sorter.cargo.pickup!==undefined ? run.start+sorter.cargo.pickup*run.length : .5;
+            const {path}=pointOnBelt(belt,distance,pickup?sorter.cargo.from:undefined);
+            box.position.lerp(V(tilePoint(path.x,path.y,ITEM_ALT)),1-lift);
+          }
+        }
         box.quaternion.copy(pivot.quaternion);
         box.scale.setScalar(1);
         box.updateMatrix();
@@ -681,10 +699,7 @@ export class Stage {
         for (const it of t.items) {
           if (n >= 800) break;
           const distance=run.start+it.p*run.length;
-          const p=this.starts.has(t)?Math.max(.5,distance):this.stops.has(t)?Math.min(.5,distance):distance;
-          const from = !t.elevated && !t.bridge && it.from !== undefined && it.from !== t.dir ? it.from : this.defaultEntry.get(t)!;
-          const route=this.merges.has(t)?junction:track;
-          const path = route(t, from, p);
+          const {p,from,route,path}=pointOnBelt(t,distance,it.from);
           const pos = tilePoint(path.x, path.y, ITEM_ALT + elevation(t,p));
           this.itemDummy.position.set(pos[0], pos[1], pos[2]);
           const next = route(t,from,p + 0.001);

@@ -187,7 +187,7 @@ export interface GameState {
 export interface Sorter {
   from:string;
   to:string;
-  cargo?: {id:ItemId; progress:number};
+  cargo?: {id:ItemId; progress:number; pickup?:number; from?:Direction};
 }
 
 export interface OperationResult {

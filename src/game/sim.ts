@@ -291,7 +291,16 @@ export function setRecipe(state: GameState, x: number, y: number, recipeId: Reci
   const recipe = RECIPES[recipeId];
   if (!recipe || recipe.building !== tile.type) return { ok: false, reason: '该建筑不能生产这个配方' };
   if (!unlocked(state).recipes.has(recipeId)) return { ok: false, reason: '配方尚未解锁' };
-  if(!canReturn(state,tile.inbuf,tile.outbuf)) return {ok:false,reason:'请先腾出背包空间'};
+  // Divert incompatible loads already on the way when changing recipes.
+  const diverted=(state.sorters??[]).filter(f=>f.to===key(x,y) && f.cargo && !recipe.in[f.cargo.id]);
+  const loads:Inventory={};
+  for(const f of diverted) {
+    const id=f.cargo!.id;
+    loads[id]=(loads[id]??0)+1;
+  }
+  if(!canReturn(state,tile.inbuf,tile.outbuf,loads)) return {ok:false,reason:'请先腾出背包空间'};
+  for(const f of diverted) delete f.cargo;
+  refundItems(state,loads);
   refundItems(state, tile.inbuf);
   refundItems(state, tile.outbuf);
   tile.inbuf = {};
@@ -397,14 +406,19 @@ function updateSorters(state:GameState,dt:number) {
   for(const arm of state.sorters??[]) {
     const cargo=arm.cargo;
     if(!cargo) continue;
-    cargo.progress=Math.min(1,cargo.progress+dt/.48);
-    if(cargo.progress<1) continue;
     const dest=state.tiles[arm.to];
     if(!dest) continue;
+    const next=Math.min(1,cargo.progress+dt/.48);
+    if(next<.77) { cargo.progress=next; continue; }
+    const run=dest.type==='belt'?beltRun(state,dest):null;
+    const p=run?(.5-run.start)/run.length:0;
+    const blocked=dest.type==='belt'
+      ? dest.items.some(it=>Math.abs(it.p-p)*run!.length<BELT_GAP)
+      : !accepts(dest,cargo.id) || (dest.type==='depot' && state.kits && !fits(bag(state),cargo.id,1,BAG));
+    // Hold the load above the delivery shoe until there is space below.
+    cargo.progress=blocked?.77:next;
+    if(cargo.progress<1) continue;
     if(dest.type==='belt') {
-      const run=beltRun(state,dest);
-      const p=(.5-run.start)/run.length;
-      if(dest.items.some(it=>Math.abs(it.p-p)*run.length<BELT_GAP)) continue;
       dest.items.push({id:cargo.id,p});
       dest.items.sort((a,b)=>b.p-a.p);
     } else if(!acceptItem(state,dest,cargo.id)) continue;
@@ -421,8 +435,8 @@ function updateBelts(state: GameState, dt: number): void {
       const run=beltRun(state,belt);
       const pick=belt.items.findIndex(it=>(link.sorter ? run.start+it.p*run.length>=.5 : it.p>=1) && accepts(link.target,it.id));
       if(pick<0) continue;
-      const id=belt.items[pick].id;
-      if(link.sorter) link.sorter.cargo={id,progress:0};
+      const {id,p,from}=belt.items[pick];
+      if(link.sorter) link.sorter.cargo={id,progress:0,pickup:p,from};
       else if(!acceptItem(state,link.target,id)) continue;
       belt.items.splice(pick,1);
     }
@@ -440,8 +454,11 @@ function updateBelts(state: GameState, dt: number): void {
         const cell = state.tiles[key(nextPosition.x, nextPosition.y)];
         const next = cell?.type === 'belt' ? downstream(belt,cell) : cell;
         if (next?.type === 'belt') {
-          if (next.dir !== (belt.dir + 2) % 4 && !next.items.some((item) => item.p*beltRun(state,next).length < BELT_GAP)) {
-            next.items.push({ id: front.id, p: 0, from: (belt.dir + 2) % 4 as Direction });
+          // A side feed joins at the grid edge, skipping any run inside a crate.
+          const run=beltRun(state,next);
+          const p=-run.start/run.length;
+          if (next.dir !== (belt.dir + 2) % 4 && !next.items.some(item => Math.abs(item.p-p)*run.length < BELT_GAP)) {
+            next.items.push({ id: front.id, p, from: (belt.dir + 2) % 4 as Direction });
             accepted = true;
           }
         }
@@ -494,8 +511,9 @@ function pushOutputs(state: GameState, tile: MachineTile): void {
         if(sorter.cargo || (target.type!=='belt' && !accepts(target,item))) continue;
         sorter.cargo={id:item,progress:0};
       } else if (target.type === 'belt') {
-        const p=0;
-        if (target.items.some(it => Math.abs(it.p-p)<BELT_GAP)) continue;
+        const run=beltRun(state,target);
+        const p=-run.start/run.length;
+        if (target.items.some(it => Math.abs(it.p-p)*run.length<BELT_GAP)) continue;
         target.items.push({ id: item, p, from: entry });
         target.items.sort((a,b)=>b.p-a.p);
       } else if (!acceptItem(state, target, item)) continue;
