@@ -1,11 +1,41 @@
 import { expect, it } from 'vitest';
 import { newGame, newMachine, changeBridge, tick, getMap, type BeltTile, type Direction, type GameState } from '../src/game';
-import { connections, portBudget, installSorter } from '../src/game/logistics';
+import {buildLine,preview} from '../src/game/construction';
+import { endsAtMachine,entries,connections, portBudget, installSorter } from '../src/game/logistics';
 import { validateEnvelope, makeEnvelope } from '../src/save/envelope';
 
 function belt(s: GameState,x:number,y:number,dir:Direction):BeltTile {
   return s.tiles[x+','+y] = { type:'belt',x,y,dir,items:[] };
 }
+
+it('turns an existing outlet without charging it again or replacing its cargo',()=>{
+  const s=newGame(); s.kits={belt:1};
+  const m=s.tiles['5,20']=newMachine('miner',5,20);
+  const first=belt(s,6,20,1);
+  first.items.push({id:'coal',p:.2});
+  const path=[{x:6,y:20,dir:2 as const,feed:1 as const},{x:6,y:21,dir:2 as const}];
+  const plan={type:'belt',dir:2,origin:path[0],path,reuse:true,count:2} as const;
+  expect(preview(s,plan).reason).toBe('');
+  expect(first.dir).toBe(1);
+  expect(buildLine(s,plan).reason).toBe('');
+  expect(entries(s,first)).toEqual([3]);
+  expect(first.dir).toBe(2);
+  expect(first.items[0].id).toBe('coal');
+  expect(connections(s).outgoing.get(m)?.[0].target).toBe(first);
+  expect(s.kits.belt).toBe(0);
+  expect(validateEnvelope(makeEnvelope(s)).ok).toBe(true);
+});
+it('keeps a crate elbow connected and stops at the outer furnace intersection',()=>{
+  const s=newGame();
+  const box=s.tiles['4,20']={type:'storage',wide:true,x:4,y:20,capacity:24,pulse:0,stacked:0,slots:{coal:1}};
+  const b=belt(s,6,20,2);b.feed=1;
+  const input=belt(s,6,21,2);
+  s.tiles['6,23']={...newMachine('smelter',6,23,'iron_ingot'),wide:true,size:2};
+  expect(connections(s).outgoing.get(box)?.[0].target).toBe(b);
+  expect(entries(s,b)).toEqual([3]);
+  expect(endsAtMachine(s,input,2)).toBe(true);
+  expect(connections(s).outgoing.has(input)).toBe(false);
+});
 
 it('reserves just one physical exit for the miner',()=>{
   const s = newGame();

@@ -83,6 +83,7 @@ interface TileBase {
 export interface BeltTile extends TileBase {
   type: 'belt';
   bridge?: BeltTile;
+  feed?:Direction;
   level?:number;
   rise?:number;
   decks?:BeltTile[];

@@ -1,8 +1,8 @@
 // Three.js stage (v2): a whole-sphere planet with a third-person engineer robot, PBR materials, bloom lighting.
 import { mounting as socketPoint, radius } from '../game/layout';
-import { Blueprint, RemovalPreview, arm } from './planning';
+import { PortHints, Blueprint, RemovalPreview, arm } from './planning';
 import { OreMarkers } from './oreMarkers';
-import { junction, accepts, connections, entries, outputs, track } from '../game/logistics';
+import { endsAtMachine, junction, accepts, connections, entries, outputs, track } from '../game/logistics';
 import { BELT_SPEED } from '../game/data';
 import type { BeltTile, Direction, Tile } from '../game/types';
 import * as THREE from 'three';
@@ -126,6 +126,9 @@ export class Stage {
   private editing=new RemovalPreview();
   private removal = new RemovalPreview();
   private markers=new OreMarkers();
+  private portHints=new PortHints();
+  private stops=new Set<BeltTile>();
+  private starts=new Set<BeltTile>();
   private arms=new THREE.Group();
   private merges=new Set<BeltTile>();
   private ghostRing!: THREE.Mesh; private ghostTile!: THREE.Mesh; private ghostModel!: THREE.Mesh;
@@ -470,8 +473,8 @@ export class Stage {
     }
     this.portMeshes = [];
     this.arms.clear();
-    this.merges.clear();
-    if(!this.arms.parent) this.scene.add(this.arms,this.preview.group,this.editing.group,this.removal.group,this.markers);
+    this.merges.clear();this.stops.clear();this.starts.clear();
+    if(!this.arms.parent) this.scene.add(this.portHints.group,this.arms,this.preview.group,this.editing.group,this.removal.group,this.markers);
     this.markers.rebuild(state);
     this.ports = [];
     this.defaultEntry.clear();
@@ -574,7 +577,9 @@ export class Stage {
           this.arms.add(strut);
         }
         const from=entries(state,b);
-        if(from.length>1) this.merges.add(b);
+        if(endsAtMachine(state,b,b.dir)) this.stops.add(b);
+        if(endsAtMachine(state,b,from[0])) this.starts.add(b);
+        if(from.length>1||this.starts.has(b)||this.stops.has(b)) this.merges.add(b);
         this.defaultEntry.set(b,from[0]);
       }
       this.beltMesh = new THREE.Mesh(buildDeck(state, belts), this.beltDeckMat);
@@ -654,7 +659,7 @@ export class Stage {
       for (const t of this.lanes) {
         for (const it of t.items) {
           if (n >= 800) break;
-          const p = Math.max(0, Math.min(1, it.p));
+          const p = Math.max(this.starts.has(t)?.5:0, Math.min(this.stops.has(t)?.5:1, it.p));
           const from = !t.elevated && !t.bridge && it.from !== undefined && it.from !== t.dir ? it.from : this.defaultEntry.get(t)!;
           const route=this.merges.has(t)?junction:track;
           const path = route(t, from, p);
@@ -1042,6 +1047,7 @@ export class Stage {
     if(view) {
       const type=view.sorting?'sorter':view.bridging?'bridge':view.ghostType??'';
       const cells=view.showGhost && view.hoverTile ? view.line ?? [{...view.hoverTile,dir:view.facing}] : [];
+      this.portHints.update(state,type,this.botFx,this.botFy,cells[0],view.end??cells.at(-1),this.time);
       this.preview.update(state,cells,type,this.kit.bodies[type],machineScale(type),!!view.ghostOk,view.focus,view.links,view.end);
       this.editing.update(state,view.edit,this.kit.bodies,machineScale,view.delta,view.valid,view.stacking);
       this.removal.update(state,view.removing,this.kit.bodies,machineScale);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { address,mounting as socket } from '../game/layout';
+import { offset,wrap, socket as port, address,mounting as socket } from '../game/layout';
 import { buildDeck,elevation } from './beltKit';
 import { downstream, adjacent, entries, track, connections } from '../game/logistics';
 import type { BeltTile, Tile } from '../game/types';
@@ -12,7 +12,63 @@ const point=(a:Cell,h:number)=>new THREE.Vector3(...tilePoint(MAP_W-1-a.x,a.y,h)
 const turn=(a:Cell,d:Direction)=>new THREE.Quaternion(...beltQuat(MAP_W-1-a.x,a.y,(4-d)%4));
 const steel=new THREE.MeshStandardMaterial({color:0x39485e,metalness:0.56,roughness:0.32});
 const trim=new THREE.MeshStandardMaterial({color:0xe3c69a});
-const lamp=new THREE.MeshBasicMaterial({color:0xffbb42});
+const holo=new THREE.MeshBasicMaterial({color:0x71ffff,toneMapped:false,transparent:true,depthWrite:false,depthTest:false,side:THREE.DoubleSide});
+const arrowShape=new THREE.Shape();
+arrowShape.moveTo(0,2.8);
+for(const [x,y] of [[2.1,.6],[.75,.6],[.75,-2],[-.75,-2],[-.75,.6],[-2.1,.6],[0,2.8]]) arrowShape.lineTo(x,y);
+const projected=new THREE.ShapeGeometry(arrowShape).rotateX(Math.PI/2);
+const square=new THREE.PlaneGeometry(4.6,4.6).rotateX(-Math.PI/2);
+const plate=new THREE.MeshBasicMaterial({transparent:true,depthTest:false,depthWrite:false,toneMapped:false,side:THREE.DoubleSide,opacity:.86});
+
+export class PortHints {
+  group=new THREE.Group();
+  private pads=new THREE.InstancedMesh(square,plate,2048);
+  private key='';
+  constructor() {
+    this.pads.frustumCulled=false;this.pads.renderOrder=15;
+    this.group.add(this.pads);
+  }
+  update(s:GameState,type:string,x:number,y:number,a:Cell|undefined,b:Cell|undefined,time:number) {
+    holo.opacity=.83+.16*Math.sin(5*time);
+    this.group.visible=type==='sorter'||type==='belt';
+    if(!this.group.visible) {this.key='';return;}
+    x=Math.round(x);y=Math.round(y);
+    const key=JSON.stringify([type,x,y,a,b,s.stats.placed,s.stats.removed,s.sorters?.length]);
+    if(key===this.key) return;
+    this.key=key;
+    let count=0;
+    const dummy=new THREE.Object3D();
+    const color=new THREE.Color();
+    for(const t of Object.values(s.tiles)) {
+      if(t.type==='belt'||t.type==='wind'||t.type==='solar'||Math.abs(offset(x,t.x))>18||Math.abs(y-t.y)>14) continue;
+      const direct=t.type==='miner'||t.type==='storage';
+      if(type==='sorter' && direct) continue;
+      const selected=a && address(t)===address(a)?b:b && address(t)===address(b)?a:undefined;
+      for(const [side,[dx,dy]] of DIRS.entries()) {
+        if(t.type==='miner' && side!==(t.facing??1)) continue;
+        const lanes=t.wide&&!direct?[-1,0,1]:[0];
+        for(const i of lanes) {
+          if(count>=this.pads.instanceMatrix.count) break;
+          const outer={x:wrap(t.x+dx*3+Math.abs(dy)*i),y:t.y+dy*3+Math.abs(dx)*i};
+          const p=port(t,outer);
+          const active=type==='sorter'?selected && port(t,selected).id===p.id:
+            [a,b].some(c=>c && wrap(p.x+dx)===c.x && p.y+dy===c.y);
+          const pad=socket(t,outer);
+          const shift=t.wide?.18:.61;
+          dummy.position.copy(point({x:pad.x+dx*shift,y:pad.y+dy*shift},2.6));
+          dummy.quaternion.copy(turn(t,0));
+          dummy.scale.setScalar(active?1.22:1);
+          dummy.updateMatrix();
+          this.pads.setMatrixAt(count,dummy.matrix);
+          this.pads.setColorAt(count++,color.setHex(active?0x42ffd1:0xffffff));
+        }
+      }
+    }
+    this.pads.count=count;
+    this.pads.instanceMatrix.needsUpdate=true;
+    if(this.pads.instanceColor) this.pads.instanceColor.needsUpdate=true;
+  }
+}
 const block=new THREE.BoxGeometry();
 const triangle=new THREE.ConeGeometry(1.65,3,4).rotateX(Math.PI/2);
 const rim=new THREE.RingGeometry(6,6.6,32).rotateX(-Math.PI/2);
@@ -101,7 +157,10 @@ export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material) {
     foot.position.set(0,-1,side*(length/2-0.8));
     foot.scale.set(3.7,3,1.45);
   }
-  for(const z of [-2,2]) mesh(pivot,triangle,preview??lamp).position.set(0,0.85,z);
+  const arrow=mesh(pivot,projected,holo);
+  arrow.position.set(0,3,0);
+  arrow.scale.setScalar(Math.min(1.45,length/6));
+  arrow.renderOrder=18;
 }
 
 export class Blueprint {
