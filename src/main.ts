@@ -9,7 +9,7 @@ import { beltOwner, snap, owner, offset, socket, wrap, span, radius, expandWorld
 import { extendRow, extendStroke, orient, type Draft } from './game/stroke';
 import { Demolition } from './input/demolition';
 import { harvest } from './game/mining';
-import { outlet, detachSorter, installSorter, sorterError, invalidateLinks } from './game/logistics';
+import { beltStart, detachSorter, installSorter, sorterError, invalidateLinks } from './game/logistics';
 import { factoryGuide } from './game/guide';
 import { buildLine, preview, type BuildMode, type Plan } from './game/construction';
 import { neighbor, changeBridge, type Direction } from './game/index';
@@ -133,7 +133,7 @@ async function boot() {
 
   function plan(): Plan | null {
     return anchor && buildMode && !bridging && !stack ? {
-      reuse:buildMode==='belt' && path[0]?.feed!==undefined && !!outlet(state,path[0]),
+      reuse:buildMode==='belt' && !!path[0]?.reroute,
       type: buildMode, dir: beltDir as Direction, origin: anchor, count: path.length || 1, path:path.length?path:undefined,
       recipe: defaultRecipeFor(buildMode)
     } : null;
@@ -200,7 +200,7 @@ async function boot() {
     if(path.length && buildMode==='belt') {
       const a=fromMachine ? portName(fromMachine,path[0])+'出料' : '';
       const b=toMachine ? portName(toMachine,path[path.length-1])+'进料' : '';
-      if(a || b) return [a,'带 ×'+(path.length-Number(!!outlet(state,path[0]))),b,stopped].filter(Boolean).join(' · ');
+      if(a || b || path[0].reroute) return [a || (path[0].reroute?'改道':''),'带 ×'+(path.length-Number(!!path[0].reroute)),b,stopped].filter(Boolean).join(' · ');
     }
     if(!anchor) return buildMode==='belt'?'传送带蓝图':mode==='batch'?'批量蓝图':'选择位置';
     if(bridging) return '上层 '+DIR_NAMES[beltDir];
@@ -255,6 +255,7 @@ async function boot() {
           return n && coord(port)===coord(n)?target:null;
         };
         const first=path[0],last=path[path.length-1];
+        delete first.reroute;
         fromMachine=belt?machineAt(first,((first.feed??first.dir)+2)%4):null;
         toMachine=belt?machineAt(last,last.dir):null;
         if(!fromMachine) delete first.feed;
@@ -271,7 +272,7 @@ async function boot() {
       } else {
         focus=null; stopped=''; fromMachine=toMachine=null;
         anchor=buildMode?snap(state,t,buildMode):t;
-        const head=belt && !height && outlet(state,t);
+        const head=belt && beltStart(state,{...t,level:height});
         if(head) {
           fromMachine=head.source;
           beltDir=head.dir;
@@ -293,7 +294,10 @@ async function boot() {
             if((m?.type==='miner' && (m.facing??1)===d) || (m?.type==='storage' && p && coord(socket(m,t))===coord(p) && socket(m,t).side===d)) {fromMachine=m; beltDir=d;break;}
           }
         }
-        path=[{...anchor,dir:beltDir as Direction,level:height,...fromMachine?{feed:beltDir as Direction}:{}}];
+        const first:Draft={...anchor,dir:beltDir as Direction,level:height};
+        if(fromMachine) first.feed=first.dir;
+        if(head || (belt && fromMachine && beltStart(state,first)?.source===fromMachine)) first.reroute=true;
+        path=[first];
       }
     } else {
       const tail=path[path.length-1];

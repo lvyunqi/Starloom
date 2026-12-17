@@ -1,12 +1,55 @@
 import { expect, it } from 'vitest';
 import { newGame, newMachine, changeBridge, tick, getMap, type BeltTile, type Direction, type GameState } from '../src/game';
 import {buildLine,preview} from '../src/game/construction';
-import { endsAtMachine,entries,connections, portBudget, installSorter } from '../src/game/logistics';
+import { beltStart,endsAtMachine,entries,connections, portBudget, installSorter } from '../src/game/logistics';
+import { extendStroke, type Draft } from '../src/game/stroke';
 import { validateEnvelope, makeEnvelope } from '../src/save/envelope';
 
 function belt(s: GameState,x:number,y:number,dir:Direction):BeltTile {
   return s.tiles[x+','+y] = { type:'belt',x,y,dir,items:[] };
 }
+
+it('redirects a loaded straight lane only on confirmation and leaves its old downstream intact',()=>{
+  const s=newGame(); s.kits={belt:1};
+  const upstream=belt(s,5,20,1), turn=belt(s,6,20,1), downstream=belt(s,7,20,1);
+  upstream.items.push({id:'iron_ore',p:1});
+  turn.items.push({id:'coal',p:1,from:3},{id:'coal',p:.5,from:3});
+  downstream.items.push({id:'copper_ore',p:.1});
+  const path:Draft[]=[{x:6,y:20,dir:1,reroute:true}];
+  expect(extendStroke(path,{x:6,y:18},true,1,s)).toBe('');
+  const plan={type:'belt',dir:0,origin:path[0],path,reuse:true,count:path.length} as const;
+  expect(buildLine(s,plan).reason).toContain('还缺');
+  expect(s.tiles['6,19']).toBeUndefined();
+  s.kits.belt=2;
+  expect(preview(s,plan).reason).toBe('');
+  expect(turn.dir).toBe(1);
+  expect(buildLine(s,plan).reason).toBe('');
+  expect(turn.dir).toBe(0);
+  expect(entries(s,turn)).toEqual([3]);
+  expect(s.kits.belt).toBe(0);
+  for(let i=0;i<30;i++) tick(s,.1);
+  const moved=[turn,s.tiles['6,19'],s.tiles['6,18']] as BeltTile[];
+  expect(moved.flatMap(t=>t.items.map(i=>i.id)).sort()).toEqual(['coal','coal','iron_ore']);
+  expect(moved[2].items[0].id).toBe('coal');
+  expect(downstream.items.map(i=>i.id)).toEqual(['copper_ore']);
+  expect(validateEnvelope(makeEnvelope(s)).ok).toBe(true);
+});
+
+it('only turns the selected flat layer and never routes into its own input',()=>{
+  const s=newGame(); s.kits={belt:1};
+  const a=belt(s,5,20,1), b=belt(s,6,20,1);
+  const upper=(t:BeltTile):BeltTile=>({...t,level:1,items:[]});
+  a.decks=[upper(a)]; b.decks=[upper(b)];
+  const path:Draft[]=[{x:6,y:20,dir:3,level:1,reroute:true},{x:6,y:21,dir:2,level:1}];
+  const plan={type:'belt',dir:2,origin:path[0],path,reuse:true,count:2} as const;
+  expect(buildLine(s,plan).reason).toContain('逆向');
+  path[0].dir=2;
+  expect(buildLine(s,plan).reason).toBe('');
+  expect(b.dir).toBe(1);
+  expect(b.decks[0].dir).toBe(2);
+  b.rise=1;
+  expect(beltStart(s,b)).toBeUndefined();
+});
 
 it('turns an existing outlet without charging it again or replacing its cargo',()=>{
   const s=newGame(); s.kits={belt:1};

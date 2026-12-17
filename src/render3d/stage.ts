@@ -2,7 +2,7 @@
 import {escapeBase,obstructed,slide} from '../game/walking';
 import type {GameState as WalkMap} from '../game/types';
 import { mounting as socketPoint, radius } from '../game/layout';
-import { PortHints, Blueprint, RemovalPreview, arm } from './planning';
+import { PortHints, Blueprint, RemovalPreview, arm, beamHeight, parcelSize, suspendedY } from './planning';
 import { OreMarkers } from './oreMarkers';
 import { beltRun, endsAtMachine, junction, accepts, connections, entries, outputs, track } from '../game/logistics';
 import { BELT_SPEED } from '../game/data';
@@ -292,7 +292,7 @@ export class Stage {
   }
 
   private buildEffects() {
-    const itemGeo = new THREE.BoxGeometry(2.65,1.65,2.85);
+    const itemGeo = new THREE.BoxGeometry(parcelSize.width,parcelSize.height,parcelSize.depth);
     const itemMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x333333, metalness: 0.3, roughness: 0.35 });
     this.itemsMesh = new THREE.InstancedMesh(itemGeo, itemMat, 800);
     this.itemsMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.itemsMesh.count = 0; this.itemsMesh.frustumCulled = false;
@@ -671,9 +671,9 @@ export class Stage {
         if(!sorter.cargo || n>=800) continue;
         const {progress:p,id}=sorter.cargo;
         const lift=smooth(p/.23)-smooth((p-.77)/.23);
-        const along=smooth((p-.2)/.6);
+        const along=smooth((p-.23)/.54);
         const box=this.itemDummy;
-        box.position.set(0,ITEM_ALT-3.6+(5.05-ITEM_ALT)*lift,length*(along-.5));
+        box.position.set(0,lerp(ITEM_ALT-beamHeight,suspendedY,lift),length*(along-.5));
         box.position.applyQuaternion(pivot.quaternion).add(pivot.position);
         // A short arm can overhang its belt. Lift from the actual waiting
         // parcel and lower to the receiving lane, even on a curved tile.

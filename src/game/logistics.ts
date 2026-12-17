@@ -188,14 +188,21 @@ export function endsAtMachine(s:GameState,b:BeltTile,side:number) {
   return !direct?.some(l=>!l.sorter && (l.source===t || l.target===t));
 }
 
-export function outlet(s:GameState,p:{x:number;y:number}) {
-  const b=s.tiles[p.x+','+p.y];
-  if(b?.type!=='belt'||b.level||b.rise||b.bridge) return;
+// Only the first cell of a stroke can turn an existing lane. Incoming strokes
+// still terminate at its edge and leave the through direction alone.
+export function beltStart(s:GameState,p:{x:number;y:number;level?:number}) {
+  const cell=s.tiles[p.x+','+p.y];
+  if(cell?.type!=='belt'||cell.bridge) return;
+  const level=p.level??0;
+  const b=paths(cell).find(t=>(t.level??0)===level);
+  if(!b || b.elevated || (b.rise??level)!==level) return;
   const link=connections(s).incoming.get(b)?.find(l=>!l.sorter);
-  if(!link || connections(s).outgoing.has(b)) return;
-  const next=adjacent(s,b,b.dir);
-  if(next?.type==='belt' && downstream(b,next)) return;
-  return {b,source:link.source,dir:(link.entry+2)%4 as Direction};
+  if(link) return {b,source:link.source,dir:(link.entry+2)%4 as Direction};
+  const inputs=entries(s,b);
+  const prev=adjacent(s,b,inputs[0]);
+  if(inputs.length!==1 || inputs[0]!== (b.dir+2)%4 || prev?.type!=='belt' ||
+    !paths(prev).some(t=>t.dir===b.dir && downstream(t,cell)===b)) return;
+  return {b,source:null,dir:b.dir};
 }
 
 export function junction(b:BeltTile,from:Direction,p:number) {

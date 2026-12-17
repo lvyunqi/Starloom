@@ -1,5 +1,5 @@
 import { blocked,overlaps,span,address,radius } from './layout';
-import { installSorter, invalidateLinks, outlet } from './logistics';
+import { beltStart, installSorter, invalidateLinks } from './logistics';
 import { BUILDINGS, ITEMS, RECIPES } from './data';
 import { canPlace, neighbor, place, unlocked } from './sim';
 import type { BuildingId, Direction, GameState, ItemId, RecipeId } from './types';
@@ -38,9 +38,11 @@ export function preview(s: GameState, plan: Plan) {
     const existing=s.tiles[address(t)];
     if(type==='belt' && t.feed!==undefined && (t.dir===(t.feed+2)%4 || t.level || t.rise)) reason='出口需接地面带，不能回头';
     if(i===0 && plan.reuse) {
-      const head=outlet(s,t);
-      if(type!=='belt'||!head||head.dir!==t.feed||!plan.path) reason='出口已变化';
-      else if(count===1 && t.dir===head.b.dir) reason='从出口继续拖动';
+      const head=beltStart(s,t);
+      if(type!=='belt'||!head||!plan.path || (head.source ? head.dir : undefined)!==t.feed) reason='起点已变化';
+      else if(t.dir===(head.dir+2)%4) reason='不能逆向接回原带';
+      else if(t.rise!==undefined && t.rise!==t.level) reason='请在新增带段调整高度';
+      else if(count===1 && t.dir===head.b.dir) reason='从起点继续拖动';
       continue;
     }
     if(type==='belt' && existing?.type==='belt' && s.kits && !existing.bridge) {
@@ -69,7 +71,7 @@ export function preview(s: GameState, plan: Plan) {
     return {cells,reason};
   }
   for (const id of Object.keys(cost) as ItemId[]) {
-    const missing = cost[id]! * count - (s.inv[id] ?? 0);
+    const missing = cost[id]! * (count-Number(!!plan.reuse)) - (s.inv[id] ?? 0);
     if (missing > 0) return { cells, reason: '还缺' + ITEMS[id].name + ' ×' + missing };
   }
   if(!reason && plan.links?.length && type==='belt') {
@@ -89,8 +91,9 @@ export function buildLine(s: GameState, plan: Plan) {
   if (!result.reason) for (const t of result.cells) {
     const existing=s.tiles[address(t)];
     if(plan.reuse && t===result.cells[0] && existing?.type==='belt') {
-      existing.dir=t.dir;
-      existing.feed=t.feed;
+      const lane=beltStart(s,t)!.b;
+      lane.dir=t.dir;
+      lane.feed=t.feed;
       invalidateLinks(s);
       continue;
     }
