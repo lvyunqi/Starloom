@@ -269,6 +269,7 @@ const buildings: Record<BuildingId, string> = {
     path('#AC723C', 'M12 21H15V26H12Z'),
     path(light, 'M13 10H17V15H21L15 21L9 15H13Z', '#263244'),
   ),
+  storage: wrap(path('#7A91A8', 'M4 7H28V27H4Z'), path('#B9E6F7','M7 10H25V24H7Z'), line('#263244','M4 14H28M16 7V27')),
   ejector: wrap(
     path(slate, 'M3 25Q3 20 14 20Q25 20 25 25V27Q14 33 3 27Z'),
     path(steel, 'M3 25Q3 20 14 20Q25 20 25 25Q14 30 3 25Z'),

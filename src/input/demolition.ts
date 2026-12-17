@@ -13,7 +13,7 @@ export class Demolition {
   constructor(private root:HTMLElement) {
     root.insertAdjacentHTML('beforeend', `<div id="marquee" hidden></div>
       <div id="demolish" hidden><span></span><button data-action="cancel-remove">取消</button>
-      <button data-action="confirm-remove">确认拆除</button></div>`);
+      <button data-action="move-group">移动</button><button data-action="confirm-remove">删除</button></div>`);
     this.box=root.querySelector('#marquee')!;
     this.bar=root.querySelector('#demolish')!;
     this.label=this.bar.querySelector('span')!;
@@ -47,6 +47,7 @@ export class Demolition {
   private status() {
     this.label.textContent='已选 '+this.tiles.length+' 格';
     this.confirm.disabled=!this.tiles.length || !this.box.hidden;
+    this.bar.querySelector<HTMLButtonElement>('[data-action=move-group]')!.disabled=this.confirm.disabled;
   }
   toggle(tile?:Tile) {
     if(!tile) return;

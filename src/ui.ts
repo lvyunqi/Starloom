@@ -4,6 +4,18 @@ import {
   unlocked, powerStats, canResearch, summarize, FLIGHT_TIERS, HAND_RECIPES, handcraftInfo,
 } from './index-reexports';
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary } from './index-reexports';
+import { BAG,BOX,STACK,bag,bins,equipment,isKit,used } from './game/inventory';
+import type {Kit,Inventory} from './game/types';
+const glyph=(id:string)=>id==='sorter'?'<svg class="ico" viewBox="0 0 32 32"><path fill="#68ddc5" d="M3 24h7v4H3zm19-20h7v4h-7zM5 20l17-13 4 5L9 25z"/><circle cx="16" cy="16" r="5" fill="#ffbe63" stroke="#172b39" stroke-width="2"/></svg>':isKit(id)?buildingIcon(id):itemIcon(id as ItemId);
+function slots(inv:Record<string,number|undefined>,capacity:number,action='') {
+  const cells:string[]=[];
+  for(const [id,n] of Object.entries(inv)) for(let left=n??0;left>0 && cells.length<256;left-=STACK) {
+    const name=isKit(id)?equipment[id].name:ITEMS[id as ItemId]?.name;
+    if(!name) continue;
+    cells.push('<button class="slot" title="'+name+'" '+(action?'data-action="'+action+'" data-id="'+id+'"':'disabled')+'>'+glyph(id)+'<b>'+Math.min(STACK,left)+'</b></button>');
+  }
+  return '<div class="slots">'+cells.join('')+'<span class="slot"></span>'.repeat(Math.max(0,capacity-cells.length))+'</div>';
+}
 import { getMap } from './game/sim';
 import { harvest } from './game/mining';
 import { accepts, adjacent, connections, portBudget, lane } from './game/logistics';
@@ -14,6 +26,7 @@ import { buildingIcon, itemIcon, tinyItemIcon } from './iconKit';
 export interface UIInfo {
   mode: BuildMode;
   anchor: { x: number; y: number } | null;
+  height:number;moving:number;
   sorterCount:number;
   focus: number | null;
   reason: string;
@@ -38,7 +51,7 @@ export interface UIInfo {
 }
 
 const ICON: Record<BuildingId, string> = {
-  belt: '📦', miner: '⛏️', smelter: '🔥', assembler: '⚙️', lab: '🔬', wind: '🌀', solar: '🔆', depot: '🏠', ejector: '🚀',
+  belt: '📦', miner: '⛏️', smelter: '🔥', assembler: '⚙️', lab: '🔬', wind: '🌀', solar: '🔆', depot: '🏠', storage: '▣', ejector: '🚀',
 };
 // emoji fallbacks for tech cards only
 const TECH_ICON: Record<string, string> = { assembly: '⚙️', matrix_lab: '🔬', energy_matrix: '🔴', structure_matrix: '🟡', silicon: '💎', info_matrix: '🟣', dyson_theory: '☀️', sail_boost: '🚀', jetpack: '🎒', ion_drive: '⚡', solar_wing: '🪽' };
@@ -78,7 +91,6 @@ export class UI {
       <div id="actions">
         <button id="btn-fly" class="act hidden" data-action="fly" title="喷气背包：起飞 / 降落 (Space)"><span class="act-ic">🚀</span><span class="act-lbl">飞行</span></button>
         <button id="btn-boost" class="act hidden" data-action="boost" title="加速 (Shift)"><span class="act-ic">⏩</span><span class="act-lbl">加速</span></button>
-        <button id="auto-place" data-action="sorter" title="分拣器"><b>⇥</b> 分拣器</button>
       </div>
       <div id="speed" class="hidden"></div>
       <div id="rotate-hint"><div class="rot-ic">📱</div><b>请横屏游玩</b><span>转动手机，让指挥官展开整片星空</span></div>
@@ -205,13 +217,11 @@ export class UI {
       : info.guide;
     const building = (info.buildMode || info.sorting) && !info.dysonMode;
     this.root.classList.toggle('planning',!!building);
-    const arrows = (action: string) => DIR_NAMES.map((name, d) =>
-      '<button data-action="' + action + '" data-id="' + d + '" class="' + (action === 'dir-button' && d === info.beltDir ? 'on' : '') + '">' + name + '</button>').join('');
     const modes = ['precise', 'batch'].map((m, i) =>
       '<button class="mode ' + (info.mode === m ? 'on' : '') + '" data-action="place-mode" data-id="' + m + '">' + ['单格','批量'][i] + '</button>').join('');
     const batch = info.buildMode !== 'belt' && info.mode === 'batch' && !info.sorting && !info.bridging;
-    const guideHtml = building ? '<span class="dirs">' + (info.sorting ? '分拣器 · 铁锭 1　齿轮 1' : info.bridging ? '跨线桥' :
-        (info.buildMode==='belt' ? '<span class="belt-label">'+(info.pathCount>1?'末端':'传送带')+'</span>' : modes) + arrows('dir-button')) +
+    const guideHtml = building ? '<span class="dirs">' + (info.moving?'移动 ×'+info.moving:info.sorting?'分拣器':info.bridging?'跨线桥':
+        info.buildMode==='belt'?'<button data-action="height" data-id="-1" title="下降">−</button><span class="belt-label">'+(info.height?'高架 '+info.height:'地面')+'</span><button data-action="height" data-id="1" title="上升">+</button>':modes) +
       '<button data-action="cancel-build" class="x" title="退出建造">✕</button></span>' : '<span class="gt">' + esc(g) + '</span>';
     if (this.guideEl.dataset.sig !== guideHtml) { this.guideEl.dataset.sig = guideHtml; this.guideEl.innerHTML = guideHtml; }
     this.guideEl.classList.toggle('hidden', info.dysonMode || !g);
@@ -224,8 +234,8 @@ export class UI {
       const left = info.pathCount>1 ?
         '<button data-action="undo-cell" title="撤回最后一格" aria-label="撤回最后一格">↶</button>' +
         (batch ? '<button data-action="all-drafts" class="mode '+(info.focus===null?'on':'')+'">全部</button>' : '') :
-        (a && !info.sorting && !info.bridging ? arrows('nudge') : '');
-      const rotate=info.bridging?'':info.sorting?'<button data-action="reverse-sorter" title="交换起点和终点">⇄</button>':
+        '';
+      const rotate=info.bridging||info.moving?'':info.sorting?'<button data-action="reverse-sorter" title="交换起点和终点">⇄</button>':
         '<button data-action="dir-button" title="旋转" data-id="' + (info.beltDir+1)%4 + '">↻</button>';
       const controls='<div class="dirs shift">'+left+'</div><div class="dirs commit">'+rotate+
         (a?'<button class="mode" data-action="clear-plan">取消</button><button class="mode on" data-action="confirm-line"' + (info.reason ? ' disabled' : '') + '>确认</button>':'')+'</div>';
@@ -242,34 +252,25 @@ export class UI {
     // (Rebuilding innerHTML every tick detached buttons mid-tap and made Playwright report "not stable".)
     if (!this.buildbarSig) {
       this.buildbarSig = BUILD_ORDER.join(',');
-      this.buildbar.innerHTML =
-        '<div class="bb-scroll">' + BUILD_ORDER.map(id => {
-          const b = BUILDINGS[id];
-          return '<button class="bb ' + (id === 'ejector' ? 'has-badge' : '') + '" data-action="build-button" data-id="' + id + '" title="' + esc(b.name) + '">' +
-            '<span class="bb-ic">' + buildingIcon(id as BuildingId) + '<span class="bb-lock">🔒</span>' + (id === 'ejector' ? '<i class="bb-count">0</i>' : '') + '</span>' +
-            '<span class="bb-nm">' + esc(b.short) + '</span></button>';
-        }).join('') + '</div><div class="bb-hint"><span class="bb-gt">选一个建筑放置 · 传送带按住拖动</span><span class="bb-costline"></span></div>';
+      const tools:Kit[]=[...BUILD_ORDER];
+      tools.splice(1,0,'sorter');
+      this.buildbar.innerHTML='<div class="bb-scroll">'+tools.map(id=>
+        '<button class="bb" data-action="'+(id==='sorter'?'sorter':'build-button')+'" data-id="'+id+'" title="'+equipment[id].name+'"><span class="bb-ic">'+glyph(id)+'<i class="bb-count"></i></span><span class="bb-nm">'+equipment[id].short+'</span></button>'
+      ).join('')+'</div><div class="bb-hint"><span class="bb-gt"></span><span class="bb-costline"></span></div>';
     }
-    for (const btn of Array.from(this.buildbar.querySelectorAll('.bb'))) {
-      const id = (btn as HTMLElement).dataset.id as BuildingId;
-      const b = BUILDINGS[id];
-      const has = u.buildings.has(id);
-      const affordable = Object.entries(b.cost).every(([it, n]) => (inv[it as ItemId] || 0) >= (n as number));
-      btn.classList.toggle('sel', info.buildMode === id);
-      btn.classList.toggle('locked', !has);
-      btn.classList.toggle('poor', has && !affordable);
-      const lock = btn.querySelector('.bb-lock') as HTMLElement | null;
-      if (lock) lock.style.display = has ? 'none' : '';
-      const badge = btn.querySelector('.bb-count') as HTMLElement | null;
-      if (badge && badge.textContent !== String(sails)) badge.textContent = String(sails);
+    for(const btn of this.buildbar.querySelectorAll<HTMLElement>('.bb')) {
+      const id=btn.dataset.id as Kit,n=state.kits?.[id]??0;
+      btn.classList.toggle('sel',id==='sorter'?info.sorting:info.buildMode===id);
+      btn.classList.toggle('locked',id!=='sorter'&&!u.buildings.has(id));
+      btn.classList.toggle('poor',!n);
+      const badge=btn.querySelector('i')!;
+      if(badge.textContent!==String(n)) badge.textContent=String(n);
     }
     const gtEl = this.buildbar.querySelector('.bb-gt') as HTMLElement | null;
     const gtTxt = info.buildMode ? BUILDINGS[info.buildMode].hint : '选一个建筑放置 · 传送带按住拖动';
     if (gtEl && gtEl.textContent !== gtTxt) gtEl.textContent = gtTxt;
     const costEl = this.buildbar.querySelector('.bb-costline') as HTMLElement | null;
-    const total = info.buildMode ? Object.fromEntries(Object.entries(BUILDINGS[info.buildMode].cost).map(([k, n]) => [k, n * (info.pathCount||1)])) : {};
-    if(info.sorterCount) for(const k of ['gear','iron_ingot']) total[k]=(total[k]??0)+info.sorterCount;
-    const costHtml = info.buildMode ? costLine(total, inv) : '';
+    const costHtml=info.buildMode?'库存 '+(state.kits?.[info.buildMode]??0):'';
     if (costEl && costEl.innerHTML !== costHtml) costEl.innerHTML = costHtml;
     this.buildbar.classList.toggle('hidden', info.dysonMode);
 
@@ -295,14 +296,16 @@ export class UI {
       html = '<div class="ins-row"><span>方向 <b class="amber">' + DIR_NAMES[t.dir as number] + '</b></span><span><span data-dyn="b0">' + t.items.length + '</span> 件物品</span></div>' +
         (t.bridge ? '<div class="ins-row">上层 ' + DIR_NAMES[t.bridge.dir] + '<span data-dyn="upper"></span></div>' : '') +
         '<div class="ins-actions"><button class="btn" data-action="rotate-belt">' + (t.bridge ? '下层反向' : '旋转') + '</button>' +
-        (t.bridge ? '<button class="btn" data-action="bridge" data-id="reverse">上层反向</button><button class="btn" data-action="bridge" data-id="remove">拆上层</button>' :
-          '<button class="btn" data-action="bridge" data-id="add">架桥 · 1 格带材</button>') + '<button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
+        (t.bridge ? '<button class="btn" data-action="bridge" data-id="reverse">旋转上层</button><button class="btn" data-action="bridge" data-id="remove">下降</button>' :
+          '<button class="btn" data-action="bridge" data-id="add">上升</button>') + '<button class="btn danger" data-action="remove-building">删除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'miner') {
       html = '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">开采中 · 0%</span><span data-dyn="out">出货 —</span></div>' +
         '<div class="ins-actions"><button class="btn" data-action="collect">👐 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'depot') {
       html = '<div class="ins-row"><span>累计入库 <b class="amber" data-dyn="b0">' + (t.count || 0) + '</b> 件</span><span>物品自动进入库存</span></div>' +
-        '<div class="ins-actions"><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
+        '<div class="ins-actions"><button class="btn danger" data-action="remove-building">删除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
+    } else if (t.type === 'storage') {
+      html='<div class="ins-actions"><button class="btn" data-action="stack-storage">叠加一层</button><button class="btn danger" data-action="remove-building">删除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div><div data-dyn="bins"></div>';
     } else if (t.type === 'wind' || t.type === 'solar') {
       html = '<div class="ins-row"><span>发电 <b class="good">' + (-b.power) + ' kW</b></span><span>电网 ' + Math.round(ps.supply) + ' / ' + Math.round(ps.demand) + ' kW</span></div>' +
         '<div class="ins-actions"><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
@@ -327,11 +330,13 @@ export class UI {
         (rec ? '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">等待原料</span><span data-dyn="out">产出 —</span></div><div class="ins-row sub"><span data-dyn="in">进料 —</span></div>' : '') +
         '<div class="ins-actions">' + tools + '<button class="btn" data-action="collect">👐 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     }
+    if('inbuf' in t) html+='<div class="buffers"></div>';
     const pos=t.x+','+t.y;
     const links=(state.sorters??[]).map((f,i)=>f.from===pos || f.to===pos ?
       '<button class="btn" data-action="detach" data-id="'+i+'">拆 '+(f.from===pos?'出 → '+f.to:'入 ← '+f.from)+'</button>' : '').join('');
-    const turn=t.type==='belt'?'':'<button class="btn" data-action="turn">↻ '+DIR_NAMES[t.facing??1]+'</button>';
-    html=html.replace('<div class="ins-actions">','<div class="ins-actions">'+turn+links);
+    const turn=t.type==='belt'?'':'<button class="btn" data-action="turn" title="旋转">↻</button>';
+    const move='<button class="btn" data-action="move-building">移动</button>';
+    html=html.replace('<div class="ins-actions">','<div class="ins-actions">'+turn+move+links);
     const head = '<div class="ins-card"><div class="ins-head"><span class="ins-ic">' + buildingIcon(t.type as BuildingId) + '</span><span class="ins-name">' + esc(b.name) + '</span><span class="ins-pos">' + t.x + ',' + t.y + '</span></div>';
     if (this.inspectorKey !== key || !this.inspectorWrap.querySelector('.ins-card')) {
       this.inspectorKey = key;
@@ -340,6 +345,9 @@ export class UI {
     // update dynamic text
     const set = (dyn: string, text: string) => { const el = this.inspectorWrap.querySelector('[data-dyn="' + dyn + '"]') as HTMLElement | null; if (el && el.textContent !== text) el.textContent = text; };
     if ('inbuf' in t) {
+      const buffers=this.inspectorWrap.querySelector('.buffers')!;
+      const content='进料'+slots(t.inbuf,1)+'产出'+slots(t.outbuf,1);
+      if(buffers.innerHTML!==content) buffers.innerHTML=content;
       const network = connections(state);
       const limits = portBudget(t);
       const h=t.type==='miner'?harvest(getMap(state),t):null;
@@ -361,6 +369,14 @@ export class UI {
         !connections(state).outgoing.has(t) ? '未连接 · 检查入口数量和配方' :
         (!accepts(next, id) ? '下游不接收' + (id ? ITEMS[id]?.name : '来料') + ' · 检查配方与容量' : ''));
     } else if (t.type === 'depot') set('b0', String(t.count));
+    else if (t.type === 'storage') {
+      const pane=this.inspectorWrap.querySelector<HTMLElement>('[data-dyn=bins]')!;
+      const sig=JSON.stringify([t.slots,t.upper,state.inv]);
+      if(pane.dataset.sig!==sig){
+        pane.dataset.sig=sig;
+        pane.innerHTML=bins(t).map((b,i)=>'<div class="bay">第 '+(i+1)+' 层　'+used(b)+' / '+BOX+'</div>'+slots(b,BOX,'withdraw')).join('')+'<div class="bay">背包材料</div>'+slots(state.inv,0,'store');
+      }
+    }
     if (t.type === 'miner') {
       const p = Math.round(t.progress * 100);
       const bar = this.inspectorWrap.querySelector('[data-dyn="bar"]') as HTMLElement | null; if (bar) bar.style.width = p + '%';
@@ -526,91 +542,38 @@ export class UI {
   }
 
   /** Backpack: inventory + handcrafting. Mirrors DSP's inventory/crafting panel: item list on the left, recipes on the right. */
+  focusKit(id:Kit) {
+    const el=this.modal.querySelector<HTMLElement>('.recipe[data-id="'+id+'"]');
+    el?.scrollIntoView({block:'center'}); el?.classList.add('focus-kit');
+  }
   private bagHtml(state: GameState, info: UIInfo): string {
-    const inv = state.inv;
-    const h = state.hand;
-    const itemCell = (id: ItemId) => {
-      const n = inv[id] || 0; const it = ITEMS[id];
-      return '<div class="bag-item ' + (n > 0 ? '' : 'zero') + '" data-item="' + id + '" title="' + esc(it.desc) + '">' + itemIcon(id) + '<b>' + n + '</b><span>' + esc(it.name) + '</span></div>';
-    };
-    const groups: { title: string; kinds: string[] }[] = [
-      { title: '原料', kinds: ['ore'] }, { title: '材料', kinds: ['ingot'] }, { title: '零件 · 矩阵', kinds: ['part', 'sail', 'matrix'] },
-    ];
-    let itemsHtml = '';
-    for (const g of groups) {
-      const ids = (Object.keys(ITEMS) as ItemId[]).filter(id => g.kinds.includes(ITEMS[id].kind) && ((inv[id] || 0) > 0 || id === 'iron_ore' || id === 'copper_ore' || id === 'coal' || id === 'stone'));
-      itemsHtml += '<div class="bag-gt">' + g.title + '</div><div class="bag-grid">' + ids.map(itemCell).join('') + '</div>';
-    }
-    const canUnlock = (t: typeof TECHS[number]) => t.id === 'jetpack' ? state.done.includes('assembly') : true;
-    const recipes = HAND_RECIPES.map(r => {
-      const infoR = handcraftInfo(state, r.id)!;
-      const isCur = h?.recipe === r.id;
-      const outItem = ITEMS[r.id];
-      const ins = Object.entries(r.in).map(([k, n]) => '<span class="' + ((inv[k as ItemId] || 0) >= (n as number) ? '' : 'lack') + '">' + ITEMS[k as ItemId].name + ' ' + n + '</span>').join(' + ');
-      const cls = (isCur ? 'cur ' : '') + (!infoR.unlocked ? 'locked ' : infoR.have ? 'ok ' : 'poor ');
-      return '<button class="recipe ' + cls + '" data-action="handcraft" data-id="' + r.id + '"' + (!infoR.unlocked ? ' disabled' : '') + ' title="' + esc(outItem?.desc || '') + '">' +
-        '<span class="rc-ic">' + itemIcon(r.id) + '</span>' +
-        '<span class="rc-main"><b>' + esc(r.name) + '<em>' + r.time.toFixed(1) + 's</em></b><span class="rc-in">' + (infoR.unlocked ? ins : '🔒 需要科技：' + infoR.need.map(n => TECHS.find(x => x.id === n)?.name || n).join('、')) + '</span></span>' +
-        (isCur ? '<span class="rc-cnt">×' + (1 + (h?.queue || 0)) + '</span>' : '<span class="rc-plus">＋</span>') + '</button>';
+    const catalog=[...Object.entries(equipment).map(([id,d])=>({id,name:d.name,in:d.cost})),...HAND_RECIPES];
+    const recipes=catalog.map(r=>{
+      const id=r.id;
+      const ok=isKit(id)?id==='sorter'||unlocked(state).buildings.has(id):handcraftInfo(state,id as ItemId)?.unlocked;
+      return '<button class="recipe" data-action="handcraft" data-id="'+id+'" '+(ok?'':'disabled')+'><span class="rc-ic">'+glyph(id)+'</span><span class="rc-main"><b>'+r.name+'</b><span class="rc-in">'+(ok?Object.entries(r.in).map(([k,n])=>ITEMS[k as ItemId].name+' '+n).join(' · '):'科技未解锁')+'</span></span><span class="rc-plus">＋</span></button>';
     }).join('');
-    void canUnlock;
-    return '<div class="sheet bag-sheet"><div class="sheet-head"><h2>🎒 背包 · 随身合成</h2><button class="x" data-action="close-panel">✕</button></div>' +
-      '<div class="bag-cols"><div class="bag-left">' + itemsHtml + '</div>' +
-      '<div class="bag-right"><div class="bag-craft-head">随身合成 <span>点配方排队 · 矿石可直接在背包里炼成锭和零件</span></div>' +
-      '<div class="bag-queue" data-dyn="queue">' + this.handQueueHtml(state) + '</div>' +
-      '<div class="bag-recipes">' + recipes + '</div></div></div></div>';
+    return '<div class="sheet bag-sheet"><div class="sheet-head"><h2>工程背包</h2><button class="x" data-action="close-panel">✕</button></div>'+
+      '<div class="workline"><b>制造队列</b><div class="jobs"></div><span class="remaining"></span></div>'+
+      '<div class="bag-cols"><div class="bag-left"></div><div class="bag-right"><div class="bag-craft-head">随身制造</div><div class="bag-recipes">'+recipes+'</div></div></div></div>';
   }
 
-  private handQueueHtml(state: GameState): string {
-    const h = state.hand;
-    if (!h) return '<span class="hq-idle">空闲 —— 选一个配方开始合成</span>';
-    const rec = HAND_RECIPES.find(r => r.id === h.recipe);
-    const pct = Math.max(0, Math.min(100, Math.round((1 - h.remaining / h.total) * 100)));
-    return '<div class="hq-main"><b>合成中：' + esc(rec?.name || h.recipe) + '</b><span>' + h.remaining.toFixed(1) + 's' + (h.queue > 0 ? '（队列还剩 ' + h.queue + ' 个）' : '') + '</span></div><div class="bar"><i style="width:' + pct + '%"></i></div>' +
-      '<button class="btn ghost tiny" data-action="handcraft-cancel">取消并退回材料</button>';
-  }
-
-  /** Update the bag panel in place: counts, affordability and craft progress. */
-  private patchBag(state: GameState) {
-    if (!this.modal.querySelector('.bag-sheet')) return;
-    const inv = state.inv;
-    for (const cell of Array.from(this.modal.querySelectorAll('.bag-item'))) {
-      const el = cell as HTMLElement; const id = el.dataset.item as ItemId; const n = inv[id] || 0;
-      const b = el.querySelector('b'); if (b) b.textContent = String(n);
-      el.classList.toggle('zero', n <= 0);
+  private patchBag(s: GameState) {
+    const left=this.modal.querySelector<HTMLElement>('.bag-left');
+    if(!left) return;
+    const all=bag(s),jobs=s.jobs??[];
+    const sig=JSON.stringify(all);
+    if(left.dataset.sig!==sig) {
+      left.dataset.sig=sig;
+      left.innerHTML='<div class="bag-craft-head">储存格　'+used(all)+' / '+BAG+'</div>'+slots(all,BAG);
     }
-    const h = state.hand;
-    for (const btn of Array.from(this.modal.querySelectorAll('.recipe'))) {
-      const el = btn as HTMLElement; const id = el.dataset.id as ItemId;
-      const infoR = handcraftInfo(state, id); if (!infoR) continue;
-      el.classList.toggle('cur', h?.recipe === id);
-      el.classList.toggle('ok', infoR.unlocked && infoR.have);
-      el.classList.toggle('poor', infoR.unlocked && !infoR.have);
-      el.classList.toggle('locked', !infoR.unlocked);
-      const cnt = el.querySelector('.rc-cnt'), plus = el.querySelector('.rc-plus');
-      if (h?.recipe === id) {
-        if (cnt) cnt.textContent = '×' + (1 + h.queue);
-        else { const sp = el.querySelector('.rc-plus'); if (sp) { sp.classList.remove('rc-plus'); sp.classList.add('rc-cnt'); sp.textContent = '×' + (1 + h.queue); } }
-        void plus;
-      } else if (cnt) { cnt.classList.remove('rc-cnt'); cnt.classList.add('rc-plus'); cnt.textContent = '＋'; }
-      const ins = el.querySelectorAll('.rc-in span');
-      const entries = Object.entries(infoR.in);
-      ins.forEach((sp, i) => { const e = entries[i]; if (e) sp.classList.toggle('lack', (inv[e[0] as ItemId] || 0) < (e[1] as number)); });
+    const row=this.modal.querySelector<HTMLElement>('.jobs')!;
+    const ids=jobs.map(j=>j.id).join(',');
+    if(row.dataset.ids!==ids) {
+      row.dataset.ids=ids;
+      row.innerHTML=jobs.map((j,i)=>'<button class="slot" title="取消并退料" data-action="handcraft-cancel" data-id="'+i+'">'+glyph(j.id)+'<b>×</b></button>').join('')+'<span class="slot"></span>'.repeat(Math.max(0,12-jobs.length));
     }
-    const q = this.modal.querySelector('[data-dyn="queue"]') as HTMLElement | null;
-    if (q) {
-      const h2 = state.hand;
-      const key = h2 ? 'job:' + h2.recipe : 'idle';
-      if (q.dataset.sig !== key) { q.dataset.sig = key; q.innerHTML = this.handQueueHtml(state); }
-      if (h2) {
-        const rec = HAND_RECIPES.find(r => r.id === h2.recipe);
-        const pct = Math.max(0, Math.min(100, Math.round((1 - h2.remaining / h2.total) * 100)));
-        const timeEl = q.querySelector('.hq-main span') as HTMLElement | null;
-        if (timeEl) { const t = h2.remaining.toFixed(1) + 's' + (h2.queue > 0 ? '（队列还剩 ' + h2.queue + ' 个）' : ''); if (timeEl.textContent !== t) timeEl.textContent = t; }
-        const bar = q.querySelector('.bar i') as HTMLElement | null; if (bar) bar.style.width = pct + '%';
-        const nm = q.querySelector('.hq-main b') as HTMLElement | null; const want = '合成中：' + (rec?.name || h2.recipe); if (nm && nm.textContent !== want) nm.textContent = want;
-      }
-    }
+    this.modal.querySelector('.remaining')!.textContent=jobs.length?(jobs[0].left?jobs[0].left.toFixed(1)+'s':'背包满'):'空闲';
   }
 
   private invHtml(state: GameState, info: UIInfo): string {

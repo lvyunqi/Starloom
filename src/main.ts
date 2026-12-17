@@ -1,5 +1,7 @@
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
+import { workshop,enqueue,cancelJob,transfer } from './game/inventory';
+import { relocate } from './game/relocate';
 import { owner, offset, socket, wrap, span, radius, expandWorld, LAT_SHIFT, portName } from './game/layout';
 import { extendRow, extendStroke, orient, type Draft } from './game/stroke';
 import { Demolition } from './input/demolition';
@@ -32,6 +34,7 @@ async function boot() {
   const outcome = await save.load();
   if (outcome.suspended) save.suspended = true;
   let state: GameState = outcome.state ?? newGame();
+  workshop(state);
   expandWorld(state,outcome.view,!outcome.state);
   stage.setBot(START_X+.5,START_Y+LAT_SHIFT+3);
   let victoryShown = state.flags.victory;
@@ -115,17 +118,11 @@ async function boot() {
   let path:Draft[]=[];
   let dragOrigin:Cell|null=null;
   let fromMachine:Tile|null=null, toMachine:Tile|null=null;
-  const sorterPlans=()=>{
-    const links:{from:string;to:string}[]=[];
-    if(buildMode==='belt' && path.length) {
-      if(fromMachine && fromMachine.type!=='miner') links.push({from:coord(fromMachine),to:coord(path[0])});
-      if(toMachine) links.push({from:coord(path[path.length-1]),to:coord(toMachine)});
-    }
-    return links;
-  };
+  let moving:Tile[]=[],delta={x:0,y:0},height=0;
+  const sorterPlans=()=>[];
   const coord=(t:Cell)=>t.x+','+t.y;
   function clearPlan() { fromMachine=toMachine=dragOrigin=null; beforeStroke=null; painting=false; anchor=null; path=[]; end=null; focus=null; stopped=''; }
-  function exitTool() { clearPlan(); sorting=bridging=false; buildMode=null; }
+  function exitTool() { moving=[];height=0;clearPlan(); sorting=bridging=false; buildMode=null; }
   const sortReason=()=>anchor && end ? sorterError(state,coord(anchor),coord(end)) : anchor ? '选择终点' : '选择起点';
   let botFx = START_X, botFy = START_Y;
   let cameraMode: 'third' | 'overview' = 'third';
@@ -140,11 +137,11 @@ async function boot() {
   let planned: ReturnType<typeof preview> | null = null;
   function currentInfo(): UIInfo {
     const p = plan();
-    planned = p && preview(state, p);
+    planned = p && !moving.length ? preview(state,p) : null;
     return {
-      mode, anchor, focus, sorterCount:sorterPlans().length, copied, sorting, bridging, pathCount:path.length,
-      reason: sorting ? sortReason() : bridging ? bridgeReason() : planned?.reason || '',
-      summary: planSummary(),
+      mode, height, moving:moving.length, anchor, focus, sorterCount:sorterPlans().length, copied, sorting, bridging, pathCount:path.length,
+      reason: moving.length?relocate(state,moving,delta.x,delta.y):sorting ? sortReason() : bridging ? bridgeReason() : planned?.reason || '',
+      summary: moving.length?'移动 ×'+moving.length:planSummary(),
       buildMode, beltDir, selected, hoverTile, ghostOk, guide: guideText(), dysonMode: stage.mode === 'dyson',
       lastSavedISO: save.lastSavedISO, storageKind: adapter.kind, showVictory: state.flags.victory,
       flightUnlocked: flightTierNow() >= 1,
@@ -169,13 +166,14 @@ async function boot() {
 
   // ---------- actions ----------
   function toggleBuild(id: BuildingId | undefined) {
-    demolition.close();
+    demolition.close(); moving=[];height=0;
     if (!id || !BUILDINGS[id]) return;
     if (stage.mode === 'dyson') setDyson(false);
     clearPlan(); sorting=bridging=false;
     if (buildMode === id) exitTool();
     else {
       if (!unlocked(state).buildings.has(id)) { ui.toast('尚未解锁：' + BUILDINGS[id].name, 'warn'); return; }
+      if(!state.kits?.[id]) {buildMode=null;refreshUI();ui.openPanel('bag');ui.focusKit(id);return;}
       buildMode = id; selected = null;
       if (id === 'assembler' || id === 'lab' || id === 'smelter') {
         const rec = defaultRecipeFor(id);
@@ -191,7 +189,7 @@ async function boot() {
   btnBoost.addEventListener('contextmenu', (e) => e.preventDefault());
 
   function bridgeReason() {
-    return Object.entries(BUILDINGS.belt.cost).some(([k,n])=>(state.inv[k as ItemId]??0)<n) ? '传送带材料不足' : '';
+    return state.kits?.belt?'':'请先制造传送带';
   }
   function planSummary() {
     if(sorting) return anchor && end ? (state.tiles[coord(anchor)]?.type==='belt'?'进料 ': '出料 ')+coord(anchor)+' → '+coord(end) : '分拣器';
@@ -221,7 +219,11 @@ async function boot() {
     const belt=buildMode==='belt';
     const r=buildMode?radius(buildMode):0;
     if(start) dragOrigin=null;
-    if(sorting) {
+    if(moving.length) {
+      if(start) dragOrigin=moving.find(c=>c.x===wrap(t.x-delta.x)&&c.y===t.y-delta.y)??moving[0];
+      if(dragOrigin) delta={x:offset(dragOrigin.x,t.x),y:t.y-dragOrigin.y};
+      anchor=t;
+    } else if(sorting) {
       const p=hit?{x:hit.x,y:hit.y}:t;
       if(start && (!anchor || end)) { anchor=p; end=null; }
       else if(anchor) end=p;
@@ -236,7 +238,7 @@ async function boot() {
         const machineAt=(p:Draft,d:number)=>{
           const n=neighbor(p.x,p.y,d);
           const target=n && owner(state,n,p);
-          return target && target.type!=='belt'?target:null;
+          return target && (target.type==='storage'||target.type==='miner')?target:null;
         };
         const first=path[0],last=path[path.length-1];
         fromMachine=belt?machineAt(first,(first.dir+2)%4):null;
@@ -254,7 +256,7 @@ async function boot() {
       } else {
         focus=null; stopped=''; fromMachine=toMachine=null;
         anchor=t;
-        if(belt && hit && hit.type!=='belt') {
+        if(belt && !height && hit && (hit.type==='miner'||hit.type==='storage')) {
           fromMachine=hit;
           const dir=hit.type==='miner'?hit.facing??1:socket(hit,t).side;
           const p=socket(hit,t);
@@ -267,12 +269,13 @@ async function boot() {
             if(m?.type==='miner' && (m.facing??1)===d) {fromMachine=m; beltDir=d;break;}
           }
         }
-        path=[{...anchor,dir:beltDir as Direction}];
+        path=[{...anchor,dir:beltDir as Direction,level:height}];
       }
     } else {
       const tail=path[path.length-1];
       if(belt && hit && hit.type!=='belt') {
         if(hit===fromMachine) return;
+        if(hit.type!=='storage'||height) {stopped=hit.type==='wind'||hit.type==='solar'?'无物流口':'需分拣器';strokeDirty=true;return;}
         const p=socket(hit,tail);
         const outer=neighbor(p.x,p.y,p.side);
         if(outer) {
@@ -290,7 +293,7 @@ async function boot() {
         return;
       }
       focus=null; toMachine=null;
-      stopped=r?extendRow(path,t,beltDir as Direction,state,span(buildMode!)):extendStroke(path,t,belt,beltDir as Direction,state);
+      stopped=r?extendRow(path,t,beltDir as Direction,state,span(buildMode!)):extendStroke(path,t,belt,beltDir as Direction,state,height);
       if(belt) beltDir=path[path.length-1].dir;
       if(stopped==='已接入') painting=false;
     }
@@ -359,6 +362,7 @@ async function boot() {
 
   function applyLoaded(newState: GameState, view?: { yaw: number; pitch: number; dist: number; bx?: number; by?: number }) {
     const fresh=!view && !newState.gridWidth && !newState.stats?.placed;
+    workshop(newState);
     expandWorld(newState,view,fresh);
     if(fresh) stage.setBot(START_X+.5,START_Y+LAT_SHIFT+3);
     state = newState;
@@ -424,6 +428,16 @@ async function boot() {
         selected = { x: t.x, y: t.y };
         refreshUI(); break;
       }
+      case 'height': {
+        height=Math.max(0,Math.min(3,height+Number(id)));
+        const last=path.at(-1);
+        if(last) {
+          const base=last.level??0;
+          height=Math.max(base-1,Math.min(base+1,height));
+          last.rise=height;
+        }
+        refreshUI();break;
+      }
       case 'reverse-sorter':
         if(anchor && end) { [anchor,end]=[end,anchor]; refreshUI(); }
         break;
@@ -439,7 +453,8 @@ async function boot() {
       case 'sorter':
         demolition.close();
         if(stage.mode==='dyson') setDyson(false);
-        clearPlan(); buildMode=null; selected=null; bridging=false; sorting=!sorting; refreshUI(); break;
+        if(!state.kits?.sorter){ui.openPanel('bag');ui.focusKit('sorter');break;}
+        moving=[];clearPlan(); buildMode=null; selected=null; bridging=false; sorting=!sorting; refreshUI(); break;
       case 'detach':
         detachSorter(state,Number(id)); stage.signature=''; save.markDirty(); refreshUI(); break;
       case 'turn': {
@@ -467,6 +482,12 @@ async function boot() {
         else if(buildMode==='belt' && path.length>1) beltDir=path[path.length-1].dir=path[path.length-2].dir;
         refreshUI(); break;
       case 'confirm-line': {
+        if(moving.length) {
+          const error=relocate(state,moving,delta.x,delta.y,true);
+          if(error) ui.toast(error,'warn');
+          else {exitTool();stage.signature='';save.markDirty();refreshUI();}
+          break;
+        }
         if(sorting && anchor && end) {
           const r=installSorter(state,coord(anchor),coord(end));
           if(!r.ok) {ui.toast(r.reason!,'warn'); break;}
@@ -488,7 +509,7 @@ async function boot() {
         }
         refreshUI(); break;
       }
-      case 'clear-plan': if(bridging) exitTool(); else clearPlan(); refreshUI(); break;
+      case 'clear-plan': if(bridging||moving.length) exitTool(); else clearPlan(); refreshUI(); break;
       case 'copy-recipe': {
         const t = selected && tileAtPoint(selected.x, selected.y);
         if (t && 'recipe' in t && t.recipe) {
@@ -521,6 +542,28 @@ async function boot() {
       case 'load-sail': if (selected) { const r = loadEjector(state, selected.x, selected.y, 1); if (r.ok) { ui.toast('装填 1 枚太阳帆 → ' + ((state.tiles[selected.x + ',' + selected.y] as any)?.inbuf?.solar_sail ?? 0) + ' / 40', 'good'); save.markDirty(); refreshUI(); } else ui.toast(r.reason || '无法装填', 'warn'); } break;
       case 'load-sail-all': if (selected) { const r = loadEjector(state, selected.x, selected.y, 40); if (r.ok) { ui.toast('装填 ' + r.loaded + ' 枚太阳帆', 'good'); save.markDirty(); refreshUI(); } else ui.toast(r.reason || '无法装填', 'warn'); } break;
       case 'remove-building': if (selected) { const r = remove(state, selected.x, selected.y); if (r.ok) { ui.toast('已拆除，材料已退回库存'); selected = null; save.markDirty(); refreshUI(); } } break;
+      case 'move-group':
+      case 'move-building': {
+        const t=selected && tileAtPoint(selected.x,selected.y);
+        moving=t?[t]:demolition.tiles.slice();
+        if(!moving.length) break;
+        demolition.close();clearPlan();selected=null;
+        delta={x:0,y:0};mode='precise';buildMode=moving[0].type;
+        anchor={x:moving[0].x,y:moving[0].y};refreshUI();break;
+      }
+      case 'store':
+      case 'withdraw':
+      case 'stack-storage': {
+        const t=selected && tileAtPoint(selected.x,selected.y);
+        if(t?.type!=='storage') break;
+        if(action==='stack-storage') {
+          if(!state.kits?.storage) {ui.openPanel('bag');ui.focusKit('storage');break;}
+          if((t.stacked??0)>=7) {ui.toast('已达到八层上限');break;}
+          state.kits.storage--; (t.upper??=[]).push({});
+          t.stacked=t.upper.length;t.capacity+=24;stage.signature='';
+        } else if(!transfer(state,t,id as ItemId,action==='store')) ui.toast('没有可用空间');
+        save.markDirty();refreshUI();break;
+      }
       case 'rotate-belt': if (selected) { rotateBelt(state, selected.x, selected.y); stage.signature = ''; save.markDirty(); refreshUI(); } break;
       case 'bridge': {
         const t = selected && tileAtPoint(selected.x, selected.y);
@@ -575,12 +618,12 @@ async function boot() {
         break;
       }
       case 'handcraft': {
-        const r = handcraft(state, id as ItemId);
-        if (!r.ok) ui.toast(r.reason || '无法合成', 'warn'); else { save.markDirty(); ui.haptic(); }
+        const error=enqueue(state,id as ItemId);
+        if(error) ui.toast(error,'warn'); else { save.markDirty(); ui.haptic(); }
         refreshUI();
         break;
       }
-      case 'handcraft-cancel': cancelHandcraft(state); save.markDirty(); refreshUI(); break;
+      case 'handcraft-cancel': cancelJob(state,Number(id)); save.markDirty(); refreshUI(); break;
       case 'panel-refresh': refreshUI(); break;
       case 'view-dyson': ui.closePanel(); setDyson(true); break;
       case 'dismiss-victory': victoryShown = true; ui.closePanel(); refreshUI(); break;
@@ -646,7 +689,7 @@ async function boot() {
     const ghost = showGhost ? anchor ?? hoverTile : null;
     const okGhost = !!ghost && (sorting ? !sortReason() : bridging ? !bridgeReason() :
       planned ? !planned.reason : !!buildMode && canPlace(state,buildMode,ghost.x,ghost.y,beltDir as Direction).ok);
-    stage.render(state, dtReal, { links:sorterPlans(),removing:demolition.tiles,focus,facing:beltDir as Direction, sorting, end, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
+    stage.render(state, dtReal, { edit:moving.length?moving:selected?[state.tiles[coord(selected)]].filter(Boolean):[],delta:moving.length?delta:{x:0,y:0},valid:!moving.length||!ui.info?.reason, links:sorterPlans(),removing:demolition.tiles,focus,facing:beltDir as Direction, sorting, end, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !moving.length && !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
 
     uiAcc += dtReal;
     if (uiAcc >= 0.2) { uiAcc = 0; refreshUI(); }

@@ -11,7 +11,7 @@ export type RecipeId =
   | 'blue_matrix' | 'red_matrix' | 'yellow_matrix' | 'purple_matrix';
 
 export type BuildingId =
-  | 'depot' | 'belt' | 'miner' | 'smelter' | 'assembler' | 'lab'
+  | 'depot' | 'storage' | 'belt' | 'miner' | 'smelter' | 'assembler' | 'lab'
   | 'wind' | 'solar' | 'ejector';
 
 export type MachineType = 'miner' | 'smelter' | 'assembler' | 'lab' | 'ejector';
@@ -74,6 +74,7 @@ export interface BeltItem {
 
 interface TileBase {
   wide?: boolean;
+  size?: number;
   facing?: Direction;
   x: number;
   y: number;
@@ -82,6 +83,9 @@ interface TileBase {
 export interface BeltTile extends TileBase {
   type: 'belt';
   bridge?: BeltTile;
+  level?:number;
+  rise?:number;
+  decks?:BeltTile[];
   elevated?: boolean;
   dir: Direction;
   items: BeltItem[];
@@ -102,11 +106,20 @@ export interface DepotTile extends TileBase {
   pulse: number;
 }
 
+export interface StorageTile extends TileBase {
+  type: 'storage';
+  slots: Inventory;
+  capacity: number;
+  stacked?: number;
+  upper?: Inventory[];
+  pulse: number;
+}
+
 export interface PowerTile extends TileBase {
   type: 'wind' | 'solar';
 }
 
-export type Tile = BeltTile | MachineTile | DepotTile | PowerTile;
+export type Tile = BeltTile | MachineTile | DepotTile | StorageTile | PowerTile;
 
 export interface MapPatch {
   type: ItemId;
@@ -147,7 +160,10 @@ export interface HandcraftState {
   queue: number;
 }
 
+export type Kit=BuildingId|'sorter';
 export interface GameState {
+  kits?:Partial<Record<Kit,number>>;
+  jobs?:{id:Kit|ItemId;left:number;duration:number}[];
   gridWidth?: number;
   expandedAt?: number;
   version: 1;

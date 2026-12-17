@@ -12,12 +12,13 @@ export interface Plan {
   count: number;
   recipe?: RecipeId;
   links?:{from:string;to:string}[];
-  path?: {x:number;y:number;dir:Direction}[];
+
+  path?: import('./stroke').Draft[];
 }
 
 export function preview(s: GameState, plan: Plan) {
   const { type, origin, dir, count, recipe } = plan;
-  const cells = [{...origin,dir}];
+  const cells:import('./stroke').Draft[] = [{...origin,dir}];
   const size=s.gridWidth?span(type):1;
   let reason = '';
   if (!Number.isInteger(count) || count < 1 || count > (plan.path ? 128 : 12)) return { cells, reason: '数量应为 1 至 12' };
@@ -26,6 +27,12 @@ export function preview(s: GameState, plan: Plan) {
   for (let i = 0; i < count; i++) {
     if(plan.path) cells[i]=plan.path[i];
     const t = cells[i];
+    const existing=s.tiles[address(t)];
+    if(type==='belt' && existing?.type==='belt' && s.kits && !existing.bridge) {
+      const lo=Math.min(t.level??0,t.rise??t.level??0),hi=Math.max(t.level??0,t.rise??t.level??0);
+      if([existing,...existing.decks??[]].some(b=>Math.min(b.level??0,b.rise??b.level??0)<=hi && Math.max(b.level??0,b.rise??b.level??0)>=lo)) reason='该高度已有传送带';
+      continue;
+    }
     if(!reason && (blocked(s,t,size)||cells.slice(0,i).some(c=>overlaps(t,size,c,size)))) reason='占地冲突 · '+address(t);
     const check = canPlace(s, type, t.x, t.y,t.dir);
     if (!check.ok && !reason) reason = check.reason + ' · ' + t.x + ',' + t.y;
@@ -36,6 +43,11 @@ export function preview(s: GameState, plan: Plan) {
     }
   }
   const cost = BUILDINGS[type].cost;
+  if(s.kits) {
+    const missing=count-(s.kits[type]??0);
+    if(missing>0) reason='还缺'+BUILDINGS[type].short+' ×'+missing;
+    return {cells,reason};
+  }
   for (const id of Object.keys(cost) as ItemId[]) {
     const missing = cost[id]! * count - (s.inv[id] ?? 0);
     if (missing > 0) return { cells, reason: '还缺' + ITEMS[id].name + ' ×' + missing };
@@ -55,8 +67,19 @@ export function preview(s: GameState, plan: Plan) {
 export function buildLine(s: GameState, plan: Plan) {
   const result = preview(s, plan);
   if (!result.reason) for (const t of result.cells) {
-    place(s, plan.type, t.x, t.y, { dir: t.dir, recipe: plan.recipe,wide:!!s.gridWidth && !!radius(plan.type) });
+    const existing=s.tiles[address(t)];
+    if(s.kits && plan.type==='belt' && existing?.type==='belt') {
+      const layers=[existing,...existing.decks??[],{...t,type:'belt' as const,items:[]}];
+      delete existing.decks;
+      layers.sort((a,b)=>(a.level??0)-(b.level??0));
+      const base=layers.shift()!;
+      s.tiles[address(t)]={...base,decks:layers};
+      s.kits.belt!--; s.stats.placed++;continue;
+    }
+    const placed=place(s, plan.type, t.x, t.y, { dir: t.dir, recipe: plan.recipe,wide:!!s.gridWidth && !!radius(plan.type) });
+    if(placed.tile?.type==='belt') {placed.tile.level=t.level;placed.tile.rise=t.rise;}
+    if(placed.tile?.wide) placed.tile.size=span(placed.tile.type);
   }
-  if(!result.reason && plan.type==='belt') for(const f of plan.links??[]) installSorter(s,f.from,f.to);
+  if(!result.reason && !s.kits && plan.type==='belt') for(const f of plan.links??[]) installSorter(s,f.from,f.to);
   return result;
 }

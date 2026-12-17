@@ -4,9 +4,9 @@ export type Point={x:number;y:number};
 export const wrap=(x:number)=>(x+MAP_W)%MAP_W;
 export const offset=(a:number,b:number)=>wrap(b-a+MAP_W/2)-MAP_W/2;
 export const address=(p:Point)=>p.x+','+p.y;
-export const radius=(type:BuildingId)=>['smelter','assembler','lab','depot','ejector'].includes(type)?1:0;
+export const radius=(type:BuildingId)=>type==='assembler'?2:['smelter','lab','depot','storage','ejector'].includes(type)?1:0;
 
-export const span=(type:BuildingId)=>type==='smelter'?2:radius(type)?3:1;
+export const span=(type:BuildingId)=>type==='assembler'?4:type==='smelter'||type==='storage'?2:radius(type)?3:1;
 export function overlaps(a:Point,size:number,b:Point,other:number) {
   const reach=(size+other)/2;
   return Math.abs(offset(a.x,b.x))<reach && Math.abs(a.y-b.y)<reach;
@@ -16,9 +16,9 @@ export function owner(s:GameState,p:Point,approach?:Point):Tile|undefined {
   const exact=s.tiles[address(p)];
   if(exact) return exact;
   let best:Tile|undefined,score=Infinity;
-  for(let j=-1;j<=1;j++) for(let i=-1;i<=1;i++) {
+  for(let j=-2;j<=2;j++) for(let i=-2;i<=2;i++) {
     const t=s.tiles[wrap(p.x+i)+','+(p.y+j)];
-    if(!t?.wide) continue;
+    if(!t?.wide || Math.max(Math.abs(i),Math.abs(j))>(t.size===4?2:1)) continue;
     const d=i*i+j*j+(approach?.x!=null?Math.hypot(offset(approach.x,t.x),approach.y-t.y)*.01:0);
     if(d<score) {score=d;best=t;}
   }
@@ -34,27 +34,27 @@ export function footprint(p:Point,size:number) {
 export function blocked(s:GameState,p:Point,size:number) {
   const r=Math.floor(size/2);
   if(p.y-r<0||p.y+r>=MAP_H) return true;
-  for(let j=-2;j<=2;j++) for(let i=-2;i<=2;i++) {
+  for(let j=-3;j<=3;j++) for(let i=-3;i<=3;i++) {
     const t=s.tiles[wrap(p.x+i)+','+(p.y+j)];
-    if(t && overlaps(p,size,t,t.wide?span(t.type):1)) return true;
+    if(t && overlaps(p,size,t,t.size??(t.wide?(t.type==='assembler'?3:span(t.type)):1))) return true;
   }
   return false;
 }
 
 // The outward normal chooses the edge, and the nearest transverse lane chooses its socket.
-export function socket(a:Point & {wide?:boolean},b:Point) {
+export function socket(a:Point & {wide?:boolean;size?:number;type?:string},b:Point) {
   const dx=offset(a.x,b.x),dy=b.y-a.y;
   const east=Math.abs(dx)>=Math.abs(dy);
   const side=east?(dx>0?1:3):(dy>0?2:0);
-  const slot=a.wide?Math.max(-1,Math.min(1,east?dy:dx)):0;
-  const edge=a.wide?1:0;
+  const slot=a.wide && a.type!=='storage'?Math.max(-1,Math.min(1,east?dy:dx)):0;
+  const edge=a.size===4?2:a.wide?1:0;
   return {x:wrap(a.x+(east?Math.sign(dx)*edge:slot)),y:a.y+(east?slot:Math.sign(dy)*edge),
     side,slot,id:side+'_'+slot};
 }
 export function mounting(a:Point & {wide?:boolean;type?:string},b:Point) {
   const p=socket(a,b);
   if(!a.wide) return p;
-  const w=a.type==='smelter'?.79:1;
+  const w=(a.type==='smelter'||a.type==='storage')?.79:1;
   return {x:wrap(a.x+offset(a.x,p.x)*w),y:a.y+(p.y-a.y)*w};
 }
 export function portName(a:Point & {wide?:boolean},b:Point) {

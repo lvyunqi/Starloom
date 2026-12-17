@@ -424,6 +424,17 @@ export function getBuildingKit(): BuildingKit {
     torus(0.34, 0.1, PAL.gold, [-0.1, 6.48, 0.6], [Math.PI / 2, 0, 0], 1, 6, 12),
     box(0.12, 0.18, 0.12, PAL.gold, [-0.1, 6.34, 0.6]),
   ]);
+  bodies.storage=merge([
+    rbox(8.4,4.3,8.4,PAL.slate,[0,2.3,0]),
+    rbox(8.8,.6,8.8,PAL.steel,[0,.35,0]),
+    rbox(8.8,.7,8.8,PAL.cream,[0,4.55,0]),
+    rbox(6,.25,6,PAL.cobalt,[0,4.95,0]),
+    ...[-1,1].flatMap(d=>[
+      box(3.3,2.5,.5,PAL.orange,[0,2,d*4.2]),box(.5,2.5,3.3,PAL.orange,[d*4.2,2,0]),
+      box(2.7,1.8,.6,PAL.slate,[0,2,d*4.21]),box(.6,1.8,2.7,PAL.slate,[d*4.21,2,0]),
+      ...[-1,1].map(i=>box(.68,4,.68,PAL.cream,[i*4,2.5,d*4]))
+    ])
+  ]);
   lights.depot = merge([
     box(4.6, 0.2, 0.12, PAL.amber, [0, 1.75, 4.99], undefined, 3.6),
     sph(0.3, PAL.amber, [-4.3, 5.7, -4.3], 8, 6, 3.0),

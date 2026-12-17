@@ -47,7 +47,7 @@ export interface BotState { x: number; y: number }
 
 const ORE_COLORS: Record<string, number> = { iron_ore: 0x8aa2c4, copper_ore: 0xe0874a, coal: 0x3a4250, stone: 0xb9a98a };
 const ITEM_ALT = TILE_ALT + 1.64;
-const machineScale = (type: string) => type === 'miner' ? 1.15 : radius(type as Tile['type']) ? 2 : 1;
+const machineScale = (type: string) => type==='assembler'?3.45:type === 'miner' ? 1.15 : radius(type as Tile['type']) ? 2 : 1;
 /** Third-person camera that orbits the engineer robot. */
 export class BotCamera {
   yaw: number;        // heading around the local up axis (0 = looking north/-y)
@@ -76,6 +76,7 @@ export class BotCamera {
 
 export interface RenderHints {
   links:{from:string;to:string}[];
+  edit:Tile[];delta:{x:number;y:number};valid:boolean;
   removing: Tile[]; focus: number|null;
   line?: { x: number; y: number; dir:Direction }[];
   facing:Direction; sorting:boolean; bridging:boolean; end: {x:number;y:number}|null;
@@ -121,6 +122,7 @@ export class Stage {
   private itemDummy = new THREE.Object3D();
   private itemColor = new THREE.Color();
   private preview = new Blueprint();
+  private editing=new RemovalPreview();
   private removal = new RemovalPreview();
   private markers=new OreMarkers();
   private arms=new THREE.Group();
@@ -278,8 +280,8 @@ export class Stage {
     this.ghostModel = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x66ffb0, transparent: true, opacity: 0.35, depthWrite: false }));
     this.ghostModel.visible = false; this.ghostModel.renderOrder = 8;
     this.scene.add(this.ghostModel);
-    this.selectRing = new THREE.Mesh(ringGeo.clone(), new THREE.MeshBasicMaterial({ color: 0xffc45c, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthTest: false }));
-    this.selectRing.scale.set(1.12, 1, 1.12); this.selectRing.visible = false; this.selectRing.renderOrder = 11; this.scene.add(this.selectRing);
+    this.selectRing = new THREE.Mesh(ringGeo.clone(), new THREE.MeshBasicMaterial({ color: 0x62f5a8, transparent: true, opacity: 0.98, side: THREE.DoubleSide, depthTest: false }));
+    this.selectRing.scale.set(1.28, 1, 1.28); this.selectRing.visible = false; this.selectRing.renderOrder = 11; this.scene.add(this.selectRing);
   }
 
   private buildEffects() {
@@ -295,7 +297,7 @@ export class Stage {
 
   private buildRobotModel() {
     const model = buildRobot(); this.botModel = model;
-    model.group.scale.setScalar(1.55);
+    model.group.scale.setScalar(1.9);
     this.botGroup.add(model.group); this.scene.add(this.botGroup);
     // always-visible soft ring indicator under the robot (helps locate it when zoomed out)
     const ring = new THREE.Mesh(new THREE.RingGeometry(5.7, 6.7, 40), new THREE.MeshBasicMaterial({ color: 0x62d8ff, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -468,7 +470,7 @@ export class Stage {
     this.portMeshes = [];
     this.arms.clear();
     this.merges.clear();
-    if(!this.arms.parent) this.scene.add(this.arms,this.preview.group,this.removal.group,this.markers);
+    if(!this.arms.parent) this.scene.add(this.arms,this.preview.group,this.editing.group,this.removal.group,this.markers);
     this.markers.rebuild(state);
     this.ports = [];
     this.defaultEntry.clear();
@@ -483,17 +485,20 @@ export class Stage {
     this.lanes = belts;
     for (const k in state.tiles) {
       const t = state.tiles[k];
-      if (t.type === 'belt') { belts.push(t); if (t.bridge) belts.push(t.bridge); }
+      if (t.type === 'belt') { belts.push(t); if (t.bridge) belts.push(t.bridge); if(t.decks) belts.push(...t.decks); }
       else if (t.type === 'wind') this.windTiles.push({ x: t.x, y: t.y });
+      else if(t.type==='storage') {
+        for(let i=0;i<=t.stacked;i++) (groups.storage??=[]).push({x:t.x,y:t.y,alt:i*10.3} as {x:number;y:number});
+      }
       else (groups[t.type] = groups[t.type] || []).push({ x: t.x, y: t.y });
     }
     const dummy = new THREE.Object3D();
     const BSCALE = 1.18;
-    const addInstanced = (geo: THREE.BufferGeometry, tiles: { x: number; y: number }[], mat: THREE.Material, scale = BSCALE) => {
+    const addInstanced = (geo: THREE.BufferGeometry, tiles: { x: number; y: number;alt?:number }[], mat: THREE.Material, scale = BSCALE) => {
       const mesh = new THREE.InstancedMesh(geo, mat, tiles.length);
       mesh.frustumCulled = false;
       tiles.forEach((t, i) => {
-        const p = tilePoint(t.x, t.y, TILE_ALT);
+        const p = tilePoint(t.x, t.y, TILE_ALT+(t.alt??0));
         dummy.position.set(p[0], p[1], p[2]);
         const qq = beltQuat(t.x, t.y, state.tiles[t.x+','+t.y].facing ?? 1);
         dummy.quaternion.set(qq[0], qq[1], qq[2], qq[3]);
@@ -558,7 +563,16 @@ export class Stage {
         this.beltDeckTex = makeBeltTexture();
         this.beltDeckMat = new THREE.MeshStandardMaterial({ map: this.beltDeckTex, emissiveMap: this.beltDeckTex, emissive: new THREE.Color(0x3f7f9e), emissiveIntensity: 0.32, roughness: 0.62, metalness: 0.25, envMapIntensity: 0.4, side: THREE.DoubleSide });
       }
+      const post=new THREE.BoxGeometry(.65,1,.65);
       for (const b of belts) {
+        const height=elevation(b,.5);
+        if(height>0) {
+          const strut=new THREE.Mesh(post,this.matBody);
+          strut.position.fromArray(tilePoint(b.x,b.y,height/2));
+          strut.quaternion.fromArray(tileQuat(b.x,b.y));
+          strut.scale.y=height+1;
+          this.arms.add(strut);
+        }
         const from=entries(state,b);
         if(from.length>1) this.merges.add(b);
         this.defaultEntry.set(b,from[0]);
@@ -1029,6 +1043,7 @@ export class Stage {
       const type=view.sorting?'sorter':view.bridging?'bridge':view.ghostType??'';
       const cells=view.showGhost && view.hoverTile ? view.line ?? [{...view.hoverTile,dir:view.facing}] : [];
       this.preview.update(state,cells,type,this.kit.bodies[type],machineScale(type),!!view.ghostOk,view.focus,view.links,view.end);
+      this.editing.update(state,view.edit,this.kit.bodies,machineScale,view.delta,view.valid);
       this.removal.update(state,view.removing,this.kit.bodies,machineScale);
       this.setSelected(view.selected??null);
     }

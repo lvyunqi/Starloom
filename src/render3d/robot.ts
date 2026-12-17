@@ -86,6 +86,24 @@ export function buildRobot(): RobotModel {
   const packVent = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.18, 0.1), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.45, 1.4, 1.8), toneMapped: false }));
   packVent.position.set(0, -0.55, -0.4); pack.add(packVent);
 
+  const shell=mat(0xffae45,{rough:.32,metal:.45});
+  const glowStrip=new THREE.MeshBasicMaterial({color:0x7bfff1,toneMapped:false});
+  for(const side of [-1,1]) {
+    const fin=new THREE.Mesh(new THREE.BoxGeometry(.45,1.85,.82),shell);
+    fin.position.set(side*1.14,.23,-.38); fin.rotation.z=-side*.31;pack.add(fin);
+    const jetPod=new THREE.Mesh(new THREE.CylinderGeometry(.34,.45,.72,12),mat(deep));
+    jetPod.position.set(side*1.03,-.72,-.4);pack.add(jetPod);
+    const band=new THREE.Mesh(new THREE.CylinderGeometry(.43,.44,.12,12),glowStrip);
+    band.position.set(side*1.03,-.96,-.4);pack.add(band);
+    const cap=new THREE.Mesh(new THREE.BoxGeometry(1.35,.48,1.67),shell);
+    cap.position.set(side*1.7,2,0);cap.rotation.z=-side*.21;torso.add(cap);
+  }
+  const spine=new THREE.Mesh(new THREE.BoxGeometry(.48,1.62,.26),mat(deep));
+  spine.position.set(0,.1,-.68);pack.add(spine);
+  for(let i=0;i<4;i++) {
+    const bar=new THREE.Mesh(new THREE.BoxGeometry(.34,.12,.05),glowStrip);
+    bar.position.set(0,.55-i*.29,-.84);pack.add(bar);
+  }
   // ---------------- head ----------------
   const head = new THREE.Group(); head.position.y = 2.3; torso.add(head);
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, 0.35, 10), mat(deep)); neck.position.y = 0.1; head.add(neck);
@@ -96,6 +114,10 @@ export function buildRobot(): RobotModel {
   visor.position.set(0, 0.86, 0.18); visor.scale.set(1.1, 0.92, 1.0); head.add(visor);
   const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.17, 0.1), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 2.2, 2.6), toneMapped: false }));
   eyeL.position.set(-0.32, 0.98, 0.9); eyeL.rotation.y = 0.35; head.add(eyeL);
+  const shield=new THREE.Mesh(new THREE.BoxGeometry(1.57,.34,.29),mat(deep,{metal:.8,rough:.12}));
+  shield.position.set(0,.95,.85);head.add(shield);
+  const scan=new THREE.Mesh(new THREE.BoxGeometry(1.27,.09,.08),glowStrip);
+  scan.position.set(0,.97,1.02);head.add(scan);
   const eyeR = eyeL.clone(); eyeR.position.x = 0.32; eyeR.rotation.y = -0.35; head.add(eyeR);
   // ear pods
   for (const side of [-1, 1]) {

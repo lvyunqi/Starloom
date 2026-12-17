@@ -96,6 +96,11 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     desc: '提供 600 kW 的平均电力，占地小、输出高。',
     hint: '用铜、电路板与玻璃制造。',
   },
+  storage: {
+    name: '小型储存箱', short: '储存箱', cost: { iron_ingot: 6, gear: 2 }, power: 0, category: 'log',
+    desc: '四面都有物流接口，可向上堆叠。每箱提供 24 个储存格。',
+    hint: '传送带或分拣器可从四面接入，满箱后向上转移。',
+  },
   ejector: {
     name: '电磁弹射器', short: '弹射器', cost: { steel: 12, circuit: 10, gear: 12, glass: 4 }, power: 400, category: 'dyson',
     desc: '接收太阳帆并射入恒星轨道，每发射一枚就推进一格戴森球进度。',
@@ -103,9 +108,9 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   },
 };
 
-export const BUILD_ORDER: BuildingId[] = ['belt', 'miner', 'smelter', 'assembler', 'lab', 'wind', 'solar', 'depot', 'ejector'];
+export const BUILD_ORDER: BuildingId[] = ['belt', 'miner', 'smelter', 'assembler', 'lab', 'wind', 'solar', 'depot', 'storage', 'ejector'];
 
-export const START_BUILDINGS: BuildingId[] = ['depot', 'belt', 'miner', 'smelter', 'wind'];
+export const START_BUILDINGS: BuildingId[] = ['depot', 'belt', 'miner', 'smelter', 'wind', 'storage'];
 export const START_RECIPES: RecipeId[] = ['smelt_iron', 'smelt_copper', 'smelt_magnet', 'smelt_steel'];
 
 export const START_INV: Partial<Record<ItemId, number>> = {

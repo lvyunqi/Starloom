@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { address,mounting as socket } from '../game/layout';
-import { buildDeck } from './beltKit';
+import { buildDeck,elevation } from './beltKit';
 import { adjacent, entries, track, connections } from '../game/logistics';
 import type { BeltTile, Tile } from '../game/types';
 import { TILE_ALT } from './geoKit';
@@ -27,6 +27,7 @@ function mesh(parent:THREE.Object3D,geo:THREE.BufferGeometry,material:THREE.Mate
 export class RemovalPreview {
   group=new THREE.Group();
   private previous:Tile[]=[];
+  private shift='';
   private deck?:THREE.BufferGeometry;
   private red=new THREE.MeshBasicMaterial({color:0xff152c,transparent:true,opacity:.56,depthTest:false,depthWrite:false});
   private cross:THREE.SpriteMaterial;
@@ -42,14 +43,18 @@ export class RemovalPreview {
     ctx.strokeStyle='#ff3646'; ctx.lineWidth=11; ctx.stroke();
     this.cross=new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),depthTest:false,depthWrite:false,transparent:true});
   }
-  update(s:GameState,tiles:Tile[],bodies:Record<string,THREE.BufferGeometry>,scale:(type:string)=>number) {
-    if(tiles.length===this.previous.length && tiles.every((t,i)=>this.previous[i]===t)) return;
+  update(s:GameState,tiles:Tile[],bodies:Record<string,THREE.BufferGeometry>,scale:(type:string)=>number,delta?:Cell,valid=true) {
+    const shift=JSON.stringify([delta,valid]);
+    if(shift===this.shift && tiles.length===this.previous.length && tiles.every((t,i)=>this.previous[i]===t)) return;
+    this.shift=shift;
+    this.red.color.setHex(delta&&valid?0x26ff9e:0xff152c);
     this.previous=tiles.slice();
     this.group.clear();
     this.deck?.dispose();
     this.deck=undefined;
     const belts:BeltTile[]=[];
-    for(const t of tiles) {
+    for(const original of tiles) {
+      const t=delta?{...original,x:(original.x+delta.x+MAP_W)%MAP_W,y:original.y+delta.y}:original;
       if(t.type==='belt') {
         belts.push(t);
         if(t.bridge) belts.push(t.bridge);
@@ -59,6 +64,7 @@ export class RemovalPreview {
         body.quaternion.copy(turn(t,t.facing??1));
         body.scale.setScalar(t.type==='wind'?1:scale(t.type));
       }
+      if(delta) continue;
       const mark=new THREE.Sprite(this.cross);
       mark.position.copy(point(t,t.type==='belt'?2:5));
       mark.scale.setScalar(6);
@@ -110,8 +116,8 @@ export class Blueprint {
     this.deck?.dispose();
     this.deck=undefined;
     if(!cells.length) return;
-    const color=ok?0x299cff:0xff3042;
-    this.mat.color.setHex(color); this.fill.color.setHex(color); this.edge.color.setHex(ok?0x74eaff:0xff5151);
+    const color=ok?0x24ed8d:0xff3042;
+    this.mat.color.setHex(color); this.fill.color.setHex(color); this.edge.color.setHex(ok?0x82ffbb:0xff5151);
     if(type==='belt') {
       const temp={...s,tiles:{...s.tiles}};
       const belts:BeltTile[]=cells.map(c=>({...c,type:'belt',items:[]}));
@@ -140,9 +146,9 @@ export class Blueprint {
       for(const b of belts) {
         const mid=track(b,entries(temp,b)[0],0.5);
         const arrow=mesh(this.group,triangle,this.edge);
-        arrow.position.copy(point(mid,2));
+        arrow.position.copy(point(mid,2+elevation(b,.5)));
         arrow.up.copy(arrow.position).normalize();
-        arrow.lookAt(point({x:mid.x+mid.dx*.1,y:mid.y+mid.dy*.1},2));
+        arrow.lookAt(point({x:mid.x+mid.dx*.1,y:mid.y+mid.dy*.1},2+elevation(b,.5)));
         arrow.renderOrder=13;
       }
       return;
@@ -181,17 +187,18 @@ export class Blueprint {
         const socket=mesh(base,block,this.edge);
         socket.position.set(0,2.2,5); socket.scale.set(5,0.55,0.65);
       } else if(type!=='wind' && type!=='solar') {
-        if(type==='smelter') {
+        if(type==='smelter'||type==='assembler'||type==='storage') {
+          const half=type==='assembler'?20:10;
           for(const [x,z] of DIRS) {
             const border=mesh(base,block,this.edge);
-            border.position.set(x*10,.1,z*10);
-            border.scale.set(x?.26:20,.15,z?.26:20);
+            border.position.set(x*half,.1,z*half);
+            border.scale.set(x?.26:half*2,.15,z?.26:half*2);
           }
         }
-        for(const [x,z] of DIRS) for(const lane of [-1,0,1]) {
+        for(const [x,z] of DIRS) for(const lane of type==='storage'?[0]:[-1,0,1]) {
           const slot=mesh(base,block,this.edge);
-          const w=type==='smelter'?8:10;
-          slot.position.set(w*(x+lane*z),1,w*(-z+lane*x));
+          const w=type==='smelter'||type==='storage'?8:type==='assembler'?17:10;
+          slot.position.set(w*x+9*lane*z,1,-w*z+9*lane*x);
           slot.scale.set(x?1:3,1,z?1:3);
         }
       }

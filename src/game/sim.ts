@@ -20,6 +20,8 @@ import {
 } from './data.js';
 import { harvest } from './mining';
 import { detachSorter, accepts, connections, invalidateLinks, lane } from './logistics.js';
+import { downstream,paths } from './logistics';
+import { BAG,bag,bins,fits,receiving,work } from './inventory';
 import { machineStatus, record, startWindow } from './production.js';
 import { generateMap } from './mapgen.js';
 export { generateMap } from './mapgen.js';
@@ -176,6 +178,7 @@ export function canPlace(state: GameState, type: BuildingId, x: number, y: numbe
   if (type === 'miner' && !harvest(getMap(state),{x,y,facing}).ore) {
     return { ok: false, reason: '采集扇区内无矿脉，旋转或移近矿区' };
   }
+  if(state.kits) return (state.kits[type]??0)>0?{ok:true}:{ok:false,reason:'请先制造'+building.short};
   for (const item of Object.keys(building.cost) as ItemId[]) {
     const amount = building.cost[item] ?? 0;
     const owned = state.inv[item] ?? 0;
@@ -198,7 +201,8 @@ export function place(state: GameState, type: BuildingId, x: number, y: number, 
     if (!recipeDef || recipeDef.building !== type || !unlocked(state).recipes.has(recipe)) recipe = null;
   }
   const cost = BUILDINGS[type].cost;
-  for (const item of Object.keys(cost) as ItemId[]) state.inv[item] = (state.inv[item] ?? 0) - (cost[item] ?? 0);
+  if(state.kits) state.kits[type]!--;
+  else for (const item of Object.keys(cost) as ItemId[]) state.inv[item] = (state.inv[item] ?? 0) - (cost[item] ?? 0);
 
   let tile: Tile;
   if (type === 'belt') {
@@ -206,6 +210,8 @@ export function place(state: GameState, type: BuildingId, x: number, y: number, 
     tile = { type: 'belt', x, y, dir, items: [] };
   } else if (type === 'depot') {
     tile = { type: 'depot', x, y, count: 0, pulse: 0 };
+  } else if (type === 'storage') {
+    tile = { type: 'storage', x, y, slots: {}, capacity: 24, stacked: 0, pulse: 0 };
   } else if (type === 'wind' || type === 'solar') {
     tile = { type, x, y };
   } else {
@@ -234,10 +240,14 @@ export function remove(state: GameState, x: number, y: number): RemovalResult {
   const add = (item: ItemId, amount: number): void => {
     if (amount > 0) refund[item] = (refund[item] ?? 0) + amount;
   };
-  for (const item of Object.keys(BUILDINGS[tile.type].cost) as ItemId[]) add(item, BUILDINGS[tile.type].cost[item] ?? 0);
+  if(state.kits) state.kits[tile.type]=(state.kits[tile.type]??0)+(tile.type==='storage'?bins(tile).length:tile.type==='belt'?1+(tile.decks?.length??0):1);
+  else for (const item of Object.keys(BUILDINGS[tile.type].cost) as ItemId[]) add(item, BUILDINGS[tile.type].cost[item] ?? 0);
   if (tile.type === 'belt') {
+    for(const upper of tile.decks??[]) for(const it of upper.items) add(it.id,1);
     if (tile.bridge) changeBridge(state, tile, 'remove');
     for (const item of tile.items) add(item.id, 1);
+  } else if(tile.type==='storage') {
+    for(const bin of bins(tile)) refundItems(state,bin);
   } else if ('inbuf' in tile) {
     for (const item of Object.keys(tile.inbuf) as ItemId[]) add(item, tile.inbuf[item] ?? 0);
     for (const item of Object.keys(tile.outbuf) as ItemId[]) add(item, tile.outbuf[item] ?? 0);
@@ -276,11 +286,12 @@ export function collectOutputs(state: GameState, x: number, y: number): Collecti
   for (const item of Object.keys(tile.outbuf) as ItemId[]) {
     const amount = tile.outbuf[item] ?? 0;
     if (amount > 0) {
+      if(state.kits && !fits(bag(state),item,amount,BAG)) continue;
       state.inv[item] = (state.inv[item] ?? 0) + amount;
+      delete tile.outbuf[item];
       collected += amount;
     }
   }
-  tile.outbuf = {};
   return { ok: true, collected };
 }
 
@@ -305,13 +316,16 @@ export function changeBridge(s: GameState, t: BeltTile, action: 'add' | 'reverse
   const cost = BUILDINGS.belt.cost;
   if (action === 'add' && !t.bridge) {
     const ids = Object.keys(cost) as ItemId[];
-    if (ids.some(id => (s.inv[id] ?? 0) < cost[id]!)) return {ok:false,reason:'传送带材料不足'};
-    for (const id of ids) s.inv[id] = s.inv[id]! - cost[id]!;
+    if(s.kits) {
+      if(!s.kits.belt) return {ok:false,reason:'请先制造传送带'};
+      s.kits.belt--;
+    } else if (ids.some(id => (s.inv[id] ?? 0) < cost[id]!)) return {ok:false,reason:'传送带材料不足'};
+    if(!s.kits) for (const id of ids) s.inv[id] = s.inv[id]! - cost[id]!;
     t.bridge = { type:'belt', elevated:true, x:t.x, y:t.y, dir:(t.dir + 1) % 4 as Direction, items:[] };
   } else if (action === 'reverse' && t.bridge) {
     t.bridge.dir = (t.bridge.dir + 2) % 4 as Direction;
   } else if (action === 'remove' && t.bridge) {
-    refundItems(s,cost);
+    if(s.kits) s.kits.belt=(s.kits.belt??0)+1; else refundItems(s,cost);
     for (const it of t.bridge.items) addItem(s,it.id);
     delete t.bridge;
   } else return {ok:false};
@@ -335,12 +349,18 @@ function outbufCount(tile: MachineTile): number {
 function acceptItem(state: GameState, tile: Tile, id: ItemId): boolean {
   if (!accepts(tile, id)) return false;
   if (tile.type === 'depot') {
+    if(state.kits && !fits(bag(state),id,1,BAG)) return false;
     state.inv[id] = (state.inv[id] ?? 0) + 1;
     tile.count += 1;
     tile.pulse = 1;
     state.stats.delivered += 1;
     record(state, 'stored', id);
     return true;
+  }
+  if (tile.type === 'storage') {
+    const bin=receiving(tile,id);
+    if(!bin) return false;
+    bin[id]=(bin[id]??0)+1; tile.pulse=1; record(state,'stored',id); return true;
   }
   if (!('inbuf' in tile)) return false;
   tile.inbuf[id] = (tile.inbuf[id] ?? 0) + 1;
@@ -349,7 +369,7 @@ function acceptItem(state: GameState, tile: Tile, id: ItemId): boolean {
 
 function updateBelts(state: GameState, dt: number): void {
   const belts = Object.values(state.tiles).filter((tile): tile is BeltTile => tile.type === 'belt');
-  for (const t of belts) if (t.bridge) belts.push(t.bridge);
+  for(const t of belts.slice()) belts.push(...paths(t).slice(1));
   for (const belt of belts) {
     for(const link of connections(state).outgoing.get(belt) ?? []) {
       const pick=belt.items.findIndex(it=>it.p>=0.5 && accepts(link.target,it.id));
@@ -367,7 +387,7 @@ function updateBelts(state: GameState, dt: number): void {
       let accepted = false;
       if (nextPosition) {
         const cell = state.tiles[key(nextPosition.x, nextPosition.y)];
-        const next = cell?.type === 'belt' ? lane(cell, belt.dir) : cell;
+        const next = cell?.type === 'belt' ? downstream(belt,cell) : cell;
         if (next?.type === 'belt') {
           if (next.dir !== (belt.dir + 2) % 4 && !next.items.some((item) => item.p < BELT_GAP)) {
             next.items.push({ id: front.id, p: 0, from: (belt.dir + 2) % 4 as Direction });
@@ -390,7 +410,18 @@ function updateBelts(state: GameState, dt: number): void {
   }
 }
 
-const outputCursor = new WeakMap<MachineTile, number>();
+const outputCursor = new WeakMap<object, number>();
+
+function pushStorage(state: GameState, tile: import('./types').StorageTile): void {
+  const links=connections(state).outgoing.get(tile); if(!links) return;
+  for(const bin of bins(tile)) for(const id of Object.keys(bin) as ItemId[]) {
+    if(!(bin[id]??0)) continue;
+    for(const link of links) {
+      if(link.target.type==='belt') { if(link.target.items.some(it=>Math.abs(it.p-0.5)<BELT_GAP)) continue; link.target.items.push({id,p:0.5,from:link.entry}); bin[id]!--; break; }
+      if(acceptItem(state,link.target,id)) { bin[id]!--; break; }
+    }
+  }
+}
 
 function pushOutputs(state: GameState, tile: MachineTile): void {
   for (const item of Object.keys(tile.outbuf) as ItemId[]) {
@@ -506,12 +537,14 @@ export function tick(state: GameState, dt: number): void {
   if (!(dt > 0) || !Number.isFinite(dt)) return;
   startWindow(state);
   state.time += dt;
+  work(state,dt);
   const map = getMap(state);
   const eff = powerStats(state).eff;
   updateBelts(state, dt);
   for (const tile of Object.values(state.tiles)) {
-    if (tile.type === 'depot') {
+    if (tile.type === 'depot' || tile.type === 'storage') {
       if (tile.pulse > 0) tile.pulse = Math.max(0, tile.pulse - dt * 3.5);
+      if (tile.type === 'storage') pushStorage(state,tile);
     } else if (tile.type === 'miner' || tile.type === 'smelter' || tile.type === 'assembler' || tile.type === 'lab' || tile.type === 'ejector') {
       tickMachine(state, tile, dt, eff, map);
     }
