@@ -243,6 +243,18 @@ body { background: #04070f; }
 #joy-base::after { content: ''; position: absolute; inset: 24px; border-radius: 50%; border: 1px dashed rgba(140, 200, 255, 0.22); }
 #joy-knob { width: 46px; height: 46px; }
 #joy.hidden { display: none !important; }
+#ui.planning #joy, #ui #joy.held, #ui #joy.held * { pointer-events:none; }
+#ui.planning #joy:not(.held) #joy-base.idle {
+  pointer-events:auto;
+  left:calc(12px + var(--sal)) !important;
+  top:auto !important;
+  bottom:64px;
+  width:76px;
+  height:76px;
+  touch-action:none;
+}
+#ui.planning #joy::after, #joy.held::after { display:none; }
+#joy.held.compact #joy-base { width:76px; height:76px; }
 
 /* right-bottom action cluster */
 #actions { position: absolute; right: calc(10px + env(safe-area-inset-right, 0px)); bottom: calc(var(--sab) + 56px); display: flex; flex-direction: column; gap: 6px; align-items: flex-end; z-index: 5; }

@@ -88,7 +88,22 @@ export class UI {
     this.buildbar = root.querySelector('#buildbar')!;
     this.toastEl = root.querySelector('#toast')!;
     this.modal = root.querySelector('#modal')!;
+    // A second touch may not generate a compatibility click while the first drives.
+    const pressed = new Map<number, HTMLElement>();
+    root.addEventListener('pointerdown', e => {
+      const button = (e.target as Element).closest<HTMLElement>('button[data-action]');
+      if (button && e.pointerType==='touch' && !e.isPrimary && root.querySelector('#joy.held')) {
+        pressed.set(e.pointerId, button);
+      }
+    });
+    root.addEventListener('pointercancel', e => pressed.delete(e.pointerId));
+    root.addEventListener('pointerup', e => {
+      const button = pressed.get(e.pointerId);
+      pressed.delete(e.pointerId);
+      if (button?.contains(document.elementFromPoint(e.clientX,e.clientY))) button.click();
+    });
     root.addEventListener('click', (ev) => {
+      if (ev instanceof PointerEvent && ev.pointerType==='touch' && !ev.isPrimary && root.querySelector('#joy.held')) return;
       const el = (ev.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
       if (!el) return;
       const action = el.dataset.action!;
@@ -149,7 +164,7 @@ export class UI {
     const de = this.root.querySelector('#dyson-exit') as HTMLElement;
     de.classList.toggle('hidden', !info.dysonMode);
     const joy = this.root.querySelector('#joy') as HTMLElement | null;
-    if (joy) joy.classList.toggle('hidden', info.dysonMode || !!info.buildMode || info.sorting);
+    if (joy) joy.classList.toggle('hidden', info.dysonMode);
     const ap = this.root.querySelector('#auto-place') as HTMLElement | null;
     if (ap) { ap.classList.toggle('on', info.sorting); ap.classList.toggle('hidden',info.dysonMode); }
 
