@@ -372,7 +372,6 @@ function updateBelts(state: GameState, dt: number): void {
             next.items.push({ id: front.id, p: 0, from: (belt.dir + 2) % 4 as Direction });
             accepted = true;
           }
-        
         }
       }
       if (!accepted) break;

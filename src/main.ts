@@ -109,7 +109,7 @@ async function boot() {
   const coord=(t:Cell)=>t.x+','+t.y;
   function clearPlan() { anchor=null; path=[]; end=null; }
   function exitTool() { clearPlan(); sorting=bridging=false; buildMode=null; }
-  const sortReason=()=>anchor && end ? sorterError(state,coord(anchor),coord(end)) : '选择起点与终点';
+  const sortReason=()=>anchor && end ? sorterError(state,coord(anchor),coord(end)) : anchor ? '选择终点' : '选择起点';
   let botFx = START_X, botFy = START_Y;
   let cameraMode: 'third' | 'overview' = 'third';
   let botHeading = 0;
@@ -205,7 +205,7 @@ async function boot() {
         const idx=path.findIndex(c=>coord(c)===coord(next));
         if(idx>=0) { path.length=idx+1; continue; }
         a.dir=dir;
-        if(state.tiles[coord(next)]?.type==='belt') break;
+        if(state.tiles[coord(next)]?.type==='belt') { painting=false; break; }
         path.push({...next,dir});
       }
     }
@@ -498,7 +498,7 @@ async function boot() {
     processEvents();
     clampSelection();
 
-    // third-person robot: joystick drives the engineer; auto-place lays the current building on the tile the robot stands on
+    // Third-person movement.
     if (stage.mode === 'planet' && !paused()) {
       const j = joystick.value;
       stage.updateBot(dtReal, j.active ? j.x : 0, j.active ? j.y : 0, boosting || joystick.boostHeld);
