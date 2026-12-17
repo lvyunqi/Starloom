@@ -188,6 +188,7 @@ export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material) {
   strip.scale.set(2.2,1,Math.max(length*.68,length-2.8));
   strip.position.y=.44;
   strip.renderOrder=14;
+  return {pivot,length};
 }
 
 export class Blueprint {

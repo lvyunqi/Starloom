@@ -2,7 +2,7 @@ import { beltOwner,wrap,socket,offset } from './layout';
 import { canReturn,bins,receiving,used,BOX } from './inventory';
 import { harvest } from './mining';
 import { BELT_GAP, BELT_SPEED, DIRS, EJECTOR_CAP, MACHINE_IN_CAP, MAP_W, MAP_H, RECIPES } from './data';
-import type { BeltTile, Direction, GameState, ItemId, Tile } from './types';
+import type { BeltTile, Direction, GameState, ItemId, Sorter, Tile } from './types';
 
 export function adjacent(s: GameState, t: Tile, d: number) {
   const [dx, dy] = DIRS[d];
@@ -44,7 +44,6 @@ export function entries(s: GameState, b: BeltTile) {
     const n = adjacent(s, b, d);
     if ((n?.type === 'belt' && paths(n).some(t=>t.dir===(d+2)%4 && (t.rise??t.level??0)===(b.level??0))) || feeds.some(f => !f.sorter && f.entry === d)) dirs.push(d);
   }
-  if (dirs.length > 1 && !dirs.includes((b.dir+2)%4 as Direction)) dirs.unshift((b.dir+2)%4 as Direction);
   return dirs.length ? dirs : [(b.dir + 2) % 4 as Direction];
 }
 
@@ -103,8 +102,10 @@ export function installSorter(s:GameState,from:string,to:string) {
   return {ok:true};
 }
 export function detachSorter(s:GameState,index:number) {
-  if(!s.sorters?.[index] || !canReturn(s,{sorter:1})) return false;
-  s.sorters.splice(index,1);
+  const f=s.sorters?.[index];
+  if(!f || !canReturn(s,{sorter:1},f.cargo?{[f.cargo.id]:1}:{})) return false;
+  if(f.cargo) s.inv[f.cargo.id]=(s.inv[f.cargo.id]??0)+1;
+  s.sorters!.splice(index,1);
   if(s.kits) {s.kits.sorter=(s.kits.sorter??0)+1;invalidateLinks(s);return true;}
   s.inv.gear=(s.inv.gear ?? 0)+1;
   s.inv.iron_ingot=(s.inv.iron_ingot ?? 0)+1;
@@ -112,10 +113,11 @@ export function detachSorter(s:GameState,index:number) {
   return true;
 }
 
-export interface Link { sorter?:boolean; source: Tile; target: Tile; entry: Direction }
+export interface Link { sorter?:Sorter; source: Tile; target: Tile; entry: Direction }
 interface Network {
   placed: number; removed: number;
   incoming: Map<Tile, Link[]>; outgoing: Map<Tile, Link[]>;
+  ranges: Map<BeltTile,{start:number;length:number}>;
 }
 const networks = new WeakMap<GameState, Network>();
 export function invalidateLinks(s: GameState) { networks.delete(s); }
@@ -125,8 +127,17 @@ export function connections(s: GameState): Network {
   const cached = networks.get(s);
   if (cached && cached.placed === placed && cached.removed === removed) return cached;
   const incoming = new Map<Tile, Link[]>(), outgoing = new Map<Tile, Link[]>();
+  const ranges=new Map<BeltTile,{start:number;length:number}>();
   function connect(link:Link) {
     const {source,target}=link;
+    // Position 0..1 on a belt includes any extra run inside the crate door.
+    const belt=source.type==='storage' ? target : target.type==='storage' ? source : null;
+    if(belt?.type==='belt') {
+      const range=ranges.get(belt)??{start:0,length:1};
+      if(source.type==='storage') range.start=-DOOR_RUN;
+      range.length+=DOOR_RUN;
+      ranges.set(belt,range);
+    }
     if(!outgoing.has(source)) outgoing.set(source,[]);
     if(!incoming.has(target)) incoming.set(target,[]);
     outgoing.get(source)!.push(link);
@@ -152,11 +163,18 @@ export function connections(s: GameState): Network {
     const source=s.tiles[f.from], target=s.tiles[f.to];
     if(!source || !target || source.type==='miner'||target.type==='miner') continue;
     const entry=target.type==='belt' ? (target.dir+2)%4 as Direction : 0;
-    connect({source,target,entry,sorter:true});
+    connect({source,target,entry,sorter:f});
   }
-  const network = { placed, removed, incoming, outgoing };
+  const network = { placed, removed, incoming, outgoing,ranges };
   networks.set(s, network);
   return network;
+}
+
+// Crate centre to belt centre is two cells, door face is 0.8 cells out.
+export const DOOR_RUN=.85;
+export const normalRun={start:0,length:1};
+export function beltRun(s:GameState,b:BeltTile) {
+  return connections(s).ranges.get(b)??normalRun;
 }
 
 // A machine without a direct connector leaves the last half-cell clear for the sorter.
@@ -189,6 +207,7 @@ export function junction(b:BeltTile,from:Direction,p:number) {
 // Grid-space path between shared edge midpoints. Quarter turns meet the straight sections tangentially.
 export function track(b: BeltTile, from: Direction, p: number) {
   const [ax, ay] = DIRS[from], [bx, by] = DIRS[b.dir];
+  if(p<0 || p>1) return junction(b,from,p);
   const straight = (from + 2) % 4 === b.dir;
   const angle = p * Math.PI / 2;
   const u = straight ? 1 - p : 1 - Math.sin(angle);

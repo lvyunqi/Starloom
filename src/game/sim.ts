@@ -20,7 +20,7 @@ import {
 } from './data.js';
 import { harvest } from './mining';
 import { detachSorter, accepts, connections, invalidateLinks, lane } from './logistics.js';
-import { downstream,paths } from './logistics';
+import { beltRun,downstream,paths } from './logistics';
 import { BAG,bag,bins,canReturn,fits,receiving,work } from './inventory';
 import { machineStatus, record, startWindow } from './production.js';
 import { generateMap } from './mapgen.js';
@@ -244,6 +244,7 @@ export function canRemove(s:GameState,tiles:Tile[]) {
   function add(items:Inventory|Record<string,number>) {
     for(const [id,n] of Object.entries(items)) load[id]=(load[id]??0)+(n??0);
   }
+  for(const f of s.sorters??[]) if(f.cargo && (keys.has(f.from)||keys.has(f.to))) add({[f.cargo.id]:1});
   for(const t of tiles) {
     if(t.type==='belt') {add(beltReturns(paths(t)));continue;}
     load[t.type]=(load[t.type]??0)+(t.type==='storage'?bins(t).length:1);
@@ -392,13 +393,38 @@ function acceptItem(state: GameState, tile: Tile, id: ItemId): boolean {
   return true;
 }
 
+function updateSorters(state:GameState,dt:number) {
+  for(const arm of state.sorters??[]) {
+    const cargo=arm.cargo;
+    if(!cargo) continue;
+    cargo.progress=Math.min(1,cargo.progress+dt/.48);
+    if(cargo.progress<1) continue;
+    const dest=state.tiles[arm.to];
+    if(!dest) continue;
+    if(dest.type==='belt') {
+      const run=beltRun(state,dest);
+      const p=(.5-run.start)/run.length;
+      if(dest.items.some(it=>Math.abs(it.p-p)*run.length<BELT_GAP)) continue;
+      dest.items.push({id:cargo.id,p});
+      dest.items.sort((a,b)=>b.p-a.p);
+    } else if(!acceptItem(state,dest,cargo.id)) continue;
+    delete arm.cargo;
+  }
+}
+
 function updateBelts(state: GameState, dt: number): void {
   const belts = Object.values(state.tiles).filter((tile): tile is BeltTile => tile.type === 'belt');
   for(const t of belts.slice()) belts.push(...paths(t).slice(1));
   for (const belt of belts) {
     for(const link of connections(state).outgoing.get(belt) ?? []) {
-      const pick=belt.items.findIndex(it=>it.p>=0.5 && accepts(link.target,it.id));
-      if(pick>=0 && acceptItem(state,link.target,belt.items[pick].id)) belt.items.splice(pick,1);
+      if(link.sorter?.cargo) continue;
+      const run=beltRun(state,belt);
+      const pick=belt.items.findIndex(it=>(link.sorter ? run.start+it.p*run.length>=.5 : it.p>=1) && accepts(link.target,it.id));
+      if(pick<0) continue;
+      const id=belt.items[pick].id;
+      if(link.sorter) link.sorter.cargo={id,progress:0};
+      else if(!acceptItem(state,link.target,id)) continue;
+      belt.items.splice(pick,1);
     }
     // Hand off items that reached the end of the belt.
     while (belt.items.length > 0) {
@@ -414,7 +440,7 @@ function updateBelts(state: GameState, dt: number): void {
         const cell = state.tiles[key(nextPosition.x, nextPosition.y)];
         const next = cell?.type === 'belt' ? downstream(belt,cell) : cell;
         if (next?.type === 'belt') {
-          if (next.dir !== (belt.dir + 2) % 4 && !next.items.some((item) => item.p < BELT_GAP)) {
+          if (next.dir !== (belt.dir + 2) % 4 && !next.items.some((item) => item.p*beltRun(state,next).length < BELT_GAP)) {
             next.items.push({ id: front.id, p: 0, from: (belt.dir + 2) % 4 as Direction });
             accepted = true;
           }
@@ -426,10 +452,11 @@ function updateBelts(state: GameState, dt: number): void {
   }
   // Move every item exactly once, regardless of the order belts were built.
   for (const belt of belts) {
-    for (const item of belt.items) item.p = Math.min(1, item.p + BELT_SPEED * dt);
+    const {length}=beltRun(state,belt);
+    for (const item of belt.items) item.p = Math.min(1, item.p + BELT_SPEED * dt/length);
     belt.items.sort((a, b) => b.p - a.p);
     for (let i = 1; i < belt.items.length; i += 1) {
-      const maximum = belt.items[i - 1].p - BELT_GAP;
+      const maximum = belt.items[i - 1].p - BELT_GAP/length;
       if (belt.items[i].p > maximum) belt.items[i].p = Math.max(0, maximum);
     }
   }
@@ -442,7 +469,13 @@ function pushStorage(state: GameState, tile: import('./types').StorageTile): voi
   for(const bin of bins(tile)) for(const id of Object.keys(bin) as ItemId[]) {
     if(!(bin[id]??0)) continue;
     for(const link of links) {
-      if(link.target.type==='belt') { if(link.target.items.some(it=>Math.abs(it.p-0.5)<BELT_GAP)) continue; link.target.items.push({id,p:0.5,from:link.entry}); bin[id]!--; break; }
+      if(link.target.type==='belt') {
+        const {length}=beltRun(state,link.target);
+        if(link.target.items.some(it=>it.p*length<BELT_GAP)) continue;
+        link.target.items.push({id,p:0,from:link.entry});
+        bin[id]!--;
+        break;
+      }
       if(acceptItem(state,link.target,id)) { bin[id]!--; break; }
     }
   }
@@ -457,8 +490,11 @@ function pushOutputs(state: GameState, tile: MachineTile): void {
     for (let i = 0; i < links.length; i++) {
       const index = (offset + i) % links.length;
       const { target, entry, sorter } = links[index];
-      if (target.type === 'belt') {
-        const p=sorter ? 0.5 : 0;
+      if(sorter) {
+        if(sorter.cargo || (target.type!=='belt' && !accepts(target,item))) continue;
+        sorter.cargo={id:item,progress:0};
+      } else if (target.type === 'belt') {
+        const p=0;
         if (target.items.some(it => Math.abs(it.p-p)<BELT_GAP)) continue;
         target.items.push({ id: item, p, from: entry });
         target.items.sort((a,b)=>b.p-a.p);
@@ -565,6 +601,7 @@ export function tick(state: GameState, dt: number): void {
   work(state,dt);
   const map = getMap(state);
   const eff = powerStats(state).eff;
+  updateSorters(state,dt);
   updateBelts(state, dt);
   for (const tile of Object.values(state.tiles)) {
     if (tile.type === 'depot' || tile.type === 'storage') {
