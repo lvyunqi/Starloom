@@ -83,7 +83,6 @@ async function boot() {
 
   function guideText(): string {
     const tiles = Object.values(state.tiles);
-    const ps = powerStats(state);
     if (state.flags.victory) return '🎉 星茧完成！继续经营，或者点右上角 ☀ 看看你的戴森球';
     const task = factoryGuide(state);
     if (task) return task;

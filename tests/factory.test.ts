@@ -62,6 +62,7 @@ it('hands off at a shared midpoint across the longitude seam and turns toward th
   tick(s, 0.05);
   expect(entries(s, b)).toEqual([3]);
   expect(b.items[0].from).toBe(3);
+  expect(b.items[0].p).toBeCloseTo(0.075);
   expect(track(a, 3, 1).x - track(b, 3, 0).x).toBe(128);
   expect(track(b, 3, 0).dx).toBe(1);
   expect(track(b, 3, 1).dy).toBeCloseTo(1);
@@ -70,6 +71,15 @@ it('hands off at a shared midpoint across the longitude seam and turns toward th
   b.items[0].p = 1;
   tick(s, 0.05);
   expect(b.items).toHaveLength(1);
+});
+
+it('does not send existing advanced saves back through the opening tutorial', () => {
+  const s = newGame();
+  delete s.milestones;
+  s.done.push('assembly', 'matrix_lab');
+  s.tiles['23,18'] = { type: 'belt', x: 23, y: 18, dir: 1, items: [{ id: 'iron_ingot', p: 1 }] };
+  tick(s, 0.1);
+  expect(factoryGuide(s)).toBeNull();
 });
 
 it('checks item type, recipe and free input space', () => {

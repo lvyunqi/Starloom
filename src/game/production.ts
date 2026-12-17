@@ -17,6 +17,8 @@ export function record(state: GameState, flow: Flow, id: ItemId, amount = 1) {
   if (buckets[slot]?.second !== second) buckets[slot] = { second, made: {}, used: {}, stored: {} };
   const counts = buckets[slot][flow];
   counts[id] = (counts[id] ?? 0) + amount;
+  if (id !== 'iron_ingot' && id !== 'circuit') return;
+  if (!state.milestones && state.done.includes('matrix_lab')) return;
   const m = state.milestones ??= {};
   if (flow === 'made' && id === 'iron_ingot') m.iron = true;
   if (flow === 'made' && id === 'circuit') m.circuit = true;

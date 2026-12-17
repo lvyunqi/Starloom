@@ -10,7 +10,7 @@ export function factoryGuide(s: GameState): string | null {
   const hasRecipe = (id: string) => machines.some(t => t.recipe === id);
   if (m?.circuit) return '首块电路板已完成 · 将装配机接到货栈';
   if (machines.length && !powerStats(s).supply) return '建一台风机，为产线供电';
-  if (!m?.ironStored && !s.done.includes('assembly') && s.active?.id !== 'assembly') {
+  if (!m?.ironStored && (m || !s.done.includes('assembly'))) {
     if (m?.iron) return '首块铁锭已完成 · 让传送带从熔炉通向货栈';
     if (!hasOre('iron_ore')) return '在蓝灰色铁矿上建采矿机';
     if (!hasRecipe('smelt_iron')) return '紧挨采矿机建熔炉，选择铁锭配方';

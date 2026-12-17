@@ -87,6 +87,7 @@ export function newGame(seed = 20261216): GameState {
     dyson: { sails: 0 },
     flags: { victory: false, victoryAt: null, tutorial: true },
     stats: { placed: 0, removed: 0, delivered: 0, launched: 0 },
+    milestones: {},
     events: [],
     hand: null,
   };
@@ -343,6 +344,9 @@ function updateBelts(state: GameState, dt: number): void {
       if (!accepted) break;
       belt.items.splice(frontIndex, 1);
     }
+  }
+  // Move every item exactly once, regardless of the order belts were built.
+  for (const belt of belts) {
     for (const item of belt.items) item.p = Math.min(1, item.p + BELT_SPEED * dt);
     belt.items.sort((a, b) => b.p - a.p);
     for (let i = 1; i < belt.items.length; i += 1) {
