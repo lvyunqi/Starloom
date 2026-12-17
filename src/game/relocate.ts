@@ -13,7 +13,7 @@ export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=fal
   }
   for(const t of group) {
     const p={x:wrap(t.x+dx),y:t.y+dy};
-    if(blocked(grid,p,t.size??(t.wide?t.type==='smelter'?2:3:1))) return '占地冲突';
+    if(blocked(grid,p,t.size??(t.wide?t.type==='smelter'?2:3:1),t.type)) return '占地冲突';
     if(t.type==='miner' && s._map && !harvest(s._map,{...p,facing:t.facing}).ore) return '采集范围内无矿';
     const copy={...t,...p};
     if(copy.type==='belt') {

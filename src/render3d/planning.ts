@@ -65,13 +65,13 @@ export class PortHints {
       const selected=a && address(t)===address(a)?b:b && address(t)===address(b)?a:undefined;
       for(const [side,[dx,dy]] of DIRS.entries()) {
         if(t.type==='miner' && side!==(t.facing??1)) continue;
-        const lanes=t.wide&&!direct?[-1,0,1]:[0];
+        const lanes=t.wide&&!direct&&t.type!=='smelter'?[-1,0,1]:[0];
         for(const i of lanes) {
           if(count>=this.pads.instanceMatrix.count) break;
           const outer={x:wrap(t.x+dx*3+Math.abs(dy)*i),y:t.y+dy*3+Math.abs(dx)*i};
           const p=port(t,outer);
           const active=type==='sorter'?selected && port(t,selected).id===p.id:
-            [a,b].some(c=>c && wrap(p.x+dx)===c.x && p.y+dy===c.y);
+            [a,b].some(c=>c && (t.type==='smelter'&&t.wide ? address(p)===address(c) : wrap(p.x+dx)===c.x && p.y+dy===c.y));
           const pad=socket(t,outer);
           const shift=t.wide ? .3 : .61;
           dummy.position.copy(point({x:pad.x+dx*shift,y:pad.y+dy*shift},2.6));
@@ -173,11 +173,12 @@ export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material) {
     rail.position.set(side*1.28,0.55,0);
     rail.scale.set(0.35,0.45,length);
     const foot=mesh(pivot,block,preview??trim);
-    foot.position.set(0,-1,side*(length/2-0.8));
-    foot.scale.set(3.7,3,1.45);
+    const depth=Math.min(1.45,length*.18);
+    foot.position.set(0,-1,side*(length-depth)/2);
+    foot.scale.set(3.7,3,depth);
   }
   const strip=mesh(pivot,film,flow);
-  strip.scale.set(2.2,1,Math.max(.4,length-2.8));
+  strip.scale.set(2.2,1,Math.max(length*.68,length-2.8));
   strip.position.y=.44;
   strip.renderOrder=14;
 }
@@ -282,7 +283,7 @@ export class Blueprint {
             border.scale.set(x?.26:half*2,.15,z?.26:half*2);
           }
         }
-        for(const [x,z] of DIRS) for(const lane of type==='storage'?[0]:[-1,0,1]) {
+        for(const [x,z] of DIRS) for(const lane of type==='storage'||type==='smelter'?[0]:[-1,0,1]) {
           const slot=mesh(base,block,this.edge);
           const w=type==='smelter'||type==='storage'?8:type==='assembler'?17:10;
           slot.position.set(w*x+9*lane*z,1,-w*z+9*lane*x);

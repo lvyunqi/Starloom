@@ -1,4 +1,4 @@
-import { owner,blocked,offset,wrap } from './layout';
+import { beltOwner,owner,blocked,offset,wrap } from './layout';
 import { MAP_W } from './data';
 import { neighbor } from './sim';
 import type { Direction, GameState } from './types';
@@ -30,7 +30,7 @@ export function extendStroke(path:Draft[], target:Cell, belt:boolean, facing:Dir
       continue;
     }
     if(path.some(c=>equal(c,next))) return '已有蓝图';
-    const existing=owner(state,next);
+    const existing=(belt?beltOwner:owner)(state,next);
     if(existing && !(belt && existing.type==='belt' && !existing.bridge &&
       ![existing,...existing.decks??[]].some(t=>(t.level??0)===height || (t.rise??t.level??0)===height))) {
       if(belt && existing.type==='belt' && [existing,...existing.decks??[],...existing.bridge?[existing.bridge]:[]]

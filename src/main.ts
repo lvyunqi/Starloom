@@ -5,7 +5,7 @@ import {canRemove} from './game/sim';
 import type {StorageTile} from './game/types';
 import { workshop,enqueue,cancelJob,transfer } from './game/inventory';
 import { relocate } from './game/relocate';
-import { snap, owner, offset, socket, wrap, span, radius, expandWorld, LAT_SHIFT, portName } from './game/layout';
+import { beltOwner, snap, owner, offset, socket, wrap, span, radius, expandWorld, LAT_SHIFT, portName } from './game/layout';
 import { extendRow, extendStroke, orient, type Draft } from './game/stroke';
 import { Demolition } from './input/demolition';
 import { harvest } from './game/mining';
@@ -78,7 +78,7 @@ async function boot() {
   rebuildTerrain();
   syncFlightTier();
   if (outcome.view) { applyView(outcome.view); if (typeof (outcome.view as any).bx === 'number') { stage.setBot((outcome.view as any).bx, (outcome.view as any).by); } else { stage.cam.yaw = 0; } }
-  stage.blocked = (x, y) => { const t = owner(state,{x,y}); return !!t && t.type !== 'belt'; };
+  stage.setGround(state);
 
   // ---------- helpers ----------
   function tileAt(px: number, py: number): { x: number; y: number } | null {
@@ -225,8 +225,8 @@ async function boot() {
       const [fx,fy]=[[0,-1],[1,0],[0,1],[-1,0]][first.feed];
       if(dx*fx+dy*fy<0 && (dx*fy || dy*fx)) t=fx?{x:first.x,y:t.y}:{x:t.x,y:first.y};
     }
-    const hit=owner(state,t,start?undefined:path.at(-1));
     const belt=buildMode==='belt';
+    const hit=(belt?beltOwner:owner)(state,t,start?undefined:path.at(-1));
     const r=buildMode?radius(buildMode):0;
     if(start) dragOrigin=null;
     if(moving.length) {
@@ -283,7 +283,7 @@ async function boot() {
           beltDir=dir;
         } else if(belt && !height && hit && hit.type!=='belt' && hit.type!=='solar' && hit.type!=='wind') {
           const p=socket(hit,t);
-          anchor=neighbor(p.x,p.y,p.side)??t;
+          anchor=hit.type==='smelter'&&hit.wide?{x:p.x,y:p.y}:neighbor(p.x,p.y,p.side)??t;
           beltDir=p.side;
           stopped='需分拣器';
         } else if(belt && !height) {
@@ -302,7 +302,7 @@ async function boot() {
         if(hit.type==='miner') {stopped='采矿机仅出料';strokeDirty=true;return;}
         if(hit.type==='wind'||hit.type==='solar'||height) {stopped=hit.type==='wind'||hit.type==='solar'?'无物流口':'需分拣器';strokeDirty=true;return;}
         const p=socket(hit,tail);
-        const outer=neighbor(p.x,p.y,p.side);
+        const outer=hit.type==='smelter'&&hit.wide?{x:p.x,y:p.y}:neighbor(p.x,p.y,p.side);
         if(outer) {
           stopped=extendStroke(path,outer,true,beltDir as Direction,state);
           const last=path[path.length-1];
@@ -720,6 +720,7 @@ async function boot() {
     // Third-person movement.
     if (stage.mode === 'planet' && !paused() && !demolition.active) {
       const j = joystick.value;
+      stage.setGround(state);
       stage.updateBot(dtReal, j.active ? j.x : 0, j.active ? j.y : 0, boosting || joystick.boostHeld);
       if (stage.landDenied) { stage.landDenied = false; ui.toast('下方有建筑，先飞开一点再降落', 'warn'); }
       // grounded landing auto-disables the button state when a flight tier is lost etc.
