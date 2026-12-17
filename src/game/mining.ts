@@ -1,11 +1,12 @@
 import { DIRS, MAP_W, MAP_H } from './data';
-import type { Direction, GeneratedMap, ItemId } from './types';
+import type { Direction, GameState, GeneratedMap, ItemId } from './types';
 
 type Head = {x:number; y:number; facing?:Direction};
 const cache = new WeakMap<GeneratedMap, Map<number, ReturnType<typeof scan>>>();
 function scan(map:GeneratedMap, t:Head) {
   const [dx,dy] = DIRS[t.facing ?? 1];
   const cells: { x:number; y:number }[] = [];
+  let depleted=false;
   let ore: ItemId | null = null;
   for (let depth=0;depth<=2;depth++) {
     for (const side of [0,-1,1]) {
@@ -15,11 +16,12 @@ function scan(map:GeneratedMap, t:Head) {
       if (y<0 || y>=MAP_H) continue;
       const id=map.res[y*MAP_W+x];
       if (!id || (ore && ore!==id)) continue;
+      if(map.amounts?.[y*MAP_W+x]===0) {depleted=true;continue;}
       ore=id;
       cells.push({x,y});
     }
   }
-  return {ore,cells,rate:Math.min(4,cells.length)};
+  return {ore,cells,depleted,rate:Math.min(4,cells.length)};
 }
 export function harvest(map:GeneratedMap,t:Head) {
   let rows=cache.get(map);
@@ -27,4 +29,20 @@ export function harvest(map:GeneratedMap,t:Head) {
   const key=(t.x+t.y*MAP_W)*4+(t.facing ?? 1);
   if(!rows.has(key)) rows.set(key,scan(map,t));
   return rows.get(key)!;
+}
+
+export function extract(s:GameState,map:GeneratedMap,t:Head,id:ItemId) {
+  const h=harvest(map,t);
+  if(h.ore!==id || !h.cells.length) return false;
+  const {x,y}=h.cells[0], i=y*MAP_W+x;
+  if(!map.amounts || map.amounts[i]===undefined) return true;
+  if(map.amounts[i]<=0) return false;
+  const spent=s.geology!.spent;
+  spent[i]=(spent[i]??0)+1;
+  map.resourceTotals![id]!--;
+  if(--map.amounts[i]===0) {
+    map.depleted=(map.depleted??0)+1;
+    cache.delete(map);
+  }
+  return true;
 }

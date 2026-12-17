@@ -1,3 +1,4 @@
+import {industryPanel,fuelPanel,survey} from './survey';
 import { Quaternion, Vector3 } from 'three';
 // DOM UI layer: HUD, build bar, inspector, tech tree, inventory, save panel, help, toasts.
 import {
@@ -20,6 +21,7 @@ function slots(inv:Record<string,number|undefined>,capacity:number,action='',suf
 }
 import { getMap } from './game/sim';
 import { generateGalaxy, type Galaxy } from './game/galaxy';
+import { goal } from './game/expedition';
 import { dysonBuild } from './game/dyson';
 import { StoragePanel } from './input/storage';
 import { harvest } from './game/mining';
@@ -57,11 +59,6 @@ export interface UIInfo {
   saveSlot?: number;
 }
 
-const ICON: Record<BuildingId, string> = {
-  belt: '📦', miner: '⛏️', smelter: '🔥', assembler: '⚙️', lab: '🔬', wind: '🌀', solar: '🔆', depot: '🏠', storage: '▣', ejector: '🚀',
-};
-// emoji fallbacks for tech cards only
-const TECH_ICON: Record<string, string> = { assembly: '⚙️', matrix_lab: '🔬', energy_matrix: '🔴', structure_matrix: '🟡', silicon: '💎', info_matrix: '🟣', dyson_theory: '☀️', sail_boost: '🚀', jetpack: '🎒', ion_drive: '⚡', solar_wing: '🪽' };
 const fmt = (n: number) => (Math.round(n * 10) / 10).toString();
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
@@ -72,7 +69,7 @@ function costChips(cost: Partial<Record<ItemId, number>>, inv: Partial<Record<It
   }).join('');
 }
 
-type Panel = 'stats' | 'tech' | 'inv' | 'menu' | 'save' | 'help' | 'victory' | 'bag' | null;
+type Panel = 'atlas' | 'industry' | 'fuel' | 'stats' | 'tech' | 'inv' | 'menu' | 'save' | 'help' | 'victory' | 'bag' | null;
 
 export class UI {
   root: HTMLElement;
@@ -97,11 +94,11 @@ export class UI {
       <output id="dyson-build" class="hidden"></output>
       <div id="joy" aria-label="移动摇杆"><div id="joy-base"><div id="joy-knob"></div><span class="joy-dir">▲</span></div></div>
       <div id="actions">
-        <button id="btn-fly" class="act hidden" data-action="fly" title="喷气背包：起飞 / 降落 (Space)"><span class="act-ic">🚀</span><span class="act-lbl">飞行</span></button>
-        <button id="btn-boost" class="act hidden" data-action="boost" title="加速 (Shift)"><span class="act-ic">⏩</span><span class="act-lbl">加速</span></button>
+        <button id="btn-fly" class="act hidden" data-action="fly" title="喷气背包：起飞 / 降落 (Space)"><span class="act-ic"></span><span class="act-lbl">飞行</span></button>
+        <button id="btn-boost" class="act hidden" data-action="boost" title="加速 (Shift)"><span class="act-ic">»</span><span class="act-lbl">加速</span></button>
       </div>
       <div id="speed" class="hidden"></div>
-      <div id="rotate-hint"><div class="rot-ic">📱</div><b>请横屏游玩</b><span>转动手机，让指挥官展开整片星空</span></div>
+      <div id="rotate-hint"><div class="rot-ic"></div><b>请横屏游玩</b><span>转动手机，让指挥官展开整片星空</span></div>
       <div id="modal" class="hidden"></div>
       <div id="start-screen" class="hidden"></div>`;
     this.top = root.querySelector('#topbar')!;
@@ -131,6 +128,10 @@ export class UI {
       if (!el) return;
       const action = el.dataset.action!;
       if (action === 'panel') { this.openPanel(el.dataset.panel as Panel); }
+      else if(action==='planet') {
+        const [i,j]=el.dataset.id!.split(',').map(Number);
+        this.showSurvey(i,j);
+      } else if(action==='hide-survey') this.startScreen.querySelector('.survey-info')?.remove();
       else if (action === 'start-new') this.renderStartNew();
       else if (action === 'start-settings') this.renderStartNew(true);
       else if (action === 'start-back') this.renderStartMenu();
@@ -297,14 +298,33 @@ export class UI {
     const info = this.startScreen.querySelector('output')!;
     if (!valid) { info.textContent = '种子范围 1 至 2147483647'; return; }
     const galaxy = this.previewGalaxy = generateGalaxy(seed, this.getStartSettings());
-    this.startScene.replaceChildren(...galaxy.systems.map(system => {
+    this.startScreen.querySelector('.survey-info')?.remove();
+    this.mapLabels(galaxy);
+    const planets = galaxy.systems.flatMap(s => s.planets);
+    info.textContent = `${galaxy.systems.length} 个星系　${planets.length} 颗行星　${planets.filter(p => p.hasLife).length} 颗生命星球`;
+  }
+
+  private showSurvey(i:number,j:number) {
+    const host=this.startScene.parentElement!;
+    let pane=host.querySelector<HTMLElement>('.survey-info');
+    if(!pane) {pane=document.createElement('aside');pane.className='survey-info';host.appendChild(pane);}
+    pane.innerHTML=survey(this.previewGalaxy!,i,j,this.startVisible?undefined:this.lastState!);
+    pane.scrollTop=0;
+    const select=pane.querySelector('select')!;
+    select.onchange=()=>this.showSurvey(+select.value,0);
+    this.startScene.querySelectorAll('.map-label').forEach((node,k)=>node.classList.toggle('chosen',i===k));
+  }
+
+  private mapLabels(galaxy:Galaxy) {
+    this.startScene.replaceChildren(...galaxy.systems.map((system,i) => {
       const name = document.createElement('span');
       name.className = 'map-label ' + (system.id === galaxy.homeSystemId ? 'home' : system.starType);
       name.textContent = system.name;
+      name.dataset.index=String(i);
+      name.tabIndex=0; name.setAttribute('role','button');
+      name.onkeydown=e=>{if(e.key==='Enter'||e.key===' ') this.showSurvey(i,0);};
       return name;
     }));
-    const planets = galaxy.systems.flatMap(s => s.planets);
-    info.textContent = `${galaxy.systems.length} 个星系　${planets.length} 颗行星　${planets.filter(p => p.hasLife).length} 颗生命星球`;
   }
 
   private bindSeedPreview() {
@@ -312,12 +332,15 @@ export class UI {
     const pointers = new Map<number, PointerEvent>();
     const zoom = (factor:number) => this.previewZoom = Math.max(.62,Math.min(2.8,this.previewZoom*factor));
     el.onwheel = e => { e.preventDefault(); zoom(Math.exp(-e.deltaY*.001)); };
+    let tap:PointerEvent|undefined;
     el.onpointerdown = e => {
+      tap=pointers.size?undefined:e;
       if (pointers.size >= 2) return;
       pointers.set(e.pointerId,e);
       el.setPointerCapture(e.pointerId);
     };
     el.onpointermove = e => {
+      if(tap && Math.hypot(tap.clientX-e.clientX,tap.clientY-e.clientY)>6) tap=undefined;
       const prev = pointers.get(e.pointerId);
       if (!prev) return;
       const other = [...pointers.values()].find(p => p.pointerId !== e.pointerId);
@@ -334,7 +357,21 @@ export class UI {
       }
       pointers.set(e.pointerId,e);
     };
-    el.onlostpointercapture = el.onpointercancel = el.onpointerup = e => { pointers.delete(e.pointerId); };
+    el.onlostpointercapture = el.onpointercancel = e => { pointers.delete(e.pointerId); tap=undefined; };
+    el.onpointerup=e=>{
+      pointers.delete(e.pointerId);
+      if(tap?.pointerId!==e.pointerId) return;
+      const label=(tap.target as Element).closest<HTMLElement>('.map-label');
+      tap=undefined;
+      if(label) return this.showSurvey(Number(label.dataset.index),0);
+      const b=el.getBoundingClientRect();
+      let d=20,nearest=-1;
+      for(const node of el.querySelectorAll<HTMLElement>('.map-label')) {
+        const delta=Math.hypot(e.clientX-b.left-b.width/2-Number(node.dataset.mx),e.clientY-b.top-b.height/2-Number(node.dataset.my));
+        if(delta<d) {d=delta;nearest=Number(node.dataset.index);}
+      }
+      if(nearest>=0) this.showSurvey(nearest,0);
+    };
   }
 
   toast(msg: string, kind: 'info' | 'warn' | 'good' = 'info') {
@@ -345,11 +382,12 @@ export class UI {
   }
 
   openPanel(p: Panel) {
+    this.modal.classList.toggle('atlas-mode',p==='atlas');
     this.panel = p;
     this.renderPanel();
     this.modal.classList.toggle('hidden', !p);
   }
-  closePanel() { this.panel = null; this.modal.classList.add('hidden'); this.modal.innerHTML = ''; }
+  closePanel() { if(this.panel==='atlas')this.previewGalaxy=undefined;this.modal.classList.remove('atlas-mode');this.panel = null; this.modal.classList.add('hidden'); this.modal.innerHTML = ''; }
 
   update(state: GameState, info: UIInfo) {
     this.info = info;
@@ -364,16 +402,22 @@ export class UI {
     const topHtml = `
       <div class="brand" data-action="panel" data-panel="menu">星茧<span>STARLOOM</span></div>
       <div class="pills">
-        <span class="pill ${powerCls}" title="供电 / 耗电">⚡ ${Math.round(ps.supply)}<em>/${Math.round(ps.demand)}</em></span>
+        <span class="pill ${powerCls}" title="供电 / 耗电">${Math.round(ps.supply)}<em>/${Math.round(ps.demand)}</em></span>
         <button class="pill sail" data-action="toggle-dyson" title="星茧视图">☀ ${sails}<em>/${SAIL_GOAL}</em></button>
+        <button class="pill energy" data-action="panel" data-panel="fuel" title="机甲能源"></button>
       </div>
       <div class="topbtns">
+        <button class="tbtn" data-action="panel" data-panel="atlas" title="星系勘探">星图</button>
+        <button class="tbtn" data-action="panel" data-panel="industry" title="工程图谱">图谱</button>
         <button class="tbtn" data-action="panel" data-panel="stats" title="生产统计" aria-label="生产统计"><span class="chart-icon"></span></button>
-        <button class="tbtn ${canAny && !active ? 'pulse' : ''}" data-action="panel" data-panel="tech" title="科技研究">⚛</button>
-        <button class="tbtn" data-action="panel" data-panel="bag" title="背包 · 合成">🎒</button>
-        <button class="tbtn" data-action="panel" data-panel="menu" title="菜单">☰</button>
+        <button class="tbtn ${canAny && !active ? 'pulse' : ''}" data-action="panel" data-panel="tech" title="科技研究">科技</button>
+        <button class="tbtn" data-action="panel" data-panel="bag" title="背包 · 合成">背包</button>
+        <button class="tbtn" data-action="panel" data-panel="menu" title="菜单">菜单</button>
       </div>`;
     if (this.lastHtmlSig !== topHtml) { this.lastHtmlSig = topHtml; this.top.innerHTML = topHtml; }
+    const battery=this.top.querySelector<HTMLElement>('.energy')!;
+    battery.textContent=Math.ceil(state.charge??60)+' MJ';
+    battery.classList.toggle('bad',(state.charge??60)<12);
     this.top.classList.toggle('hidden', info.dysonMode);
     const de = this.root.querySelector('#dyson-exit') as HTMLElement;
     de.classList.toggle('hidden', !info.dysonMode);
@@ -381,8 +425,8 @@ export class UI {
     status.classList.toggle('hidden', !info.dysonMode);
     if (info.dysonMode) {
       const build = dysonBuild(sails);
-      status.textContent = build.phase + '　' + Math.min(sails,SAIL_GOAL) + ' / ' + SAIL_GOAL;
-      status.style.setProperty('--built', (build.progress*100)+'%');
+      status.textContent = state.project?.rockets ? '外层骨架 '+state.project.rockets+' / '+goal.rockets+'　集光板 '+state.project.panels+' / '+goal.panels : build.phase + '　' + Math.min(sails,SAIL_GOAL) + ' / ' + SAIL_GOAL;
+      status.style.setProperty('--built', ((state.project?.rockets?state.project.panels/goal.panels:build.progress)*100)+'%');
     }
     const joy = this.root.querySelector('#joy') as HTMLElement | null;
     if (joy) joy.classList.toggle('hidden', info.dysonMode);
@@ -399,7 +443,7 @@ export class UI {
       btnFly.classList.toggle('on', !!fl?.flying);
       btnFly.classList.toggle('locked', !info.flightUnlocked);
       const lbl = btnFly.querySelector('.act-lbl'); if (lbl) lbl.textContent = !info.flightUnlocked ? '未解锁' : (fl?.flying ? '降落' : '飞行');
-      const ic = btnFly.querySelector('.act-ic'); if (ic) ic.textContent = !info.flightUnlocked ? '🔒' : '🚀';
+      const ic = btnFly.querySelector('.act-ic'); if (ic) ic.textContent = !info.flightUnlocked ? '◇' : '↑';
     }
     if (btnBoost) {
       btnBoost.classList.toggle('hidden', info.dysonMode || !info.flightUnlocked || !fl?.flying);
@@ -413,14 +457,14 @@ export class UI {
         const pct = Math.round(Math.min(1, fl.speed / cap) * 100);
         const tierName = FLIGHT_TIERS[fl.tier]?.label ?? '步行';
         const html = fl.airborne
-          ? '<b>✈ ' + fl.speed.toFixed(0) + '<em> / ' + cap + '</em></b><div class="sp-bar"><i style="width:' + pct + '%"></i></div><span>' + esc(tierName) + (fl.boost ? ' · 加速' : '') + '</span>'
-          : '<b>🚶 步行</b><span>' + (info.flightUnlocked ? esc(tierName) + ' · 点 🚀 起飞' : '步行中') + '</span>';
+          ? '<b>' + fl.speed.toFixed(0) + '<em> / ' + cap + '</em></b><div class="sp-bar"><i style="width:' + pct + '%"></i></div><span>' + esc(tierName) + (fl.boost ? ' · 加速' : '') + '</span>'
+          : '<b>步行</b><span>' + (info.flightUnlocked ? esc(tierName) + ' · 点飞行起飞' : '步行中') + '</span>';
         if (sp.dataset.sig !== html) { sp.dataset.sig = html; sp.innerHTML = html; }
       }
     }
 
     // ---- guide / tutorial line (only when there is something to say; hidden in build mode on small screens handled by CSS) ----
-    const g = info.dysonMode ? '星茧视图 · 点击左上角 🪐 返回星球' : info.buildMode === 'belt'
+    const g = info.dysonMode ? '星茧视图 · 点击左上角  返回星球' : info.buildMode === 'belt'
       ? '按住并拖动铺传送带 · 点上升和下降可铺设坡道 · 松手结束'
       : info.guide;
     const building = (info.buildMode || info.sorting) && !info.dysonMode;
@@ -515,7 +559,7 @@ export class UI {
           '<button class="btn" data-action="bridge" data-id="add">架桥</button>') + '<button class="btn danger" data-action="remove-building">删除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'miner') {
       html = '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">开采中 · 0%</span><span data-dyn="out">出货 —</span></div>' +
-        '<div class="ins-actions"><button class="btn" data-action="collect">👐 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
+        '<div class="ins-actions"><button class="btn" data-action="collect"> 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'depot') {
       html = '<div class="ins-row"><span>累计入库 <b class="amber" data-dyn="b0">' + (t.count || 0) + '</b> 件</span><span>物品自动进入库存</span></div>' +
         '<div class="ins-actions"><button class="btn danger" data-action="remove-building">删除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
@@ -527,7 +571,7 @@ export class UI {
     } else if (t.type === 'ejector') {
       html = '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="in">太阳帆 0 / 40</span><span data-dyn="state">等待太阳帆</span></div>' +
         '<div class="ins-row"><span>星茧进度 <b class="amber">' + (state.dyson?.sails || 0) + ' / ' + SAIL_GOAL + '</b></span><span data-dyn="bag">背包 ' + (state.inv.solar_sail || 0) + ' 枚</span></div>' +
-        '<div class="ins-actions"><button class="btn good" data-action="load-sail-all">⚡ 从背包装填</button><button class="btn" data-action="load-sail">+1</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
+        '<div class="ins-actions"><button class="btn good" data-action="load-sail-all">从背包装填</button><button class="btn" data-action="load-sail">+1</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else {
       const mt = t as any;
       const recs = RECIPE_BY_BUILDING[t.type as 'smelter' | 'assembler' | 'lab'] || [];
@@ -543,7 +587,7 @@ export class UI {
         (paste ? '<button class="btn good" data-action="paste-recipe">粘贴' + RECIPES[info.copied!].name + '</button>' : '');
       html = '<div class="recipes">' + btns + '</div>' +
         (rec ? '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">等待原料</span><span data-dyn="out">产出 —</span></div><div class="ins-row sub"><span data-dyn="in">进料 —</span></div>' : '') +
-        '<div class="ins-actions">' + tools + '<button class="btn" data-action="collect">👐 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
+        '<div class="ins-actions">' + tools + '<button class="btn" data-action="collect"> 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     }
     if('inbuf' in t) html+='<div class="buffers"></div>';
     const pos=t.x+','+t.y;
@@ -570,7 +614,7 @@ export class UI {
       const perMin = r ? Object.entries(r.in).map(([id, n]) => ITEMS[id as ItemId].name + ' ' + fmt(60*n/r.time)).join(' · ') : '';
       set('ports', '入口 ' + (network.incoming.get(t)?.length || 0) + '/' + limits.inputs +
         '　出口 ' + (network.outgoing.get(t)?.length || 0) + '/' + limits.outputs + (perMin ? '　每分需 ' + perMin : '') +
-        (h?.ore?'　'+ITEMS[h.ore].name+' ×'+h.cells.length+' · '+fmt(60*h.rate*ps.eff/0.9)+'/分':''));
+        (h?.ore?'　'+ITEMS[h.ore].name+' ×'+h.cells.length+' · 余 '+h.cells.reduce((n,p)=>n+getMap(state).amounts![p.y*getMap(state).W+p.x],0).toLocaleString()+' · '+fmt(60*h.rate*ps.eff/0.9)+'/分':''));
       const status = diagnose(t, getMap(state), ps.eff);
       set('state', status.label + ' · ' + Math.floor(t.progress * 100) + '%');
       set('hint', status.code === 'noRecipe' ? status.label + ' · ' + status.hint : status.hint);
@@ -620,7 +664,18 @@ export class UI {
     const p = this.panel;
     if (!p) { this.modal.innerHTML = ''; return; }
     let html = '';
-    if (p === 'tech') html = this.techHtml(state);
+    if(p==='atlas') {
+      this.modal.innerHTML='<section class="atlas world-setup"><header><h1>星系勘探</h1><button data-action="map-reset">复位视角</button><button data-action="close-panel">返回地表</button></header><div class="seed-preview-stage"></div></section>';
+      this.startScene=this.modal.querySelector('.seed-preview-stage')!;
+      this.resetPreview();this.bindSeedPreview();
+      this.previewGalaxy=state.galaxy!;
+      this.mapLabels(this.previewGalaxy);
+      this.showSurvey(0,0);
+      return;
+    }
+    if(p==='industry') html=industryPanel(state);
+    else if(p==='fuel') html=fuelPanel(state);
+    else if (p === 'tech') html = this.techHtml(state);
     else if (p === 'stats') html = '<div class="sheet modal-sheet"><div class="sheet-head"><h2>生产统计</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body production"><div id="rates"></div><div id="issues"></div></div></div>';
     else if (p === 'inv') html = this.invHtml(state, info);
     else if (p === 'bag') html = this.bagHtml(state, info);
@@ -630,6 +685,8 @@ export class UI {
     else if (p === 'victory') html = this.victoryHtml(state);
     if (p === 'tech' && this.modal.querySelector('.tech-list')) { this.patchTech(state); return; }
     this.modal.innerHTML = html;
+    const search=this.modal.querySelector<HTMLInputElement>('.formula-search');
+    if(search) search.oninput=()=>this.modal.querySelectorAll<HTMLElement>('.formula').forEach(row=>row.hidden=!row.textContent?.includes(search.value.trim()));
     if (p === 'stats') this.patchStats(state);
   }
 
@@ -680,8 +737,8 @@ export class UI {
       const rb = canResearch(state, t.id);
       const isAct = act?.id === t.id;
       let btn;
-      if (done) btn = '<span class="done-mark">✅ 已完成</span>';
-      else if (isAct) btn = '<span class="doing-mark">⏳ 研究中</span>';
+      if (done) btn = '<span class="done-mark">已完成</span>';
+      else if (isAct) btn = '<span class="doing-mark">研究中</span>';
       else if (rb.ok) btn = '<button class="btn primary" data-action="research" data-id="' + t.id + '">开始研究</button>';
       else btn = '<button class="btn locked" disabled>' + (missingPre.length ? '前置未完成' : '材料不足') + '</button>';
       const unlocks: string[] = [];
@@ -692,15 +749,15 @@ export class UI {
       if (t.unlocks.effect === 'flight_2') unlocks.push('速度上限 → Lv.2 (56)');
       if (t.unlocks.effect === 'flight_3') unlocks.push('速度上限 → Lv.3 (84)');
       return '<div class="tech-card ' + (done ? 'done ' : '') + (isAct ? 'active ' : '') + (rb.ok ? 'ready' : '') + '" data-tech="' + t.id + '">' +
-        '<div class="tech-head"><span class="tech-ic">' + (TECH_ICON[t.id] || '🧪') + '</span><span class="tech-name">' + esc(t.name) + '</span><span class="tag">' + esc(t.tag) + ' · ' + t.time + 's</span></div>' +
+        '<div class="tech-head"><span class="tech-ic">' + String(TECHS.indexOf(t)+1).padStart(2,'0') + '</span><span class="tech-name">' + esc(t.name) + '</span><span class="tag">' + esc(t.tag) + ' · ' + t.time + 's</span></div>' +
         '<div class="tech-desc">' + esc(t.desc) + '</div>' +
         '<div class="tech-unlocks">解锁：' + esc(unlocks.join('、') || '—') + '</div>' +
         '<div class="tech-cost">' + costChips(t.cost as any, inv) + (missingPre.length ? '<span class="chip lack">需先完成：' + missingPre.map(m => TECHS.find(x => x.id === m)!.name).join('、') + '</span>' : '') + '</div>' +
         '<div class="tech-foot">' + btn + '</div></div>';
     }).join('');
-    return '<div class="sheet modal-sheet"><div class="sheet-head"><h2>⚛ 科技研究</h2><button class="x" data-action="close-panel">✕</button></div>' +
+    return '<div class="sheet modal-sheet"><div class="sheet-head"><h2> 科技研究</h2><button class="x" data-action="close-panel">✕</button></div>' +
       '<div class="sheet-body">' + activeCard +
-      '<div class="hint">做出来的蓝/红/黄/紫矩阵会进入库存，用来支付科技花费。完成研究即可解锁新建筑与配方。</div>' +
+      '<div class="hint">做出来的电磁、能量、结构、信息和时空矩阵会进入库存，用来支付科技花费。完成研究即可解锁新建筑与配方。</div>' +
       '<div class="tech-list">' + cards + '</div></div></div>';
   }
 
@@ -731,8 +788,8 @@ export class UI {
       let key = done ? 'done' : isAct ? 'active' : rb.ok ? 'ready' : 'locked:' + (rb.reason || '');
       if (foot && (foot as any).dataset.key !== key) {
         (foot as any).dataset.key = key;
-        if (done) foot.innerHTML = '<span class="done-mark">✅ 已完成</span>';
-        else if (isAct) foot.innerHTML = '<span class="doing-mark">⏳ 研究中</span>';
+        if (done) foot.innerHTML = '<span class="done-mark">已完成</span>';
+        else if (isAct) foot.innerHTML = '<span class="doing-mark">研究中</span>';
         else if (rb.ok) foot.innerHTML = '<button class="btn primary" data-action="research" data-id="' + t.id + '">开始研究</button>';
         else {
           const prereq = TECH_REQUIRES[t.id] || [];
@@ -758,11 +815,11 @@ export class UI {
     el?.scrollIntoView({block:'center'}); el?.classList.add('focus-kit');
   }
   private bagHtml(state: GameState, info: UIInfo): string {
-    const catalog=[...Object.entries(equipment).map(([id,d])=>({id,name:d.name,in:d.cost})),...HAND_RECIPES];
+    const catalog=[...Object.entries(equipment).map(([id,d])=>({id,name:d.name,in:d.cost,time:['belt','sorter'].includes(id)?.45:1.5})),...HAND_RECIPES];
     const recipes=catalog.map(r=>{
       const id=r.id;
       const ok=isKit(id)?id==='sorter'||unlocked(state).buildings.has(id):handcraftInfo(state,id as ItemId)?.unlocked;
-      return '<button class="recipe" data-action="handcraft" data-id="'+id+'" '+(ok?'':'disabled')+'><span class="rc-ic">'+glyph(id)+'</span><span class="rc-main"><b>'+r.name+'</b><span class="rc-in">'+(ok?Object.entries(r.in).map(([k,n])=>ITEMS[k as ItemId].name+' '+n).join(' · '):'科技未解锁')+'</span></span><span class="rc-plus">＋</span></button>';
+      return '<button class="recipe" data-action="handcraft" data-id="'+id+'" '+(ok?'':'disabled')+'><span class="rc-ic">'+glyph(id)+'</span><span class="rc-main"><b>'+r.name+' · '+r.time+'s</b><span class="rc-in">'+(ok?Object.entries(r.in).map(([k,n])=>ITEMS[k as ItemId].name+' '+n).join(' · '):'科技未解锁')+'</span></span><span class="rc-plus">＋</span></button>';
     }).join('');
     return '<div class="sheet bag-sheet"><div class="sheet-head"><h2>工程背包</h2><button class="x" data-action="close-panel">✕</button></div>'+
       '<div class="workline"><b>制造队列</b><div class="jobs"></div><span class="remaining"></span></div>'+
@@ -800,57 +857,58 @@ export class UI {
         return '<div class="inv-cell ' + (n > 0 ? '' : 'zero') + '">' + itemIcon(id) + '<div><b>' + esc(ITEMS[id].name) + '</b><span>' + n + '</span></div></div>';
       }).join('') + '</div>';
     }
-    return '<div class="sheet modal-sheet"><div class="sheet-head"><h2>🎒 库存</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body">' + rows + '</div></div>';
+    return '<div class="sheet modal-sheet"><div class="sheet-head"><h2> 库存</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body">' + rows + '</div></div>';
   }
 
   private menuHtml(state: GameState, info: UIInfo): string {
     return '<div class="sheet modal-sheet"><div class="sheet-head"><h2>☰ 菜单</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body">' +
       '<div class="menu-grid">' +
-      '<button class="menu-btn" data-action="panel" data-panel="save">💾<b>存档管理</b><span>导出 · 导入 · 重置</span></button>' +
-      '<button class="menu-btn" data-action="panel" data-panel="help">❓<b>玩法帮助</b><span>操作与目标</span></button>' +
-      '<button class="menu-btn" data-action="toggle-dyson">☀️<b>' + (info.dysonMode ? '返回星球' : '星茧视图') + '</b><span>' + (state.dyson?.sails || 0) + ' / ' + SAIL_GOAL + ' 枚太阳帆</span></button>' +
-      '<button class="menu-btn" data-action="save-now">📥<b>立即保存</b><span>' + (info.lastSavedISO ? '上次 ' + new Date(info.lastSavedISO).toLocaleTimeString() : '尚未保存') + '</span></button>' +
+      '<button class="menu-btn" data-action="panel" data-panel="save"><b>存档管理</b><span>导出 · 导入 · 重置</span></button>' +
+      '<button class="menu-btn" data-action="panel" data-panel="help"><b>玩法帮助</b><span>操作与目标</span></button>' +
+      '<button class="menu-btn" data-action="toggle-dyson"><b>' + (info.dysonMode ? '返回星球' : '星茧视图') + '</b><span>' + (state.dyson?.sails || 0) + ' / ' + SAIL_GOAL + ' 枚太阳帆</span></button>' +
+      '<button class="menu-btn" data-action="save-now"><b>立即保存</b><span>' + (info.lastSavedISO ? '上次 ' + new Date(info.lastSavedISO).toLocaleTimeString() : '尚未保存') + '</span></button>' +
       '</div><button class="btn" style="width:100%;min-height:42px;margin-top:8px" data-action="check-update">'+(info.storageKind==='native'?'检查更新':'下载安卓版')+'</button><div class="hint">存储：' + (info.storageKind === 'native' ? '设备本地（App 持久存储）' : '浏览器本地存储') + ' · 每 3 秒自动保存</div></div></div>';
   }
 
   private saveHtml(state: GameState, info: UIInfo): string {
     const stats = state.stats;
     const slotOptions=(info.saveSlots??[]).map(s=>`<option value="${s.slot}" ${s.slot===(info.saveSlot??1)?'selected':''}>存档位 ${s.slot} · ${s.corrupt?'损坏':s.exists?`种子 ${s.seed} · ${s.minutes} 分钟${s.recovered?' · 备份':''}`:'空'}</option>`).join('');
-    return '<div class="sheet modal-sheet"><div class="sheet-head"><h2>💾 存档管理</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body">' +
+    return '<div class="sheet modal-sheet"><div class="sheet-head"><h2> 存档管理</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body">' +
       '<div class="hint">自动保存已开启（每 3 秒 / 切后台立即存）。导入、导出和保存均作用于所选存档位。</div>' +
       '<label class="save-slot-label">当前存档位<select id="save-slot-select">'+slotOptions+'</select></label>' +
       '<div class="save-actions">' +
-      '<button class="btn primary" data-action="export-file">⬇️ 导出存档文件</button>' +
-      '<button class="btn" data-action="export-copy">📋 复制存档文本</button>' +
-      '<button class="btn" data-action="save-now">💾 立即保存</button>' +
+      '<button class="btn primary" data-action="export-file"> 导出存档文件</button>' +
+      '<button class="btn" data-action="export-copy"> 复制存档文本</button>' +
+      '<button class="btn" data-action="save-now"> 立即保存</button>' +
       '</div>' +
       '<div class="save-sep">导入存档</div>' +
-      '<label class="btn filebtn">📂 选择存档文件…<input type="file" id="import-file" accept=".json,application/json,text/plain" /></label>' +
+      '<label class="btn filebtn"> 选择存档文件…<input type="file" id="import-file" accept=".json,application/json,text/plain" /></label>' +
       '<textarea id="import-text" rows="4" placeholder="或把存档 JSON 粘贴到这里…"></textarea>' +
       '<button class="btn" data-action="import-text">导入粘贴的文本</button>' +
       '<div class="save-sep">危险区域</div>' +
-      '<button class="btn danger" data-action="reset-game">🗑 重置进度（重新开始）</button>' +
+      '<button class="btn danger" data-action="reset-game"> 重置进度（重新开始）</button>' +
       '<div class="hint">当前：种子 ' + state.seed + ' · 已放建筑 ' + stats.placed + ' · 已送达 ' + stats.delivered + ' 件 · 上次保存 ' + (info.lastSavedISO ? new Date(info.lastSavedISO).toLocaleString() : '尚未保存') + '</div>' +
       '</div></div>';
   }
 
   private helpHtml(): string {
-    return '<div class="sheet modal-sheet"><div class="sheet-head"><h2>❓ 玩法帮助</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body help">' +
-      '<p><b>🎯 目标</b>：在星球上搭建自动化工厂，造出 100 枚太阳帆并发射升空，完成戴森球「星茧」。</p>' +
-      '<p><b>🕹 第三人称操作</b><br>· 左下任意处按住拖动：摇杆会出现在手指下方，只动内圈（跟手摇杆）；也支持 WASD / 方向键<br>· 拖动屏幕：抓住星球转动视角；双指捏合：缩放 · 轻点建筑：打开面板<br>· 底部小图标：选建筑 → 点地图预览 → 旋转或微调 → 确认。绿色可建，红色表示冲突<br>· 传送带：按住并拖动连续铺设，自动拐弯；方向键切换朝向<br>· 🚀 飞行（需研究「喷气背包」）：点一下起飞/降落，按住 ⏩ / Shift 加速，越飞越快，上限由「离子推进」「光帆翼」逐步提升</p>' +
-      '<p><b>🎒 背包 · 随身合成（F 键）</b>：点右上 🎒 打开；矿石直接炼成锭、齿轮、线圈、电路板；前期大部分材料都能在背包里手搓，不用先建厂。点底栏的空库存设备可定位到制造配方。背包有 40 格，顶部显示制造队列。小储存箱每层 24 格，四边中央可直接接地面带，下层满后向上存放。</p>' +
-      '<p><b>🏭 怎么开始</b><br>① 在铁矿外围放<b>采矿机</b>，让扇区朝向矿脉，出口朝外<br>② 放一台<b>风机</b>（没有电机器不动）<br>③ 从出口顺向铺带，旁边建<b>电弧熔炉</b>，选铁锭配方，用分拣器从带拖向熔炉<br>④ 分拣器从熔炉拖向另一条带出料，再从带拖向货栈入库<br>⑤ 造出电路板等零件后，打开「科技」研究新配方（矩阵需要矩阵研究站）</p>' +
-      '<p><b>⚡ 电力</b>：风机 300 kW、光伏 600 kW；采矿机 120、熔炉 180、装配机 150、研究站 240、弹射器 400。供电不足时全场按比例减速。</p>' +
-      '<p><b>🚀 戴森球</b>：研究「戴森球理论」后解锁装配机「太阳帆」配方和<b>电磁弹射器</b>；把太阳帆送进弹射器，它会自动发射。右上角 ☀ 可进入星茧视图看球体成形。</p>' +
-      '<p><b>💾 存档</b>：每 3 秒自动保存到浏览器（App 为设备本地）。菜单 → 存档管理可导出 JSON 备份，也可以导入恢复。</p>' +
+    return '<div class="sheet modal-sheet"><div class="sheet-head"><h2> 玩法帮助</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body help">' +
+      '<p><b> 目标</b>：在星球上搭建自动化工厂，造出 100 枚太阳帆并发射升空，完成首层。研究恒星工程后，通过图谱交付火箭与集光板。</p>' +
+      '<p><b> 第三人称操作</b><br>· 左下任意处按住拖动：摇杆会出现在手指下方，只动内圈（跟手摇杆）；也支持 WASD / 方向键<br>· 拖动屏幕：抓住星球转动视角；双指捏合：缩放 · 轻点建筑：打开面板<br>· 底部小图标：选建筑 → 点地图预览 → 旋转或微调 → 确认。绿色可建，红色表示冲突<br>· 传送带：按住并拖动连续铺设，自动拐弯；方向键切换朝向<br>·  飞行（需研究「喷气背包」）：点一下起飞/降落，按住 » / Shift 加速，越飞越快，上限由「离子推进」「光帆翼」逐步提升</p>' +
+      '<p><b> 背包 · 随身合成（F 键）</b>：点右上背包打开；矿石直接炼成锭、齿轮、线圈、电路板；前期大部分材料都能在背包里手搓，不用先建厂。点底栏的空库存设备可定位到制造配方。背包有 40 格，顶部显示制造队列。小储存箱每层 24 格，四边中央可直接接地面带，下层满后向上存放。</p>' +
+      '<p><b> 怎么开始</b><br>点星图查看矿点坐标与剩余量，水井与油井也由采矿机采集。点 MJ 能源表装填燃料。<br>① 在铁矿外围放<b>采矿机</b>，让扇区朝向矿脉，出口朝外<br>② 放一台<b>风机</b>（没有电机器不动）<br>③ 从出口顺向铺带，旁边建<b>电弧熔炉</b>，选铁锭配方，用分拣器从带拖向熔炉<br>④ 分拣器从熔炉拖向另一条带出料，再从带拖向货栈入库<br>⑤ 造出电路板等零件后，打开「科技」研究新配方（矩阵需要矩阵研究站）</p>' +
+      '<p><b>电力</b>：风机 300 kW、光伏 600 kW；采矿机 120、熔炉 180、装配机 150、研究站 240、弹射器 400。供电不足时全场按比例减速。</p>' +
+      '<p><b> 戴森球</b>：研究「戴森球理论」后解锁装配机「太阳帆」配方和<b>电磁弹射器</b>；把太阳帆送进弹射器，它会自动发射。右上角 ☀ 可进入星茧视图看球体成形。</p>' +
+      '<p><b> 存档</b>：每 3 秒自动保存到浏览器（App 为设备本地）。菜单 → 存档管理可导出 JSON 备份，也可以导入恢复。</p>' +
       '</div></div>';
   }
 
   private victoryHtml(state: GameState): string {
-    return '<div class="victory"><div class="v-glow"></div><div class="v-ico">☀️</div><h2>星茧完成</h2>' +
-      '<p>100 枚太阳帆已进入轨道，围绕你的恒星织成了第一座戴森球。</p>' +
+    const complete=state.project?.panels===goal.panels;
+    return '<div class="victory"><div class="v-glow"></div><div class="v-ico"></div><h2>'+(complete?'双层星茧建成':'首层星茧合拢')+'</h2>' +
+      '<p>'+(complete?'40 枚火箭已将 240 块集光板送入轨道，恒星采能壳已全面运行。':'100 枚太阳帆已入轨。研究恒星工程，在工程图谱交付火箭与集光板来扩建外层。')+'</p>' +
       '<div class="v-stats"><div><b>' + Math.floor(state.time / 60) + '</b><span>分钟</span></div><div><b>' + Object.keys(state.tiles).length + '</b><span>建筑</span></div><div><b>' + state.stats.delivered + '</b><span>入库物品</span></div></div>' +
-      '<div class="v-actions"><button class="btn primary" data-action="view-dyson">👁 看星茧视图</button><button class="btn" data-action="dismiss-victory">继续经营</button></div></div>';
+      '<div class="v-actions"><button class="btn primary" data-action="view-dyson"> 看星茧视图</button><button class="btn" data-action="dismiss-victory">继续经营</button></div></div>';
   }
 }
 

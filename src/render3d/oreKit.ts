@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type OreId = 'iron_ore' | 'copper_ore' | 'coal' | 'stone';
+export type OreId = import('../game/deposits').Resource;
 
 export interface OreKit {
   /** One flat-shaded, vertex-coloured mesh per mineral. */
@@ -333,12 +333,28 @@ let cache: OreKit | undefined;
 export function getOreKit(): OreKit {
   if (cache) return cache;
   const fe = iron(), cu = copper(), carbon = coal(), rock = stone();
+  const ti=new Deposit(118,0x554876);
+  for(let i=0;i<7;i++) {
+    const x=Math.sin(i*5)*4,z=Math.cos(i*5)*4;
+    ti.crag(x,z,[2,4+i*.48,1.8],i,.32,[0x443860,0x8978a7,0xd5cefc,0xb699ff]);
+    ti.shard(x,z,[.56,1,.56],new THREE.Color(.88,.67,1.4),i);
+  }
+  function well(water:boolean) {
+    const d=new Deposit(98,water?0x305859:0x262536);
+    d.body.solid(new THREE.CylinderGeometry(1,1,.24,24),[0,.9,0],[6,1,6],[0,0,0],water?0x267c9d:0x191225);
+    d.glow.solid(new THREE.TorusGeometry(4,.17,5,24),[0,1.06,0],[1,1,1],[Math.PI/2,0,0],water?0x74f3ff:0xb78de9);
+    d.glow.solid(new THREE.OctahedronGeometry(),[0,2.9,0],[1,1.7,1],[0,0,0],water?0x55e6ff:0x9454bd);
+    return d;
+  }
+  const oil=well(false),water=well(true);
   cache = {
     bodies: {
+      water:water.body.finish(), oil:oil.body.finish(),titanium_ore:ti.body.finish(),
       iron_ore: fe.body.finish(), copper_ore: cu.body.finish(),
       coal: carbon.body.finish(), stone: rock.body.finish(),
     },
     glows: {
+      water:water.glow.finish(), oil:oil.glow.finish(),titanium_ore:ti.glow.finish(),
       iron_ore: fe.glow.finish(), copper_ore: cu.glow.finish(),
       coal: carbon.glow.finish(), stone: rock.glow.finish(),
     },

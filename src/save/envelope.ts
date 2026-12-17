@@ -1,3 +1,5 @@
+import {cargoLimit,goal} from '../game/expedition';
+import {reserves,validGeology} from '../game/deposits';
 // Save envelope: format, creation, validation and summaries. Pure logic (no DOM).
 import type { GameState } from '../game/types';
 import { isKit,used,BOX } from '../game/inventory';
@@ -41,6 +43,25 @@ export function validateEnvelope(raw: unknown): ValidationResult {
   if (!isObj(g)) return { ok: false, reason: '存档缺少游戏数据' };
   if (typeof g.seed !== 'number' || !Number.isFinite(g.seed)) return { ok: false, reason: '存档的种子无效' };
   if (typeof g.time !== 'number' || !Number.isFinite(g.time) || g.time < 0) return { ok: false, reason: '存档的游戏时间无效' };
+  if(!validGeology(g.geology)||g._map!==undefined) return {ok:false,reason:'矿点数据无效'};
+  if(g.charge!==undefined && (typeof g.charge!=='number'||!Number.isFinite(g.charge)||g.charge<0||g.charge>120)) return {ok:false,reason:'机甲能量无效'};
+  if(g.voyage!==undefined) {
+    const v=g.voyage;
+    if(!isObj(v)||typeof v.id!=='string'||!(Object.hasOwn(reserves,v.id)||v.id==='hydrogen'||v.id==='deuterium')||typeof v.amount!=='number'||!Number.isInteger(v.amount)||v.amount<1||v.amount>cargoLimit||
+      typeof v.left!=='number'||typeof v.total!=='number'||v.total<=0||v.left<0||v.left>v.total||!Number.isFinite(v.total)||!Number.isFinite(v.left)) return {ok:false,reason:'航程数据无效'};
+  }
+  if(g.world!==undefined && (!isObj(g.world)||typeof g.world.resourceMultiplier!=='number'||
+    !Number.isFinite(g.world.resourceMultiplier)||g.world.resourceMultiplier<.5||g.world.resourceMultiplier>3||
+    !['varied','frontier','abundant'].includes(String(g.world.ecology)))) return {ok:false,reason:'世界设置无效'};
+  if(g.galaxy!==undefined) {
+    const a=g.galaxy;
+    if(!isObj(a)||!Array.isArray(a.systems)||!a.systems[0]?.planets?.[0]||a.systems.some(sys=>!isObj(sys)||typeof sys.name!=='string'||!isObj(sys.position)||
+      ![sys.position.x,sys.position.y,sys.position.z].every(Number.isFinite)||
+      !Array.isArray(sys.planets)||sys.planets.some(p=>!isObj(p)||typeof p.name!=='string'||typeof p.type!=='string'||typeof p.orbit!=='number'||typeof p.ecology!=='string'||!isObj(p.resources)||
+        Object.entries(p.resources).some(([id,n])=>!Object.hasOwn(ITEMS,id)||typeof n!=='number'||!Number.isSafeInteger(n)||n<0)))) return {ok:false,reason:'星图储量无效'};
+  }
+  if(g.project!==undefined && (!isObj(g.project)||typeof g.project.rockets!=='number'||typeof g.project.panels!=='number'||
+    g.project.rockets>goal.rockets||g.project.panels>g.project.rockets*6||[g.project.rockets,g.project.panels].some(n=>typeof n!=='number'||!Number.isSafeInteger(n)||n<0))) return {ok:false,reason:'球壳进度无效'};
   if (!isObj(g.inv)) return { ok: false, reason: '存档缺少库存' };
   if (g.milestones !== undefined && (!isObj(g.milestones) ||
       Object.values(g.milestones).some(v => typeof v !== 'boolean'))) return { ok: false, reason: '产线引导进度无效' };

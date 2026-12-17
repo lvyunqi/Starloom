@@ -1,0 +1,124 @@
+/* Field instruments share the launch scene's brass and sky palette. */
+:root {--amber:#ffd292;--muted:#abc0d1;--cyan:#95dafa;--line:#a7cbe52d;--hud-bg:#080f19e8;--glass:#080e17f5;--brass:#e7b67266}
+#ui :is(.pill,.tbtn,.bb,.ins-card,.sheet,.menu-btn,.recipe,.tech-card,.btn,.slot,.tag,.chip,.rbtn,.act,#plan,#guide,#speed,#toast,.x,#demolish,#demolish button,#plan button,#guide button,.tech-active,.victory,.inv-cell,#dyson-exit) {
+  border-radius:3px;box-shadow:none;font-variant-numeric:tabular-nums;
+}
+#topbar {background:linear-gradient(#030814ab,transparent);font-weight:500}
+#ui .brand {color:#ffe3b0;text-shadow:0 0 12px #fcb56f59}
+#ui .pills,#ui .topbtns {gap:1px;background:var(--hud-bg);border-block:1px solid var(--brass)}
+#ui .pill,#ui .tbtn {width:auto;white-space:nowrap;min-width:40px;min-height:36px;display:flex;justify-content:center;align-items:center;background:none;border:0;border-right:1px solid #b4d7ff26;padding:0 9px;animation:none;font-size:13px;backdrop-filter:none}
+#ui .pill:first-child::before {content:"ϟ";margin-right:4px;font-size:17px}
+#ui .pill.energy {color:var(--cyan)}
+#ui .pill.bad {color:#ffaaa2}
+#ui .tbtn.pulse {color:var(--amber);border-bottom:2px solid}
+#ui #guide,#ui #speed,#ui #plan,#ui #toast {background:#09111de8;border:0;border-left:2px solid #c79c63;color:#e5ecf0}
+#ui #guide {top:calc(var(--sat) + 50px)}
+#ui #speed {top:calc(var(--sat) + 52px);border-color:#83bbdf}
+#ui #buildbar {background:linear-gradient(transparent,#030811cc 50%,#030811)}
+#ui .bb-scroll {gap:2px;justify-content:safe center}
+#ui .bb {background:#09131fef;border:1px solid #98c8ea30;border-top:1px solid #a4c9e25e}
+#ui .bb.poor {opacity:.72}
+#ui .bb.sel,#ui .rbtn.sel,#ui .recipe.focus-kit {background:#332617;border-color:#eab977;color:#ffe7bb}
+#ui .bb-count {background:#07101c;border-radius:2px;color:var(--amber)}
+#ui .bb-nm {font-size:11px}
+#ui .act,#ui #joy-knob {background:#111d28ed;border:1px solid #ddbd81;color:var(--amber);box-shadow:none;animation:none}
+#ui #joy-base {background:#05101c55;border:1px solid #d7bd8ca6;box-shadow:none}
+#ui .act.on {background:#4b3522}
+#ui #modal {background:#01050b9c;align-items:center}
+#ui .sheet,#ui .ins-card,#ui .victory,body #updater {border:1px solid var(--brass);border-top:2px solid #deb57c;background:linear-gradient(125deg,#121b27fa,#070c14fa 70%);box-shadow:0 12px 44px #0006}
+#ui .sheet-head,#ui .ins-head {background:linear-gradient(90deg,#edb46712,transparent);color:#ffe1b3;border-bottom:1px solid var(--brass);padding:7px 14px;flex:none}
+#ui .sheet-head h2 {font-weight:500;letter-spacing:.1em}
+#ui :is(.tech-card,.tech-active,.recipe,.menu-btn,.slot,.inv-cell,.workline,.bay,.rbtn,.btn,#plan button,#guide button,.x) {background:#14202d;border-color:var(--line);color:#d9e5ee}
+#ui .sheet .slot:empty {background:#0b121e}
+#ui .workline,#ui .bag-craft-head,#ui .tech-ic,#ui .bay,#ui .tech-name {color:var(--amber)}
+#ui .bar i,#ui .sp-bar i {background:linear-gradient(90deg,#b68044,#ffda99)}
+#ui :is(.btn.primary,#guide button.on,#plan button.on),body #updater .primary {background:#edc182;color:#14120f;border-color:#ffda9a}
+#ui :is(.btn.danger,.chip.lack) {color:#ffaaa2;background:#311e24}
+#ui :is(.btn.good,.chip.ok) {background:#132e2d;color:#a5eed8}
+#ui .recipes {max-height:clamp(78px,22vh,156px);overflow:auto;flex-shrink:0;touch-action:pan-y}
+#ui .recipe {min-height:46px}
+#ui .tech-card.active {border-color:#e9c486}
+#ui .tech-desc,#ui .rc-in,#ui .tech-unlocks,#ui .hint {color:#adc4d5}
+#ui button:enabled:focus-visible {outline:2px solid var(--cyan)}
+#ui :is(.tbtn,.bb,.btn,.recipe,.rbtn,.menu-btn,.pill,.act):enabled:is(:hover,:active) {color:#ffe3b7;background:#382916}
+#ui .map-label {pointer-events:auto;cursor:pointer}
+#ui .map-label.chosen {color:#ffdc95;border-color:#ffdc95;background:#392718e8}
+#ui .world-setup .seed-preview-stage::after {content:'拖动旋转 · 点星系勘探'}
+#ui #modal.atlas-mode {background:none;backdrop-filter:none}
+#ui:has(.atlas-mode) > :not(#modal,#toast) {visibility:hidden}
+.atlas {width:100%;height:100%;display:grid;grid-template: auto minmax(0,1fr) / minmax(0,1fr) clamp(245px,30%,380px);padding:calc(10px + var(--sat)) calc(16px + var(--sar)) calc(10px + var(--sab)) calc(16px + var(--sal));gap:10px}
+.atlas header {grid-column:span 2}
+.atlas header h1 {font-size:18px;margin:0 auto 0 0}
+.atlas header button {min-height:36px}
+.atlas .survey-info {grid-area:2 / 2}
+.start-settings .survey-info {position:absolute;right:4vw;top:10%;width:min(325px,90vw);max-height:78%;z-index:5}
+.survey-info {overflow:auto;touch-action:pan-y;padding:12px 14px;border-left:1px solid var(--brass);background:linear-gradient(120deg,#172230f5,#050b13fd);font-variant-numeric:tabular-nums}
+.system-select {display:flex;gap:8px}
+.system-select select,.formula-search {font:inherit;background:#0a111e;color:#f9ddb2;border:1px solid #deb57c75;padding:8px;min-width:0;width:100%;color-scheme:dark}
+#ui .system-select button {width:38px}
+.planet-row {display:flex;gap:4px;flex-wrap:wrap;margin-top:9px}
+#ui .planet-row button {width:auto;display:flex;align-items:center;gap:6px;padding:6px;font-size:12px;min-height:36px;color:#bbd3e5;border:1px solid var(--line);background:#121c29}
+#ui .planet-row button[aria-pressed=true] {border-color:var(--amber);color:var(--amber)}
+.orb {display:inline-block;width:21px;height:21px;border-radius:50%;background:radial-gradient(circle at 28% 25%,#fff8,transparent 43%,#010a16ef 82%),linear-gradient(145deg,#468cab,#458057,#285581)}
+.orb.lava,.orb.desert {background-color:#df7336;background-blend-mode:luminosity}
+.orb.gas_giant {background:radial-gradient(circle at 30% 24%,#fff5,transparent 44%,#080b13ee 84%),repeating-linear-gradient(170deg,#a07951,#f1c788 4px)}
+.orb.ocean,.orb.ice {background-color:#4599ce;background-blend-mode:luminosity}
+.survey-info h3,.survey h3 {font-size:15px;color:var(--amber);font-weight:500;margin:14px 0 6px}
+.survey-info p,.survey p {color:#b4c8db;font-size:12px;line-height:1.7;margin:6px 0}
+.stock>*,.formula {border-bottom:1px solid var(--line);padding:5px 0}
+.stock span,.materials span,.fuel-row,.formula b {display:flex;align-items:center;gap:8px;min-height:30px;font-size:13px;font-weight:500}
+.stock b,.fuel-row b {margin-left:auto;color:var(--cyan);font-weight:500}
+.stock ul {padding:0;margin:0;list-style:none}
+.stock li {display:flex;padding:5px;color:#bbd3e5;font-size:12px}
+.stock summary,.formula summary {cursor:pointer}
+.stock summary {display:flex;align-items:center;gap:6px}
+.stock summary:before {content:'＋';color:var(--amber)}
+.stock details[open] summary:before {content:'−'}
+.stock summary span {flex:1}
+.stock button {width:100%}
+#ui :is(.survey-info,.survey) svg {width:23px;height:23px}
+.survey .sheet-body {padding:8px 18px 18px}
+.fuel-row {color:#ffe7c2;background:#182431;border:1px solid var(--line);width:100%;margin-top:5px;min-height:44px;padding:8px}
+.fuel-row span {margin-left:auto;color:var(--muted)}
+.fuel-row:disabled {opacity:.55}
+.materials {display:flex;gap:2px 18px;flex-wrap:wrap}
+.formula summary {display:grid;align-items:center;grid-template-columns:1.3fr 1fr auto;min-height:36px}
+.formula small {color:var(--muted)}
+.formula strong {color:var(--cyan);font-size:12px}
+.formula[open] {background:#142330}
+.formula-search {position:sticky;top:0;user-select:text;z-index:1}
+.formula[hidden] {display:none}
+@media(max-height:500px){
+ #ui #guide {top:calc(var(--sat) + 45px)}
+ #ui #speed {top:calc(var(--sat) + 46px)}
+ #ui .sheet-head {padding:4px 12px}
+ #ui .sheet {max-height:94vh}
+ #ui .pill,#ui .tbtn {font-size:12px;padding:0 6px}
+}
+@media(max-width:650px){
+ #ui .brand {display:none}
+ #ui .tbtn,#ui .pill {padding:0 4px;min-width:34px;font-size:11px}
+ #ui #speed:not(:has(.sp-bar)) {display:none}
+}
+@media(orientation:portrait){
+ .atlas {grid-template:auto minmax(130px,1fr) minmax(150px,48%) / 1fr}
+ .atlas header {grid-column:1}
+ .atlas .survey-info {grid-area:3 / 1}
+}
+@media(orientation:portrait) and (max-width:640px){
+ #ui #rotate-hint {display:none}
+ #ui #topbar {height:auto;display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
+ #ui .topbtns {flex-basis:100%;justify-content:center}
+ #ui .topbtns button {flex:1}
+ #ui #guide {top:calc(var(--sat) + 92px);max-width:94vw}
+ #ui #speed {top:calc(var(--sat) + 135px)}
+ #ui .bb-scroll {overflow-x:auto;justify-content:flex-start}
+}
+#ui .btn:disabled {opacity:.5;cursor:default}
+@media(orientation:portrait) and (max-width:640px) {
+ #ui .bag-sheet {height:94dvh}
+ #ui .bag-cols {grid-template-columns:1fr;grid-template-rows:minmax(0,43%) minmax(0,1fr)}
+ #ui .bag-left {border-right:0;border-bottom:1px solid var(--line)}
+ #ui .bag-right {padding-top:6px}
+ #ui #actions {bottom:calc(var(--sab) + 86px)}
+}

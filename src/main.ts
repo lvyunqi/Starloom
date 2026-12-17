@@ -1,5 +1,7 @@
+import { goal,burn,refuel,fuelMJ,deliver,dispatch } from './game/expedition';
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
+import './console.css';
 import {createUpdater} from './platform/updates';
 import {removeSelection} from './game/sim';
 import {beltSegment,paths} from './game/logistics';
@@ -81,7 +83,7 @@ async function boot() {
     stage.cam.yaw = v.yaw; stage.cam.pitch = Math.min(stage.cam.maxPitch, Math.max(stage.cam.minPitch, v.pitch));
     stage.cam.dist = Math.min(stage.cam.maxDist, Math.max(stage.cam.minDist, v.dist));
   };
-  const rebuildTerrain = () => { stage.buildTerrain(getMap(state).res, state.seed); stage.signature = ''; };
+  const rebuildTerrain = () => { stage.buildTerrain(getMap(state), state.world?.ecology??'varied'); stage.signature = ''; };
 
   rebuildTerrain();
   syncFlightTier();
@@ -105,7 +107,8 @@ async function boot() {
 
   function guideText(): string {
     const tiles = Object.values(state.tiles);
-    if (state.flags.victory) return '🎉 星茧完成！继续经营，或者点右上角 ☀ 看看你的戴森球';
+    if(state.voyage) return state.voyage.left?'采运返航 · '+ITEMS[state.voyage.id].name+' ×'+state.voyage.amount+' · '+Math.ceil(state.voyage.left)+' 秒':'采运已到达 · 请腾出背包空间';
+    if (state.flags.victory) return state.project?.panels===goal.panels?'双层星茧建成':'首层星茧完成 · 在工程图谱中扩建集光层';
     const task = factoryGuide(state);
     if (task) return task;
     const u = unlocked(state);
@@ -369,7 +372,13 @@ async function boot() {
       if(cell.type==='belt' && hit.type==='belt') selected.layer=paths(cell).indexOf(hit);
       refreshUI();
     }
-    else { selected = null; refreshUI(); }
+    else {
+      if(t) {
+        const map=getMap(state),index=t.y*MAP_W+t.x,id=map.res[index];
+        if(id) ui.toast(ITEMS[id].name+' · '+coord(t)+' · 剩余 '+map.amounts![index].toLocaleString()+' 份');
+      }
+      selected = null; refreshUI();
+    }
   }
 
   // ---------- gestures ----------
@@ -406,6 +415,7 @@ async function boot() {
 
   window.addEventListener('keydown', (e) => {
     if (ui.startVisible || e.repeat) return;
+    if(ui.panel){if(e.code==='Escape') ui.closePanel();return;}
     const tg = (e.target as HTMLElement | null)?.tagName; if (tg === 'INPUT' || tg === 'TEXTAREA') return;
     if(demolition.active) {
       if(e.code==='Escape') demolition.close();
@@ -430,6 +440,7 @@ async function boot() {
     workshop(newState);
     expandWorld(newState,view,fresh);
     if(fresh) stage.setBot(START_X+.5,START_Y+LAT_SHIFT+3);
+    stage.setFlying(false); stage.botAlt=stage.flightSpeed=0;
     state = newState;
     demolition.close();
     exitTool(); copied=null; mode='precise';
@@ -494,6 +505,22 @@ async function boot() {
   async function onAction(action: string, id?: string, _value?: string) {
     if (action !== 'close-panel' && action !== 'panel') (ui as any).lastState = state;
     switch (action) {
+      case 'fuel': {
+        if(refuel(state,id as keyof typeof fuelMJ)) {save.markDirty(); ui.openPanel('fuel');refreshUI();}
+        break;
+      }
+      case 'deliver': {
+        if(deliver(state)) {save.markDirty();ui.openPanel(state.project?.panels===goal.panels?'victory':'industry'); refreshUI();}
+        else ui.toast((state.project?.rockets??0)*6>(state.project?.panels??0)?'请在背包中准备集光板':'请先交付运载火箭，每枚可部署 6 块板','warn');
+        break;
+      }
+      case 'dispatch': {
+        const [i,j,k]=(id??'').split(',');
+        if(dispatch(state,+i,+j,k as ItemId)) {
+          save.markDirty();ui.closePanel();ui.toast('采运已出发 · 返航后自动入包','good'); refreshUI();
+        }
+        break;
+      }
       case 'build-button': toggleBuild(id as BuildingId); break;
       case 'inspect-issue': {
         const t = id && state.tiles[id];
@@ -797,6 +824,7 @@ async function boot() {
       case 'toggle-dyson': setDyson(stage.mode !== 'dyson'); break;
       case 'fly': {
         const wasFlying = stage.botFlying;
+        if(!wasFlying && flightTierNow()>0 && !(state.charge??60)) {ui.openPanel('fuel'); break;}
         if (!stage.setFlying(!wasFlying)) { ui.toast('还没有喷气背包 —— 先点 ⚛ 研究「喷气背包」', 'warn'); ui.openPanel('tech'); break; }
         if (wasFlying) { ui.toast('降落中…'); }
         else ui.toast('喷气背包启动 · 按住 ⏩ 或 Shift 加速');
@@ -856,7 +884,7 @@ async function boot() {
   function frame(now: number) {
     raf = requestAnimationFrame(frame);
     const dtReal = Math.min(0.1, Math.max(0, (now - lastT) / 1000)); lastT = now;
-    if (ui.startVisible) {
+    if (ui.startVisible || ui.panel==='atlas') {
       stellar ??= new StellarScene();
       stellar.render(stage.renderer, ui.startScene, ui.previewGalaxy, now, SAIL_GOAL, ui.previewRotation, ui.previewZoom);
       return;
@@ -874,6 +902,9 @@ async function boot() {
     if (stage.mode === 'planet' && !paused() && !demolition.active) {
       const j = joystick.value;
       stage.setGround(state);
+      if(stage.botFlying && !burn(state,dtReal,boosting||joystick.boostHeld)) {
+        stage.setFlying(false);ui.toast('能源耗尽 · 自动降落，点能源表补充燃料','warn');
+      }
       stage.updateBot(dtReal, j.active ? j.x : 0, j.active ? j.y : 0, boosting || joystick.boostHeld);
       if (stage.landDenied) { stage.landDenied = false; ui.toast('下方有建筑，先飞开一点再降落', 'warn'); }
       // grounded landing auto-disables the button state when a flight tier is lost etc.
@@ -890,7 +921,7 @@ async function boot() {
       planned ? !planned.reason : !!buildMode && canPlace(state,buildMode,ghost.x,ghost.y,beltDir as Direction).ok);
     if (stage.mode === 'dyson') {
       stellar ??= new StellarScene();
-      stellar.render(stage.renderer, canvas, undefined, now, state.dyson.sails);
+      stellar.render(stage.renderer, canvas, undefined, now, state.dyson.sails,undefined,1,state.project);
     } else stage.render(state, dtReal, { stacking:!!stack,edit:stack?[stack]:moving.length?moving:selected?[inspected()!].filter(Boolean):[],delta:moving.length?delta:{x:0,y:0},valid:!moving.length||!ui.info?.reason, links:[],removing:demolition.tiles,focus,facing:beltDir as Direction, sorting, end, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !stack && !moving.length && !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
 
     uiAcc += dtReal;

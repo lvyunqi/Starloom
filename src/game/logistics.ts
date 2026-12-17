@@ -24,7 +24,7 @@ export function outputs(s: GameState, t: Tile): ItemId[] {
   if(t.type==='storage') return bins(t).flatMap(bin=>Object.keys(bin).filter(k=>bin[k as ItemId]) as ItemId[]);
   if (t.type === 'miner') {
     const ore = s._map && harvest(s._map,t).ore;
-    return ore ? [ore] : [];
+    return ore ? [ore] : Object.keys(t.outbuf).filter(k=>t.outbuf[k as ItemId]) as ItemId[];
   }
   if ('recipe' in t && t.recipe && RECIPES[t.recipe]) return Object.keys(RECIPES[t.recipe].out) as ItemId[];
   return [];

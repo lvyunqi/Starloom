@@ -18,12 +18,14 @@ import {
   TECHS,
   TECH_REQUIRES,
 } from './data.js';
-import { harvest } from './mining';
+import { advanceVoyage } from './expedition';
+import { validGeology } from './deposits';
+import { harvest, extract } from './mining';
 import { detachSorter, accepts, connections, invalidateLinks, lane } from './logistics.js';
 import { beltRun,downstream,paths,remainingLanes } from './logistics';
 import { BAG,bag,bins,canReturn,fits,receiving,work } from './inventory';
 import { machineStatus, record, startWindow } from './production.js';
-import { generateMap } from './mapgen.js';
+import { migrateGeology, generateMap } from './mapgen.js';
 import { generateGalaxy, type WorldSettings } from './galaxy.js';
 export { generateMap } from './mapgen.js';
 import type {
@@ -75,7 +77,20 @@ export function neighbor(x: number, y: number, dir: number): Neighbor | null {
 }
 
 export function getMap(state: GameState): GeneratedMap {
-  if (!state._map) state._map = generateMap(state.seed,state.expandedAt);
+  if (!state._map) {
+    const settings=state.world;
+    const factor=Math.min(3,Math.max(.5,settings?.resourceMultiplier??1));
+    const galaxy=generateGalaxy(state.seed, settings);
+    if(!state.galaxy?.systems?.[0]?.planets?.[0]) state.galaxy=galaxy;
+    if(!state.geology) {
+      state.geology=migrateGeology(state);
+      // Old saves contain indicative survey figures only. Keep star positions.
+      for(const [i,system] of state.galaxy.systems.entries())
+        system.planets.forEach((p,j)=>{const next=galaxy.systems[i]?.planets[j]; if(next?.type===p.type) p.resources=next.resources;});
+    }
+    state._map=generateMap(state.seed,state.expandedAt,factor,state.geology,state.gridWidth===MAP_W);
+    state.galaxy.systems[0].planets[0].resources=state._map.resourceTotals!;
+  }
   return state._map;
 }
 
@@ -87,6 +102,7 @@ export function newGame(seed = 20261216, world: Partial<WorldSettings> = {}): Ga
   };
   const state: GameState = {
     version: 1,
+    geology:{spent:{}}, charge:60,
     seed,
     world: settings,
     galaxy: generateGalaxy(seed, settings),
@@ -565,6 +581,7 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
       tile.progress += dt * eff * head.rate / MINER_TIME;
       while (tile.progress >= 1) {
         tile.progress -= 1;
+        if(outbufCount(tile)>=MACHINE_OUT_CAP || !extract(state,map,tile,ore)) { tile.progress=0; break; }
         tile.outbuf[ore] = (tile.outbuf[ore] ?? 0) + 1;
         record(state, 'made', ore);
       }
@@ -644,6 +661,7 @@ export function tick(state: GameState, dt: number): void {
   startWindow(state);
   state.time += dt;
   work(state,dt);
+  advanceVoyage(state,dt);
   const map = getMap(state);
   const eff = powerStats(state).eff;
   updateSorters(state,dt);
@@ -759,7 +777,9 @@ export function loadFromJSON(text: string): LoadResult {
   if (!isRecord(raw.tiles) || !isRecord(raw.inv) || !Array.isArray(raw.done)) {
     return { ok: false, reason: '存档内容不完整' };
   }
+  if(!validGeology(raw.geology)) return {ok:false,reason:'矿点储量无效'};
   const state = raw as unknown as GameState;
+  delete state._map;
   state.dyson = isRecord(raw.dyson) && typeof raw.dyson.sails === 'number' ? { sails: raw.dyson.sails } : { sails: 0 };
   state.flags = isRecord(raw.flags)
     ? {

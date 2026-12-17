@@ -1,4 +1,8 @@
+import {biosphere} from './biome';
+import type {GeneratedMap} from '../game/types';
+import type {EcologyMode} from '../game/galaxy';
 // Three.js stage (v2): a whole-sphere planet with a third-person engineer robot, PBR materials, bloom lighting.
+import {sky} from './launchShaders';
 import {escapeBase,obstructed,slide} from '../game/walking';
 import type {GameState as WalkMap} from '../game/types';
 import { radius } from '../game/layout';
@@ -193,11 +197,11 @@ export class Stage {
       pmrem.dispose();
     } catch { /* env optional */ }
 
-    const hemi = new THREE.HemisphereLight(0xfff3e0, 0x3a5560, 1.55); this.scene.add(hemi);
-    this.sunLight = new THREE.DirectionalLight(0xfff1d6, 4.2);
-    this.sunLight.position.set(-360, 520, 300);
+    const hemi = new THREE.HemisphereLight(0xffe6c7, 0x7391af, 1.25); this.scene.add(hemi);
+    this.sunLight = new THREE.DirectionalLight(0xffdc9c, 3.0);
+    this.sunLight.position.set(380, 520, -110);
     this.scene.add(this.sunLight);
-    const rim = new THREE.DirectionalLight(0x8ec1ff, 1.15); rim.position.set(400, -160, -380); this.scene.add(rim);
+    const rim = new THREE.DirectionalLight(0x97c5ff, .95); rim.position.set(400, -160, -380); this.scene.add(rim);
 
     this.matGlow.color.setScalar(0.62);
     this.buildStars();
@@ -212,6 +216,22 @@ export class Stage {
 
   // ===================================================================== stars
   private buildStars() {
+    // Draw the launch sky behind terrain, sampling the dust field in world space.
+    const space=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({
+      uniforms:{preview:{value:1},time:{value:0}},
+      depthWrite:false,
+      vertexShader:`
+        varying vec2 pos;
+        void main(){
+          vec3 ray=vec3(position.x/projectionMatrix[0][0],position.y/projectionMatrix[1][1],-1.)*mat3(viewMatrix);
+          pos=vec2(ray.x+.3*ray.z,ray.y-.48*ray.z)*2.;
+          gl_Position=vec4(position.xy,1.,1.);
+        }`,
+      fragmentShader:sky
+    }));
+    space.frustumCulled=false;
+    space.renderOrder=-100;
+    this.scene.add(space);
     const mk = (N: number, size: number, spread: number, seed: number) => {
       const pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
       let s = seed; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
@@ -219,17 +239,24 @@ export class Stage {
         const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, r = spread + rnd() * 500;
         const cp = Math.sqrt(1 - u * u);
         pos[i * 3] = r * cp * Math.cos(th); pos[i * 3 + 3 - 3 + 1] = r * u; pos[i * 3 + 2] = r * cp * Math.sin(th);
-        const t = rnd(); const b = 0.5 + rnd() * 0.5;
-        col[i * 3] = b * (t > 0.85 ? 1.0 : 0.86); col[i * 3 + 1] = b * (t > 0.85 ? 0.9 : 0.92); col[i * 3 + 2] = b * (t < 0.2 ? 0.8 : 1.0);
+        const t = rnd(); const b = 0.25 + rnd() * 0.75;
+        col[i * 3] = b * (t > 0.85 ? 1.0 : 0.86); col[i * 3 + 1] = b * (t > 0.85 ? 0.9 : 0.92); col[i * 3 + 2] = b * (t > 0.85 ? 0.58 : 1.0);
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      const mat = new THREE.PointsMaterial({ size, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false });
+      const stamp=document.createElement('canvas');
+      stamp.width=stamp.height=32;
+      const ctx=stamp.getContext('2d')!;
+      const glow=ctx.createRadialGradient(16,16,0,16,16,16);
+      glow.addColorStop(0,'#fff');glow.addColorStop(.21,'#ffffffde');
+      glow.addColorStop(.46,'#ffffff28');glow.addColorStop(1,'#ffffff00');
+      ctx.fillStyle=glow;ctx.fillRect(0,0,32,32);
+      const mat = new THREE.PointsMaterial({ size:size*2.6,map:new THREE.CanvasTexture(stamp),blending:THREE.AdditiveBlending, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false });
       const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; return pts;
     };
-    this.stars = mk(2200, 1.9, 1500, 12345); this.scene.add(this.stars);
-    this.starDust = mk(700, 1.1, 900, 991); this.scene.add(this.starDust);
+    this.stars = mk(3450, 1.4, 1500, 12345); this.scene.add(this.stars);
+    this.starDust = mk(1850, 1.0, 900, 991); this.scene.add(this.starDust);
     // distant sun glow (off to the side, purely decorative)
     const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d')!;
     const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
@@ -258,12 +285,12 @@ export class Stage {
 
   private buildAtmosphere() {
     const atmo = new THREE.Mesh(
-      new THREE.SphereGeometry(SPHERE_RADIUS + 6.5, 48, 32),
+      new THREE.SphereGeometry(SPHERE_RADIUS + 13, 128, 80),
       new THREE.ShaderMaterial({
         transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending,
         uniforms: { uColor: { value: new THREE.Color(0x4aa0ff) } },
         vertexShader: 'varying vec3 vN; void main(){ vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-        fragmentShader: 'varying vec3 vN; uniform vec3 uColor; void main(){ float rim = pow(1.0 - abs(dot(normalize(vN), vec3(0.0,0.0,1.0))), 3.0); gl_FragColor = vec4(uColor * rim * 1.1, rim * 0.85); }',
+        fragmentShader: 'varying vec3 vN; uniform vec3 uColor; void main(){ float rim = pow(1.0 - abs(dot(normalize(vN), vec3(0.0,0.0,1.0))), 3.0); vec3 hue=mix(uColor,vec3(1.,.52,.17),smoothstep(-.1,.9,vN.x)); gl_FragColor = vec4(hue * .85, rim * 0.5); }',
       }),
     );
     this.atmosphere = atmo; this.scene.add(atmo);
@@ -315,45 +342,22 @@ export class Stage {
   private gridOverlay: THREE.Mesh | null = null;
 
   /** Natural (seamless) ground sphere + ore patch quads; the build grid is a separate overlay shown only in build mode. */
-  buildTerrain(res: (string | null)[], seed = 1) {
+  private biome?:ReturnType<typeof biosphere>;
+  private deposits?:GeneratedMap;
+  buildTerrain(map:GeneratedMap,mode:EcologyMode) {
+    this.deposits=map;
+    this.biome?.dispose();
+    const {res}=map;
     if (this.terrainMesh) { this.scene.remove(this.terrainMesh); this.terrainMesh.geometry.dispose(); }
     if (this.terrainMat) this.terrainMat.dispose();
-    for (const m of this.oreMeshes) { this.scene.remove(m); (m as any).dispose?.(); }
+    for (const m of this.oreMeshes) { ((m as THREE.Mesh).material as THREE.Material).dispose(); this.scene.remove(m); (m as any).dispose?.(); }
     this.oreMeshes = [];
     this.oreGroups = [];
-    if (this.gridOverlay) { this.scene.remove(this.gridOverlay); this.gridOverlay.geometry.dispose(); }
+    if (this.gridOverlay) { this.scene.remove(this.gridOverlay); this.gridOverlay.geometry.dispose(); (this.gridOverlay.material as THREE.Material).dispose(); }
     const R = SPHERE_RADIUS + 0.22;
-    // ---------- 1) continuous ground: a sphere whose vertex colours are a smooth procedural biome palette ----------
-    const geo = new THREE.SphereGeometry(R, 144, 108);
-    const pos = geo.attributes.position;
-    const cols = new Float32Array(pos.count * 3);
-    const h2 = (x: number, y: number, s: number) => { let h = (x * 374761393 + y * 668265263 + s * 1442695041) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
-    const smooth = (t: number) => t * t * (3 - 2 * t);
-    const noise2 = (x: number, y: number, s: number) => {
-      const xi = Math.floor(x), yi = Math.floor(y); const xf = x - xi, yf = y - yi; const u = smooth(xf), v = smooth(yf);
-      const a = h2(xi, yi, s), b = h2(xi + 1, yi, s), c = h2(xi, yi + 1, s), d = h2(xi + 1, yi + 1, s);
-      return (a + (b - a) * u) + ((c + (d - c) * u) - (a + (b - a) * u)) * v;
-    };
-    const fbm = (x: number, y: number, s: number) => noise2(x, y, s) * 0.62 + noise2(x * 2.1, y * 2.1, s + 7) * 0.26 + noise2(x * 4.3, y * 4.3, s + 13) * 0.12;
-    const cGreenA = new THREE.Color(0x2b6f52), cGreenB = new THREE.Color(0x4a9166), cRock = new THREE.Color(0x7e877c), cSand = new THREE.Color(0x9c9a78), cIce = new THREE.Color(0xe8f2fb);
-    const tmp = new THREE.Color();
-    for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
-      const lat = Math.asin(Math.max(-1, Math.min(1, vy / R)));
-      const lon = Math.atan2(vz, vx);
-      const latN = lat / (Math.PI / 2);
-      // wrap x sampling around longitude so the seam at lon=±π is continuous
-      const gx = (lon / (Math.PI * 2) + 0.5) * 8; const gy = (latN + 1) * 4;
-      const n = fbm(gx, gy, seed + 3); const n2v = fbm(gx * 1.7 + 20, gy * 1.7 - 9, seed + 29);
-      tmp.copy(cGreenA).lerp(cGreenB, n);
-      // gentle rock/sand blend (smooth, no hard polygon edges)
-      const rk = Math.max(0, Math.min(1, (n2v - 0.62) / 0.26)); tmp.lerp(cRock, rk * rk * 0.28);
-      const sd = Math.max(0, Math.min(1, (0.38 - n) / 0.2)); tmp.lerp(cSand, sd * sd * 0.3);
-      const ice = Math.max(0, (Math.abs(latN) - 0.92) / 0.07); if (ice > 0) tmp.lerp(cIce, Math.min(1, ice) * ice);
-      cols[i * 3] = tmp.r; cols[i * 3 + 1] = tmp.g; cols[i * 3 + 2] = tmp.b;
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.03, envMapIntensity: 0.32 });
+    this.biome=biosphere(map,mode);
+    this.scene.add(this.biome.group);
+    const {geo,mat}=this.biome;
     this.terrainMat = mat;
     this.terrainMesh = new THREE.Mesh(geo, mat);
     this.scene.add(this.terrainMesh);
@@ -442,7 +446,7 @@ export class Stage {
       let hi = 0, lo = 0;
       for (let i = 0; i < grp.tiles.length; i++) {
         const cell = grp.tiles[i];
-        if (this.covered.has(cell.x + ',' + cell.y)) continue;
+        if (this.deposits?.amounts?.[cell.y*MAP_W+cell.x]===0 || this.covered.has(cell.x + ',' + cell.y)) continue;
         const d2 = grp.centres[i].distanceToSquared(bp);
         if (d2 <= near2) {
           grp.hiBody.setMatrixAt(hi, grp.mats[i]); if (grp.hiGlow) grp.hiGlow.setMatrixAt(hi, grp.mats[i]); hi++;
@@ -457,7 +461,7 @@ export class Stage {
 
   // ===================================================================== factory meshes
   sync(state: any) {
-    const sig = state.stats.placed + ':' + state.stats.removed + ':' + Object.keys(state.tiles).length + ':' + state.done.length;
+    const sig = state._map?.depleted + ':' + state.stats.placed + ':' + state.stats.removed + ':' + Object.keys(state.tiles).length + ':' + state.done.length;
     if (sig === this.signature) return;
     this.signature = sig;
     for (const m of this.buildingMeshes) { this.scene.remove(m); (m as any).dispose?.(); }
@@ -481,6 +485,12 @@ export class Stage {
     this.windTiles = [];
     const groups: Record<string, { x: number; y: number }[]> = {};
     this.covered = new Set(Object.keys(state.tiles));
+    const cleared=new Set(this.covered);
+    for(const t of Object.values(state.tiles) as Tile[]) {
+      const r=radius(t.type);
+      for(let i=-r;i<=r;i++) for(let j=-r;j<=r;j++) cleared.add(((t.x+i+MAP_W)%MAP_W)+','+(t.y+j));
+    }
+    this.biome?.clearSites(cleared);
     this.updateOreLod(true);
     const belts: BeltTile[] = [];
     this.lanes = belts;
@@ -922,7 +932,10 @@ export class Stage {
     // ---------- landing check: can't touch down on a building tile ----------
     if (!this.botFlying && this.botAlt <= 0.8) {
       if (descending && this.flightCap()>0 && this.ground && obstructed(this.ground,{x:this.botFx,y:this.botFy})) {
-        this.botAlt = Math.max(this.botAlt, 3.5); this.botFlying = true; this.landDenied = true; this.flightSpeed = 0;
+        if(this.ground.charge===0) {
+          const p=escapeBase(this.ground,{x:this.botFx,y:this.botFy});
+          this.setBot(p.x,p.y);this.botAlt=this.flightSpeed=0;
+        } else {this.botAlt = Math.max(this.botAlt, 3.5); this.botFlying = true; this.landDenied = true; this.flightSpeed = 0;}
       } else { this.botAlt = 0; this.flightSpeed = Math.min(this.flightSpeed, 0); }
     }
     if (!this.botFlying && this.botAlt <= 0.05) { this.botAlt = 0; this.flightSpeed = 0; }
@@ -1112,6 +1125,7 @@ export class Stage {
   // ===================================================================== frame
   render(state: any, dt: number, view?: RenderHints) {
     this.time += dt;
+    if(this.biome) this.biome.time.value=this.time;
     this.sync(state);
     if(view) {
       const type=view.sorting?'sorter':view.bridging?'bridge':view.ghostType??'';

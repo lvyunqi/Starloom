@@ -4,6 +4,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { OreId } from './oreKit';
 
 const PALETTE: Record<OreId, [number, number, number, number]> = {
+  titanium_ore: [0x463960,0x7166a1,0xbfa8e7,0xa592cd],
+  oil: [0x191225,0x51307c,0x9454bd,0x431558],
+  water: [0x236b8c,0x60cce0,0x3ab3cb,0x88ebff],
   iron_ore: [0x33404f, 0x7f95b0, 0xa8bcd3, 0x8ea3bd],
   copper_ore: [0x33423d, 0xb85b2e, 0xe88a45, 0xd9783a],
   coal: [0x11161d, 0x262e3a, 0x3d4858, 0x2f3846],
@@ -45,6 +48,6 @@ export function getFarOreGeometry(): Record<OreId, THREE.BufferGeometry> {
     g.computeVertexNormals(); g.computeBoundingSphere();
     return g;
   };
-  cache = { iron_ore: build('iron_ore'), copper_ore: build('copper_ore'), coal: build('coal'), stone: build('stone') };
+  cache = { oil:build('oil'),water:build('water'),titanium_ore:build('titanium_ore'),iron_ore: build('iron_ore'), copper_ore: build('copper_ore'), coal: build('coal'), stone: build('stone') };
   return cache;
 }

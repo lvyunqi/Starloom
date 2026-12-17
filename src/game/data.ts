@@ -1,3 +1,4 @@
+import {materials,processes,stages,tones,type IndustryStage,type Product,type ExtraItem} from './industry';
 // Starloom · game data & tuning. Pure data, importable from Node tests and the browser.
 import type { BuildingDef, BuildingId, ItemDef, ItemId, Recipe, RecipeId, Tech, TechId } from './types.js';
 
@@ -15,7 +16,14 @@ export const MACHINE_OUT_CAP = 16;
 export const EJECTOR_CAP = 40;
 export const SAVE_KEY = 'starloom.save.v1';
 
+const batches=Object.entries(processes) as [Product,typeof processes[Product]][];
+const extras=Object.fromEntries([
+  ...Object.entries(materials).map(([id,[name,color]])=>[id,{name,color,kind:'ore',desc:'行星资源'}]),
+  ...batches.map(([id,r])=>[id,{name:r.name,color:tones[r.stage],kind:id==='green_matrix'?'matrix':r.building==='smelter'?'ingot':'part',desc:stages[r.stage][0]}])
+]) as Record<ExtraItem,ItemDef>;
+
 export const ITEMS: Record<ItemId, ItemDef> = {
+  ...extras,
   iron_ore:     { name: '铁矿',     color: '#9db1c5', kind: 'ore',    desc: '灰蓝色的金属矿，冶炼成铁锭。' },
   copper_ore:   { name: '铜矿',     color: '#dd8a4f', kind: 'ore',    desc: '温润的橙色金属矿，熔炼成铜锭。' },
   coal:         { name: '煤',       color: '#6e7a8f', kind: 'ore',    desc: '黑色的沉积矿，烧成石墨。' },
@@ -53,6 +61,7 @@ export const RECIPES: Record<RecipeId, Recipe> = {
   red_matrix:    { name: '能量矩阵', building: 'lab', time: 2.8, in: { graphite: 2, magnet: 1 }, out: { red_matrix: 1 } },
   yellow_matrix: { name: '结构矩阵', building: 'lab', time: 3.0, in: { gear: 2, steel: 1 }, out: { yellow_matrix: 1 } },
   purple_matrix: { name: '信息矩阵', building: 'lab', time: 3.2, in: { circuit: 2, silicon: 1 }, out: { purple_matrix: 1 } },
+  ...batches.reduce((out,[id,r])=>{out[id]={...r,out:{[id]:1}};return out;},{} as Record<Product,Recipe>),
 };
 
 export const BUILDINGS: Record<BuildingId, BuildingDef> = {
@@ -68,7 +77,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   },
   miner: {
     name: '采矿机', short: '采矿机', cost: { iron_ingot: 8, gear: 4, circuit: 2 }, power: 120, category: 'prod',
-    desc: '必须建在矿脉上。每 0.9 秒产出 1 份对应矿石，需要 120 kW 电力。',
+    desc: '覆盖矿点或流体井，每点每 0.9 秒采集 1 份，需要 120 kW 电力。',
     hint: '扇区朝向矿脉，出口向外。',
   },
   smelter: {
@@ -83,7 +92,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   },
   lab: {
     name: '矩阵研究站', short: '研究站', cost: { iron_ingot: 12, coil: 4, circuit: 4 }, power: 240, category: 'prod',
-    desc: '合成蓝、红、黄、紫四种科技矩阵；矩阵入库后即可在「研究」里解锁新科技。',
+    desc: '合成五种科技矩阵与奇异凝聚体；矩阵入库后即可在「研究」里解锁新科技。',
     hint: '把生产出来的矩阵送进货栈，再去研究科技。',
   },
   wind: {
@@ -117,6 +126,11 @@ export const START_INV: Partial<Record<ItemId, number>> = {
   iron_ingot: 96, copper_ingot: 52, gear: 54, magnet: 12, circuit: 34, coil: 18, steel: 12, glass: 6,
 };
 
+const costs:Record<IndustryStage,Tech['cost']>={
+  chemistry:{blue_matrix:12,red_matrix:8}, precision:{yellow_matrix:16,polymer:6,titanium:6},
+  fusion:{purple_matrix:20,processor:4,thruster:2}, curvature:{rod:4,processor:10,purple_matrix:24},
+  orbital:{green_matrix:10,solar_sail:20,alloy:20},
+};
 export const TECHS: Tech[] = [
   { id: 'assembly', name: '自动装配', tag: '制造', time: 12, cost: { iron_ingot: 18, copper_ingot: 10 },
     desc: '解锁装配机，以及齿轮、磁线圈、电路板三种基础零件配方。',
@@ -150,9 +164,15 @@ export const TECHS: Tech[] = [
   { id: 'solar_wing', name: '光帆翼', tag: '机动', time: 32, cost: { yellow_matrix: 12, purple_matrix: 10, solar_sail: 8 },
     desc: '将星帆的光压化作升力：飞行速度上限提升到 Lv.3（84 m/s）。',
     unlocks: { effect: 'flight_3' } },
+  ...(Object.keys(stages) as IndustryStage[]).map((id,i)=>({
+    id,name:stages[id][0],tag:'深空',time:30+i*10,cost:costs[id],desc:stages[id][1],
+    unlocks:{recipes:batches.filter(([,r])=>r.stage===id).map(([k])=>k)}
+  })),
 ];
 
 export const TECH_REQUIRES: Record<TechId, TechId[]> = {
+  chemistry:['silicon'],precision:['chemistry','structure_matrix'],fusion:['precision','info_matrix','ion_drive'],
+  curvature:['fusion'],orbital:['curvature','dyson_theory'],
   assembly: [], matrix_lab: ['assembly'], energy_matrix: ['matrix_lab'],
   structure_matrix: ['energy_matrix'], silicon: ['energy_matrix'],
   info_matrix: ['structure_matrix', 'silicon'], dyson_theory: ['info_matrix'], sail_boost: ['dyson_theory'],
@@ -186,6 +206,7 @@ export const HAND_RECIPES: HandRecipe[] = [
   { id: 'yellow_matrix', name: '结构矩阵', time: 3.0, in: { gear: 2, steel: 1 }, out: 1, need: ['structure_matrix'] },
   { id: 'purple_matrix', name: '信息矩阵', time: 3.2, in: { circuit: 2, silicon: 1 }, out: 1, need: ['info_matrix'] },
   { id: 'solar_sail',   name: '太阳帆', time: 3.2, in: { circuit: 1, steel: 1, glass: 1 }, out: 1, need: ['dyson_theory'] },
+  ...batches.map(([id,r])=>({id,name:r.name,time:r.time,in:r.in,out:1,need:[r.stage]})),
 ];
 
 export const RECIPE_BY_BUILDING: Partial<Record<'smelter' | 'assembler' | 'lab', RecipeId[]>> = {
@@ -193,3 +214,5 @@ export const RECIPE_BY_BUILDING: Partial<Record<'smelter' | 'assembler' | 'lab',
   assembler: ['gear', 'coil', 'circuit', 'sail'],
   lab: ['blue_matrix', 'red_matrix', 'yellow_matrix', 'purple_matrix'],
 };
+
+for(const [id,r] of batches) RECIPE_BY_BUILDING[r.building]!.push(id);
