@@ -2,7 +2,7 @@ import * as T from 'three';
 import type { Galaxy, StarType } from '../game/galaxy';
 import { dysonBuild } from '../game/dyson';
 import { SAIL_GOAL } from '../game/data';
-import { collectors, corona, sky } from './launchShaders';
+import { collectors, corona, sky, stellarLight } from './launchShaders';
 
 const colors: Record<StarType, number> = {
   yellow: 0xffc56a, blue_giant: 0x62caff, red: 0xff6c46, radio: 0x99ffed, black_hole: 0xc496ff,
@@ -17,14 +17,18 @@ const planeVertex = `
 `;
 
 // One draw call per orbit. The short bright clusters travel with their sails.
-function particles(count: number, radius: number, spread: number) {
+function particles(count: number, radius: number, spread: number, volume = false) {
   const geometry = new T.BufferGeometry();
   const vertices: number[] = [], lights: number[] = [];
   const random = () => T.MathUtils.seededRandom();
   for (let i = 0; i < count; i++) {
     const a = random() * 2 * Math.PI;
     const cluster = Math.pow(Math.max(0, Math.cos(7*a)), 18);
-    if (radius) {
+    if (volume) {
+      const r = 1.25 * Math.cbrt(random()), y = 2*random()-1;
+      const d = r*Math.sqrt(1-y*y);
+      vertices.push(d*Math.cos(a),r*y,d*Math.sin(a));
+    } else if (radius) {
       const r = radius + (random() - .5) * spread;
       const offset = (random() - .5) * spread * random();
       vertices.push(r*Math.cos(a), r*Math.sin(a), offset);
@@ -47,9 +51,12 @@ function particles(count: number, radius: number, spread: number) {
         float intensity = pow(light.x,5.);
         gl_PointSize = scale*(1.3+intensity*4.+light.z*3.);
         gl_Position = projectionMatrix * p;
+        float depth = clamp(2.3/gl_Position.w,.5,1.7);
+        if (projectionMatrix[2][3] != 0.) gl_PointSize *= depth;
         tint = mix(vec3(.38,.7,1.),vec3(1.,.68,.37),step(.18,light.y));
         tint *= (.36+intensity+light.z)*(.83+.17*sin(time*2.+light.y*70.));
         tint *= mix(.55,1.,orbit);
+        if (projectionMatrix[2][3] != 0.) tint *= depth*.68;
       }
     `,
     fragmentShader: `
@@ -114,9 +121,18 @@ export class StellarScene {
       }
     `, fragmentShader:collectors,
   }));
+  private readonly mapScene = new T.Scene();
+  private readonly mapCamera = new T.PerspectiveCamera(45,1,.1,8);
   private readonly map = new T.Group();
+  private readonly initialRotation = new T.Quaternion();
+  private layoutKey = '';
+  private viewportKey = '';
   private readonly systems = new T.Group();
-  private readonly grid = new T.GridHelper(2.4, 24, 0x81dbf3, 0x477ba1);
+  private readonly dust = particles(2800, 0, 0, true);
+  private readonly markers: T.Mesh[] = [];
+  private readonly planets: T.Mesh[] = [];
+  private labelElements: HTMLElement[] = [];
+  private labelSizes:{width:number;height:number}[]=[];
   private galaxy?: Galaxy;
   private readonly reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -134,64 +150,114 @@ export class StellarScene {
     this.stars.renderOrder = -2;
     this.sun.renderOrder = 1;
     this.dyson.add(this.shell, this.equator.track, this.polar.track, this.sun);
-    this.grid.material.transparent = true;
-    this.grid.material.opacity = .26;
-    this.grid.material.depthWrite = false;
-    this.map.add(this.grid, this.systems);
-    this.scene.add(this.background, this.stars, this.dyson, this.map);
+    this.mapCamera.position.z = 2.3;
+    this.mapCamera.updateMatrixWorld();
+    this.mapScene.add(this.map);
+    this.map.add(this.dust, this.systems);
+    this.scene.add(this.background, this.stars, this.dyson);
   }
 
   private buildMap(galaxy: Galaxy) {
     this.galaxy = galaxy;
     this.disposeGroup(this.systems);
     this.systems.clear();
-    const stems:T.Vector3[] = [];
+    this.markers.length = this.planets.length = 0;
+    this.layoutKey = this.viewportKey = '';
+    const marks: T.Vector3[] = [];
     for (const system of galaxy.systems) {
-      const { x,y,z } = system.position;
+      const {x,y,z} = system.position;
       const home = system.id === galaxy.homeSystemId;
       const hole = system.starType === 'black_hole';
-      const point = new T.Mesh(new T.PlaneGeometry(1,1),new T.ShaderMaterial({
-        transparent:true, depthWrite:false,
-        uniforms: { tint:{ value:new T.Color(colors[system.starType]).convertLinearToSRGB() },
-          hole:{ value:Number(hole) }, home:{ value:Number(home) } },
-        vertexShader:`
-          varying vec2 pos;
-          void main() {
-            pos = position.xy;
-            vec4 center = modelViewMatrix*vec4(0.,0.,0.,1.);
-            center.xy += pos * length(modelMatrix[0].xyz) * (1.+modelMatrix[3].z*.0006);
-            gl_Position = projectionMatrix * center;
-          }
-        `,
-        fragmentShader:`
-          varying vec2 pos;
-          uniform vec3 tint;
-          uniform float home, hole;
-          void main() {
-            float d = length(pos);
-            float halo = exp(-d*9.);
-            float ring = (1.-smoothstep(.005,.02,abs(d-.24)))*home;
-            float core = 1.-smoothstep(.054,.091,d);
-            vec3 col = mix(tint,vec3(1.),core*.8+ring*.5);
-            if (hole>.5) {
-              core = 1.-smoothstep(.005,.03,abs(d-.09));
-              if (d<.074) { gl_FragColor = vec4(0.,0.,0.,1.); return; }
-            }
-            gl_FragColor = vec4(col,clamp(halo*1.8+core+ring,0.,1.));
-          }
-        `,
+      const point = new T.Mesh(new T.PlaneGeometry(3.2,3.2),new T.ShaderMaterial({
+        transparent:true, depthWrite:false, premultipliedAlpha:true,
+        uniforms:{ time:this.time, tint:{value:new T.Color(colors[system.starType]).convertLinearToSRGB()},
+          phase:{value:this.markers.length*5}, home:{value:Number(home)}, hole:{value:Number(hole)},
+          radio:{value:Number(system.starType==='radio')} },
+        vertexShader:planeVertex, fragmentShader:stellarLight,
       }));
-      // Compress the distant black hole without changing the direction to it.
-      point.position.set(x,y,z).multiplyScalar(hole ? .96/Math.hypot(x,y,z) : 1/1550);
-      point.userData.size = home ? 1.65 : system.starType==='blue_giant' ? 1.3 : 1;
-      stems.push(point.position, new T.Vector3(point.position.x,0,point.position.z));
+      point.position.set(x,y,z).multiplyScalar(1/2000);
+      point.userData.size = home ? 1.8 : hole || system.starType==='blue_giant' ? 1.05 : .8;
+      point.renderOrder = 2;
+      this.markers.push(point);
       this.systems.add(point);
+      if (home) {
+        for (const p of system.planets) {
+          const radius = .095+p.orbit*.053;
+          const ring = new T.EllipseCurve(0,0,radius,radius).getPoints(128);
+          for (const [i,v] of ring.entries()) {
+            if (i) marks.push(new T.Vector3(ring[i-1].x,0,ring[i-1].y),new T.Vector3(v.x,0,v.y));
+          }
+          const planet = new T.Mesh(new T.SphereGeometry(.012*p.radius,12,8),
+            new T.MeshBasicMaterial({color:p.hasLife ? 0x77deff : p.type==='lava' ? 0xff7540 : 0xffd596,toneMapped:false}));
+          planet.userData.radius = radius;
+          this.planets.push(planet);
+          this.systems.add(planet);
+        }
+      }
     }
-    this.systems.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(stems),
-      new T.LineBasicMaterial({color:0x84cfff,transparent:true,opacity:.38,depthWrite:false})));
+    this.systems.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(marks),
+      new T.LineBasicMaterial({color:0xffd99d,opacity:.46,transparent:true,depthWrite:false,toneMapped:false})));
   }
 
-  render(renderer:T.WebGLRenderer, slot:HTMLElement, galaxy:Galaxy|undefined, yaw:number, pitch:number, now:number, sails=SAIL_GOAL) {
+  // Pick a starting view with clear sight lines. Only the camera framing changes,
+  // never the world coordinates or the relative spacing of the systems.
+  private frameGalaxy(width:number, height:number) {
+    const candidate = new T.Quaternion(), v = new T.Vector3();
+    const positions = this.markers.map(() => new T.Vector2());
+    const distance = this.mapCamera.position.z;
+    let best = -Infinity;
+    for (let i=0; i<96; i++) {
+      candidate.setFromEuler(new T.Euler(.45+i*1.13,i*2.4,i*.69));
+      let gap = Infinity, fit = Math.min(width,height)*.74;
+      this.markers.forEach((marker,j) => {
+        v.copy(marker.position).applyQuaternion(candidate);
+        const p = positions[j].set(v.x,v.y).multiplyScalar(distance/(distance-v.z));
+        fit = Math.min(fit, width*.43/Math.abs(p.x), height*.41/Math.abs(p.y));
+        for (let k=0; k<j; k++) gap = Math.min(gap, p.distanceTo(positions[k]));
+      });
+      const score = fit*(gap+.2);
+      if (score > best) { best = score; this.initialRotation.copy(candidate); }
+    }
+  }
+
+  private updateMap(slot: HTMLElement, rect: DOMRect, rotation:T.Quaternion, zoom:number) {
+    const {width,height} = rect;
+    const viewport = width+'x'+height;
+    const key = viewport+'@'+zoom+':'+rotation.toArray().join(',');
+    if (key === this.layoutKey && slot.firstElementChild === this.labelElements[0]) return;
+    this.layoutKey = key;
+    if (this.viewportKey !== viewport) {
+      this.frameGalaxy(width,height);
+      this.viewportKey = viewport;
+      this.labelElements = [];
+    }
+    this.map.quaternion.copy(rotation).multiply(this.initialRotation);
+    const camera = this.mapCamera, distance = camera.position.z;
+    const v = new T.Vector3();
+    let size = Math.min(width,height)*.74;
+    for (const marker of this.markers) {
+      v.copy(marker.position).applyQuaternion(this.map.quaternion);
+      const perspective = distance/(distance-v.z);
+      size = Math.min(size,width*.43/Math.abs(v.x*perspective),height*.41/Math.abs(v.y*perspective));
+    }
+    size *= zoom;
+    camera.aspect = width/height;
+    camera.fov = T.MathUtils.radToDeg(2*Math.atan(height/(2*size*distance)));
+    camera.updateProjectionMatrix();
+    this.map.updateMatrixWorld();
+    const labels = this.markers.map((point,index) => {
+      point.quaternion.copy(this.map.quaternion).invert();
+      v.setFromMatrixPosition(point.matrixWorld);
+      const depth = distance/(distance-v.z);
+      const scale = Math.min(.29, 82/size) * point.userData.size;
+      point.scale.setScalar(scale/Math.sqrt(depth));
+      v.project(camera);
+      return {x:v.x*width/2, y:-v.y*height/2, index, home:point.userData.size>1.5};
+    });
+    this.placeLabels(slot,labels);
+  }
+
+  render(renderer:T.WebGLRenderer, slot:HTMLElement, galaxy:Galaxy|undefined, now:number, sails=SAIL_GOAL, rotation?:T.Quaternion, mapZoom=1) {
     const { clientWidth:w, clientHeight:h } = renderer.domElement;
     const rect = slot.getBoundingClientRect();
     if (!w || !h || !rect.width || !rect.height) return;
@@ -210,7 +276,6 @@ export class StellarScene {
     u.extent.value.set(w/radius,h/radius);
     u.offset.value.set(cx/radius,cy/radius);
     this.stars.scale.set(w,h,1);
-    this.map.visible = !!galaxy;
     this.dyson.visible = !galaxy;
     for (const points of [this.stars, this.equator.sails, this.polar.sails]) {
       points.material.uniforms.time.value = t;
@@ -218,13 +283,14 @@ export class StellarScene {
     }
     if (galaxy) {
       if (galaxy !== this.galaxy) this.buildMap(galaxy);
-      this.map.position.set(cx,cy,0);
-      this.map.rotation.set(pitch,yaw,0,'XYZ');
-      const size = Math.min(rect.width,rect.height)*.46;
-      this.map.scale.setScalar(size);
-      for (const point of this.systems.children) {
-        if (point instanceof T.Mesh) point.scale.setScalar(point.userData.size * Math.min(.49,64/size));
-      }
+      this.updateMap(slot,rect,rotation!,mapZoom);
+      this.dust.rotation.y = -.013*t;
+      this.dust.material.uniforms.time.value = t;
+      this.dust.material.uniforms.scale.value = renderer.getPixelRatio()*.72;
+      this.planets.forEach((planet,i) => {
+        const a = i*2.45+t*.44/(i+1), r = planet.userData.radius;
+        planet.position.set(r*Math.cos(a),0,r*Math.sin(a));
+      });
     } else {
       const build = dysonBuild(sails);
       this.frame.value = build.frame;
@@ -245,6 +311,74 @@ export class StellarScene {
       this.polar.sails.rotation.z = -t*.31;
     }
     renderer.render(this.scene,camera);
+    if (galaxy) {
+      const viewport = renderer.getViewport(new T.Vector4());
+      const clear = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.setViewport(rect.left,h-rect.bottom,rect.width,rect.height);
+      renderer.render(this.mapScene,this.mapCamera);
+      renderer.setViewport(viewport);
+      renderer.autoClear = clear;
+    }
+  }
+
+  private placeLabels(slot:HTMLElement, points:{x:number;y:number;index:number;home:boolean}[]) {
+    const width=slot.clientWidth, height=slot.clientHeight;
+    const labels=Array.from(slot.children) as HTMLElement[];
+    if (labels.length!==this.labelElements.length||labels.some((label,i)=>label!==this.labelElements[i])) {
+      this.labelElements=labels;
+      labels.forEach(label=>label.hidden=false);
+      this.labelSizes=labels.map(label=>({width:label.offsetWidth,height:label.offsetHeight}));
+    }
+    const placed = [{left:-width/2,top:height/2-36,right:185-width/2,bottom:height/2}];
+    const dirs=[[1,-1],[1,1],[-1,-1],[-1,1],[0,-1],[0,1],[1,0],[-1,0]] as const;
+    const ordered=[...points].sort((a,b)=>Number(b.home)-Number(a.home));
+    for (const point of ordered) {
+      const label=labels[point.index];
+      if (!label) continue;
+      label.hidden = Math.abs(point.x)>width/2 || Math.abs(point.y)>height/2;
+      if (label.hidden) continue;
+      const {width:w,height:h}=this.labelSizes[point.index];
+      let best:{left:number;top:number;score:number;dx:number;dy:number}|undefined;
+      for (let n=0;n<dirs.length;n++) {
+        const [dx,dy]=dirs[(n+point.index)%dirs.length];
+        for (const distance of [18,30,44,60,78]) {
+          const left=point.x+dx*distance-w*(1-dx)/2;
+          const top=point.y+dy*distance-h*(1-dy)/2;
+          const right=left+w,bottom=top+h;
+          // Coordinates are relative to the viewport center because the stage itself
+          // is centered at 50%/50%. Score clipping in that same coordinate space.
+          const overflow=Math.max(0,5-(left+width/2))+Math.max(0,right-width/2+5)
+            +Math.max(0,5-(top+height/2))+Math.max(0,bottom-height/2+5);
+          let overlap=0;
+          for (const rect of placed) {
+            overlap+=Math.max(0,Math.min(right,rect.right)-Math.max(left,rect.left))
+              *Math.max(0,Math.min(bottom,rect.bottom)-Math.max(top,rect.top));
+          }
+          let markerOverlap=0;
+          for (const other of points) {
+            if (other.index===point.index) continue;
+            const x=Math.max(left,Math.min(other.x,right));
+            const y=Math.max(top,Math.min(other.y,bottom));
+            const d=Math.hypot(other.x-x,other.y-y);
+            if (d<15) markerOverlap+=(15-d)*(15-d);
+          }
+          const score=overflow*160+overlap*18+markerOverlap*34+distance*.035+n*.001;
+          if (!best||score<best.score) best={left,top,score,dx,dy};
+        }
+      }
+      if (!best) continue;
+      label.style.transform=`translate3d(${best.left}px,${best.top}px,0)`;
+      const ax=best.dx>0?0:best.dx<0?w:w/2;
+      const ay=best.dy>0?0:best.dy<0?h:h/2;
+      const lx=point.x-best.left-ax,ly=point.y-best.top-ay;
+      label.style.setProperty('--leader-x',`${ax}px`);
+      label.style.setProperty('--leader-y',`${ay}px`);
+      label.style.setProperty('--leader-length',`${Math.hypot(lx,ly)}px`);
+      label.style.setProperty('--leader-angle',`${Math.atan2(ly,lx)}rad`);
+      label.classList.toggle('label-right',best.dx>0);
+      placed.push({left:best.left,top:best.top,right:best.left+w,bottom:best.top+h});
+    }
   }
 
   private disposeGroup(group:T.Object3D) {
@@ -255,5 +389,5 @@ export class StellarScene {
       }
     });
   }
-  dispose() { this.disposeGroup(this.scene); }
+  dispose() { this.disposeGroup(this.scene); this.disposeGroup(this.mapScene); }
 }

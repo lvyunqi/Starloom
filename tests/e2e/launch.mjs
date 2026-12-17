@@ -46,7 +46,7 @@ try {
       assert.deepEqual(result.outside,[]);
       assert(result.bright>1);
       if (mode==='menu') assert(result.changes>10);
-      else assert(result.bright<2400, 'Map markers should not flood the screen');
+      else assert(result.bright<2900, 'Map markers should not flood the screen');
     }
     if (mode==='menu') await action('new').tap();
   }
@@ -60,7 +60,20 @@ try {
   await page.mouse.down();
   await page.mouse.move(530,210,{steps:5});
   await page.mouse.up();
-  assert(await page.evaluate(()=>window.__starloom.ui.previewYaw>1));
+  assert(await page.evaluate(()=>Math.abs(window.__starloom.ui.previewRotation.x)>0.1
+    || Math.abs(window.__starloom.ui.previewRotation.y)>0.1));
+  const beforeVertical = await page.evaluate(()=>window.__starloom.ui.previewRotation.toArray());
+  await page.mouse.move(470,190);
+  await page.mouse.down();
+  await page.mouse.move(470,-150,{steps:8});
+  await page.mouse.up();
+  assert.notDeepEqual(await page.evaluate(()=>window.__starloom.ui.previewRotation.toArray()),beforeVertical,
+    'Map drag should keep rotating through the poles');
+  await page.mouse.move(410,175);
+  await page.mouse.wheel(0,-300);
+  await page.waitForFunction(()=>window.__starloom.ui.previewZoom>1);
+  await page.locator('[data-action=map-reset]').tap();
+  assert.equal(await page.evaluate(()=>window.__starloom.ui.previewZoom),1);
   await action('new-confirm').tap();
   await page.locator('[data-action=close-panel]').first().waitFor();
   assert.equal(await page.evaluate(()=>window.__starloom.state.seed),Number(seed));
@@ -69,10 +82,26 @@ try {
   await page.evaluate(()=>window.__starloom.save.saveNow(window.__starloom.state,window.__starloom.getView()));
   await page.reload();
   await action('new').tap();
+  assert.equal(await page.locator('#start-new-slot').inputValue(),'2');
+  await page.locator('#start-new-slot').selectOption('1');
   page.once('dialog',dialog=>dialog.dismiss());
   await action('new-confirm').tap();
   await action('back').tap();
+  await action('load').tap();
+  assert.equal(await page.locator('.save-slot-card').count(),8);
+  await shot('launch-slots');
+  const download = page.waitForEvent('download');
+  await action('export').tap();
+  const file = await (await download).path();
+  await page.locator('.save-slot-card[data-id="8"]').tap();
+  assert(await action('export').isDisabled());
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#start-import-file').setInputFiles(file);
+  await page.locator('#buildbar').waitFor();
+  assert.equal(await page.evaluate(()=>window.__starloom.save.activeSlot),8);
+  await page.reload();
   await action('continue').tap();
+  assert.equal(await page.evaluate(()=>window.__starloom.save.activeSlot),8);
   assert.equal(await page.evaluate(()=>window.__starloom.state.seed),Number(seed));
   await page.locator('.pill.sail').tap();
   for (const count of [0,20,38,55,80,100]) {

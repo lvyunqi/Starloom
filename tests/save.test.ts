@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { makeEnvelope, validateEnvelope, parseEnvelope, summarize, SAVE_VERSION } from '../src/save/envelope';
 import { SaveService } from '../src/save/service';
-import { SAVE_KEY, BACKUP_KEY, type StorageAdapter } from '../src/platform/storage';
+import { SAVE_KEY, BACKUP_KEY, LEGACY_SAVE_KEY, type StorageAdapter } from '../src/platform/storage';
 import { newGame, place, advance } from '../src/game/index';
 
 class MemAdapter implements StorageAdapter {
@@ -57,6 +57,38 @@ describe('SaveService', () => {
     const svc = new SaveService(new MemAdapter());
     const out = await svc.load();
     expect(out.source).toBe('new');
+  });
+  it('migrates the historic single save into slot 1 without deleting the source', async () => {
+    const a=new MemAdapter(); const legacy=JSON.stringify(makeEnvelope(newGame(909)));
+    a.data[LEGACY_SAVE_KEY]=legacy;
+    const svc=new SaveService(a); const out=await svc.load();
+    expect(out.state?.seed).toBe(909); expect(a.data[SAVE_KEY]).toBe(legacy); expect(a.data[LEGACY_SAVE_KEY]).toBe(legacy);
+    expect((await svc.listSlots()).find(s=>s.slot===1)).toMatchObject({exists:true,seed:909,active:true});
+  });
+  it('keeps each save slot isolated and lists slot metadata', async () => {
+    const a=new MemAdapter(); const svc=new SaveService(a);
+    await svc.saveNow(newGame(101));
+    await svc.setActiveSlot(2); await svc.saveNow(newGame(202));
+    expect((await svc.load(1)).state?.seed).toBe(101);
+    expect((await svc.load(2)).state?.seed).toBe(202);
+    expect((await svc.listSlots()).filter(s=>s.exists).map(s=>s.slot)).toEqual([1,2]);
+  });
+  it('keeps a backup-only save visible and loadable', async () => {
+    const a=new MemAdapter(); const backup=JSON.stringify(makeEnvelope(newGame(303)));
+    a.data[BACKUP_KEY]=backup;
+    const svc=new SaveService(a);
+    expect((await svc.listSlots()).find(s=>s.slot===1)).toMatchObject({exists:true,seed:303,recovered:true});
+    expect((await svc.load(1)).state?.seed).toBe(303);
+  });
+  it('does not use the previous slot in-memory copy to mask another slot corruption', async () => {
+    const a=new MemAdapter(); const svc=new SaveService(a);
+    await svc.saveNow(newGame(404));
+    await svc.setActiveSlot(2); await svc.saveNow(newGame(505));
+    await svc.load(1);
+    a.data['starloom.save.slot.2']='corrupt';
+    const out=await svc.load(2);
+    expect(out.state).toBeUndefined();
+    expect(out.suspended).toBe(true);
   });
   it('autosaves with debounce and reloads the same state', async () => {
     const a = new MemAdapter(); const svc = new SaveService(a);
