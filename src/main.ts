@@ -17,7 +17,7 @@ import { neighbor, changeBridge, type Direction } from './game/index';
 import {
   newGame, getMap, tick, place, canPlace, remove, setRecipe, collectOutputs, setBeltDir, rotateBelt, loadEjector,
   unlocked, powerStats, canResearch, startResearch, drainEvents, techById,
-  RECIPES, RECIPE_BY_BUILDING, BUILDINGS, ITEMS, TECHS, DIR_NAMES, SAIL_GOAL, MAP_W, MAP_H, START_X, START_Y,
+  RECIPES, RECIPE_BY_BUILDING, BUILDINGS, ITEMS, TECHS, DIR_NAMES, SAIL_GOAL, MAP_W, MAP_H, START_X, START_Y, generateGalaxy,
 } from './game/index';
 import type { GameState, BuildingId, RecipeId, ItemId, Tile } from './game/index';
 import { Stage } from './render3d/stage';
@@ -416,6 +416,8 @@ async function boot() {
     if (!state.stats) state.stats = { placed: 0, removed: 0, delivered: 0, launched: 0 };
     if (!state.active) state.active = null;
     if (!state.flags) state.flags = { victory: false, victoryAt: null, tutorial: false };
+    if (!state.world) state.world = { galaxySize: 'standard', resourceMultiplier: 1, ecology: 'varied' };
+    if (!state.galaxy) state.galaxy = generateGalaxy(state.seed, state.world);
     victoryShown = !!state.flags.victory;
     buildMode = null; selected = null; hoverTile = null; painting = false;
     rebuildTerrain();
@@ -432,21 +434,22 @@ async function boot() {
   }
 
   let lastImportSummary = '';
-  async function importText(text: string) {
+  async function importText(text: string): Promise<boolean> {
     const r = parseEnvelope(text);
-    if (!r.ok || !r.env) { ui.toast('导入失败：' + (r.reason || '存档无效'), 'warn'); return; }
+    if (!r.ok || !r.env) { ui.toast('导入失败：' + (r.reason || '存档无效'), 'warn'); return false; }
     const env = r.env;
     const s = summarize(env);
     const msg = '导入这份存档？\n\n保存时间：' + new Date(s.savedAt).toLocaleString() + '\n游玩时长：' + s.minutes + ' 分钟\n建筑：' + s.buildings + ' 座\n戴森球：' + s.sails + ' / ' + SAIL_GOAL + '\n已完成科技：' + s.techs + ' 项\n\n当前进度会先写入备份。';
-    if (!window.confirm(msg)) return;
+    if (!window.confirm(msg)) return false;
     const ok = await save.installEnvelope(env, state, getView());
-    if (!ok) { ui.toast('写入存档失败：' + (save.lastError || ''), 'warn'); return; }
+    if (!ok) { ui.toast('写入存档失败：' + (save.lastError || ''), 'warn'); return false; }
     applyLoaded(JSON.parse(JSON.stringify(env.game)), env.view);
     ui.closePanel();
     ui.toast('已导入存档（种子 ' + env.game.seed + '）', 'good');
+    return true;
   }
   async function onFile(file: File) {
-    try { const text = await file.text(); await importText(text); }
+    try { const text = await file.text(); if (await importText(text)) ui.hideStartMenu(); }
     catch (e) { ui.toast('读取文件失败：' + String((e as Error)?.message || e), 'warn'); }
   }
 
@@ -688,6 +691,23 @@ async function boot() {
         await importText(ta?.value || '');
         break;
       }
+      case 'start-continue': {
+        ui.hideStartMenu();
+        if (firstRun) ui.openPanel('help');
+        break;
+      }
+      case 'start-new-confirm': {
+        const seed = ui.getStartSeed();
+        const settings = ui.getStartSettings();
+        await save.resetAll();
+        applyLoaded(newGame(seed, settings));
+        ui.hideStartMenu();
+        firstRun = true;
+        save.markDirty();
+        ui.toast('已生成新星系：种子 ' + seed, 'good');
+        ui.openPanel('help');
+        break;
+      }
       case 'reset-game': {
         if (!window.confirm('重置进度？当前工厂与科技会被清空，且不能撤销。')) break;
         await save.resetAll();
@@ -750,7 +770,7 @@ async function boot() {
   const updater=createUpdater(async()=>{
     if(save.suspended || !await save.saveNow(state,getView())) throw new Error('请先在存档管理中确认游戏进度');
   });
-  function paused(): boolean { return updater.open || ui.panel === 'save' || ui.panel === 'help' || ui.panel === 'victory'; }
+  function paused(): boolean { return ui.startVisible || updater.open || ui.panel === 'save' || ui.panel === 'help' || ui.panel === 'victory'; }
   function frame(now: number) {
     raf = requestAnimationFrame(frame);
     const dtReal = Math.min(0.1, Math.max(0, (now - lastT) / 1000)); lastT = now;
@@ -789,13 +809,13 @@ async function boot() {
       autoAcc = 0;
       const sig = Math.floor(state.time * 2) + ':' + state.stats.placed + ':' + state.stats.removed + ':' + state.stats.delivered + ':' + state.stats.launched + ':' + state.done.length;
       if (sig !== lastSig) { lastSig = sig; save.markDirty(); }
-      void save.maybeAutosave(state, getView());
+      if (!ui.startVisible) void save.maybeAutosave(state, getView());
       if (save.saveCount && save.lastSavedISO !== ui.info?.lastSavedISO) refreshUI();
     }
   }
 
   // ---------- persistence hooks ----------
-  const persistNow = () => { if(!save.suspended) void save.saveNow(state, getView()); };
+  const persistNow = () => { if(!ui.startVisible && !save.suspended) void save.saveNow(state, getView()); };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') persistNow(); else { lastT = performance.now(); acc = 0; } });
   window.addEventListener('pagehide', persistNow);
   window.addEventListener('blur', () => { /* keep running */ });
@@ -835,9 +855,9 @@ async function boot() {
 
   // ---------- first-run messaging ----------
   refreshUI();
+  ui.showStartMenu(!!outcome.state, outcome.state?.seed);
   if (outcome.warning) ui.toast(outcome.warning, 'warn');
-  if (outcome.source === 'new' && firstRun) ui.openPanel('help');
-  else if (outcome.source === 'backup') ui.toast('已从备份恢复', 'good');
+  if (outcome.source === 'backup') ui.toast('已从备份恢复', 'good');
 
   void updater.check(true);
 
