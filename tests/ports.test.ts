@@ -64,6 +64,8 @@ it('admits three different ingredients and distributes a three-port assembler ou
   for(let i=0;i<3;i++) tick(s,0.1);
   expect(s.sorters?.filter(f=>f.cargo)).toHaveLength(6);
   for(let i=0;i<4;i++) tick(s,0.1);
+  expect(exits.reduce((sum,b)=>sum+b.items.length,0)+s.sorters!.filter(f=>f.from==='10,10' && f.cargo).length).toBe(3);
+  tick(s,.1);
   expect(t.inbuf).toEqual({steel:1,glass:1,circuit:1});
   expect(exits.map(b=>b.items.length)).toEqual([1,1,1]);
 });
