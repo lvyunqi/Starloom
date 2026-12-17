@@ -149,6 +149,7 @@ export interface HandcraftState {
 
 export interface GameState {
   gridWidth?: number;
+  expandedAt?: number;
   version: 1;
   seed: number;
   time: number;

@@ -19,7 +19,7 @@ function wrapDx(ax: number, cx: number): number {
   return d;
 }
 
-export function generateMap(seed = 20261216): GeneratedMap {
+export function generateMap(seed = 20261216,expandedAt=128): GeneratedMap {
   const W = MAP_W;
   const H = MAP_H;
   const res: Array<ItemId | null> = new Array(W * H).fill(null);
@@ -120,7 +120,7 @@ export function generateMap(seed = 20261216): GeneratedMap {
       if(i*i+j*j<=4 && cy+j<H && cx+i<W) res[(cy+j)*W+cx+i]=type;
     }
   }
-  for(let y=0;y<64;y++) for(let x=0;x<128;x++) res[(y+48)*W+x]=original[y*W+x];
+  for(let y=0;y<64;y++) for(let x=0;x<128;x++) res[(y+48)*W+x+(x>=expandedAt?W-128:0)]=original[y*W+x];
   const deco = new Array<number>(W * H);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) deco[y * W + x] = hash(x, y, seed + 7);

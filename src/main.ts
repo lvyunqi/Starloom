@@ -231,7 +231,20 @@ async function boot() {
       if(source.some(c=>c.y+dy<0||c.y+dy>=MAP_H)) return;
       path=source.map(c=>({x:wrap(c.x+dx),y:c.y+dy,dir:c.dir}));
       anchor=path[0];
-      if(dx||dy) { focus=null; fromMachine=toMachine=null; stopped=''; }
+      if(dx||dy) {
+        focus=null; stopped='';
+        const machineAt=(p:Draft,d:number)=>{
+          const n=neighbor(p.x,p.y,d);
+          const target=n && owner(state,n,p);
+          return target && target.type!=='belt'?target:null;
+        };
+        const first=path[0],last=path[path.length-1];
+        fromMachine=belt?machineAt(first,(first.dir+2)%4):null;
+        toMachine=belt?machineAt(last,last.dir):null;
+      } else {
+        fromMachine=beforeStroke.fromMachine;
+        toMachine=beforeStroke.toMachine;
+      }
     } else if(start || !path.length) {
       const i=path.findIndex(c=>Math.abs(offset(c.x,t.x))<=r && Math.abs(c.y-t.y)<=r);
       if(i>=0) {

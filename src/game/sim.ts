@@ -72,7 +72,7 @@ export function neighbor(x: number, y: number, dir: number): Neighbor | null {
 }
 
 export function getMap(state: GameState): GeneratedMap {
-  if (!state._map) state._map = generateMap(state.seed);
+  if (!state._map) state._map = generateMap(state.seed,state.expandedAt);
   return state._map;
 }
 

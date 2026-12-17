@@ -64,11 +64,21 @@ export function portName(a:Point & {wide?:boolean},b:Point) {
 
 // Move the original landing region to temperate latitudes once, retaining compact legacy buildings.
 export const LAT_SHIFT=48;
-export function expandWorld(s:GameState,view?:{by?:number},fresh=false) {
+export function expandWorld(s:GameState,view?:{bx?:number;by?:number},fresh=false) {
   if(s.gridWidth===MAP_W) return;
   const tiles:GameState['tiles']={};
   const remap=new Map<string,string>();
+  const used=new Set(Object.values(s.tiles).map(t=>t.x));
+  if(used.has(127) && used.has(0)) {
+    for(let x=126;x>0;x--) {
+      if(!used.has(x) && !used.has(x-1)) { s.expandedAt=x; break; }
+    }
+  }
+  const moveX=(x:number)=>s.expandedAt && x>=s.expandedAt?x+MAP_W-128:x;
+  if(view?.bx!=null) view.bx=moveX(view.bx);
   for(const [old,t] of Object.entries(s.tiles)) {
+    t.x=moveX(t.x);
+    if(t.type==='belt' && t.bridge) t.bridge.x=t.x;
     t.y+=LAT_SHIFT;
     if(t.type==='belt' && t.bridge) t.bridge.y=t.y;
     if(fresh && t.type==='depot') t.wide=true;

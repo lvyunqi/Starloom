@@ -29,6 +29,14 @@ it('reserves four squares across longitude, previews and charges one sorter on c
   expect(buildLine(s,p).reason).toBe('');
   expect(s.sorters).toEqual(p.links);
 });
+it('keeps adjacent belts across old longitude zero',()=>{
+  const s=newGame(),view={bx:127,by:12};
+  for(const x of [0,127]) s.tiles[x+',12']={type:'belt',x,y:12,dir:1,items:[]};
+  expandWorld(s,view);
+  expect(view.bx).toBe(MAP_W-1);
+  expect(s.tiles[(MAP_W-1)+',60'].type).toBe('belt');
+  expect(s.tiles['0,60'].type).toBe('belt');
+});
 it('limits the fan to two rows and one lateral lane on each side',()=>{
   const m=getMap(newGame()); m.res.fill('iron_ore');
   expect(harvest(m,{x:24,y:66}).cells).toHaveLength(7);

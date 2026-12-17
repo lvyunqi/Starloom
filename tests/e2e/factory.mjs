@@ -88,7 +88,13 @@ try {
   await shot('live-port');
   assert.match(await p.locator('#plan').innerText(),/南2口进料/);
   assert.deepEqual(await inventory(),stock);
-  await tap('clear-plan');
+  const beforeLink=await p.evaluate(()=>structuredClone(window.__starloom.state));
+  await trace([[24,72],[26,72]]);
+  await shot('moved-port');
+  await tap('confirm-line');
+  assert.deepEqual(await p.evaluate(()=>window.__starloom.state.sorters),[{from:'27,72',to:'27,70'}]);
+  await p.evaluate(s=>window.__starloom.applyLoaded(s),beforeLink);
+  await tap('build-button','belt');
   await tap('cancel-build');
   const select = offset => p.evaluate(([a,i]) => window.__starloom.select((a.x+2*i)%320,a.y),[anchor,offset]);
   await select(0);
