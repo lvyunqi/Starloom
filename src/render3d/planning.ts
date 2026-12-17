@@ -161,6 +161,13 @@ export class RemovalPreview {
 }
 export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material) {
   const start=point(a,3.6), end=point(b,3.6);
+  // Short furnace spans need room for the pickup shoe over the belt.
+  const gap=start.distanceTo(end);
+  if(gap>0 && gap<5) {
+    const belt=Number.isInteger(a.x)&&Number.isInteger(a.y)?start:end;
+    const other=belt===start?end:start;
+    belt.lerp(other,1-5/gap);
+  }
   const pivot=new THREE.Group();
   root.add(pivot);
   pivot.position.lerpVectors(start,end,0.5);
