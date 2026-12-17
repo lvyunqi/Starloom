@@ -51,13 +51,17 @@ export function validateEnvelope(raw: unknown): ValidationResult {
       typeof v.left!=='number'||typeof v.total!=='number'||v.total<=0||v.left<0||v.left>v.total||!Number.isFinite(v.total)||!Number.isFinite(v.left)) return {ok:false,reason:'航程数据无效'};
   }
   if(g.world!==undefined && (!isObj(g.world)||typeof g.world.resourceMultiplier!=='number'||
-    !Number.isFinite(g.world.resourceMultiplier)||g.world.resourceMultiplier<.5||g.world.resourceMultiplier>3||
+    !Number.isFinite(g.world.resourceMultiplier)||g.world.resourceMultiplier<.25||g.world.resourceMultiplier>3||
     !['varied','frontier','abundant'].includes(String(g.world.ecology)))) return {ok:false,reason:'世界设置无效'};
   if(g.galaxy!==undefined) {
     const a=g.galaxy;
     if(!isObj(a)||!Array.isArray(a.systems)||!a.systems[0]?.planets?.[0]||a.systems.some(sys=>!isObj(sys)||typeof sys.name!=='string'||!isObj(sys.position)||
       ![sys.position.x,sys.position.y,sys.position.z].every(Number.isFinite)||
-      !Array.isArray(sys.planets)||sys.planets.some(p=>!isObj(p)||typeof p.name!=='string'||typeof p.type!=='string'||typeof p.orbit!=='number'||typeof p.ecology!=='string'||!isObj(p.resources)||
+      (sys.positionAU!==undefined&&(!isObj(sys.positionAU)||![sys.positionAU.x,sys.positionAU.y,sys.positionAU.z].every(Number.isFinite)))||
+      (sys.starMass!==undefined&&(typeof sys.starMass!=='number'||!Number.isFinite(sys.starMass)||sys.starMass<=0))||
+      (sys.starRadius!==undefined&&(typeof sys.starRadius!=='number'||!Number.isFinite(sys.starRadius)||sys.starRadius<=0))||
+      !Array.isArray(sys.planets)||sys.planets.some(p=>!isObj(p)||typeof p.name!=='string'||typeof p.type!=='string'||typeof p.orbit!=='number'||
+        (p.orbitAU!==undefined&&(typeof p.orbitAU!=='number'||!Number.isFinite(p.orbitAU)||p.orbitAU<=0))||(p.radius!==undefined&&(typeof p.radius!=='number'||!Number.isFinite(p.radius)||p.radius<=0))||typeof p.ecology!=='string'||!isObj(p.resources)||
         Object.entries(p.resources).some(([id,n])=>!Object.hasOwn(ITEMS,id)||typeof n!=='number'||!Number.isSafeInteger(n)||n<0)))) return {ok:false,reason:'星图储量无效'};
   }
   if(g.project!==undefined && (!isObj(g.project)||typeof g.project.rockets!=='number'||typeof g.project.panels!=='number'||

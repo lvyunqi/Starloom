@@ -148,7 +148,10 @@ export function generateMap(seed=20261216, expandedAt=128, factor=1,
     res[index]=type;
     amounts[index]=Math.max(0,amount-(geology.spent[index]??0));
     resourceTotals[type]=(resourceTotals[type]??0)+amounts[index];
-    patches.push({x,y:row,type,rx:.5,ry:.5,name:ITEMS[type].name});
+    // Pre-expansion saves used a compact survey panel. Keep that metadata
+    // bounded for compatibility while the actual resource array still carries
+    // every finite site and its remaining amount.
+    if (expanded || patches.length < 32) patches.push({x,y:row,type,rx:.5,ry:.5,name:ITEMS[type].name});
   }
   return {W:MAP_W,H:MAP_H,seed,res,amounts,resourceTotals,patches,deco:[],depleted:0};
 }

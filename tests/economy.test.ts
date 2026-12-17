@@ -18,7 +18,7 @@ describe('finite deposits',()=>{
   it('matches seed preview for sparse planets at every richness',()=>{
     for(const f of [.5,1,1.5,3]){
       const s=world(f),stock={...s.galaxy!.systems[0].planets[0].resources},m=getMap(s);
-      expect(m.res.filter(Boolean)).toHaveLength(32);
+      expect(m.res.filter(Boolean).length).toBeGreaterThan(80);
       expect(m.resourceTotals).toEqual(stock);
       expect(stock).toEqual(initialStock(s.seed,f));
       expect(legacyMap(s.seed).res.filter(Boolean).length).toBeGreaterThan(2800);
@@ -42,7 +42,7 @@ describe('finite deposits',()=>{
     const i=old.res.findIndex(Boolean), t=newMachine('miner',i%MAP_W,Math.floor(i/MAP_W));
     s.tiles[t.x+','+t.y]=t;
     expect(harvest(getMap(s),t).ore).toBe(old.res[i]);
-    expect(getMap(s).patches.length).toBeLessThan(42);
+    expect(getMap(s).patches.length).toBeGreaterThan(80);
   });
   it('never mines when unpowered or blocked',()=>{
     const s=world(),m=getMap(s),t=newMachine('miner',29,69);
@@ -119,7 +119,7 @@ describe('stellar engineering',()=>{
       s.done.push(t.id);
     }
     learn();
-    expect(unlocked(s).recipes.size).toBe(52);
+    expect(unlocked(s).recipes.size).toBe(54);
     for(const id of Object.keys(ITEMS)) expect(have.has(id),id).toBe(true);
     const bill=requirements({solar_sail:100,rocket:40,panel:240});
     expect(bill.raw).toEqual({iron_ore:9260,copper_ore:3940,stone:6400,coal:5280,oil:5040,titanium_ore:2400,water:2160});

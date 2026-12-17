@@ -21,6 +21,10 @@ export const processes={
   carbon:batch('chemistry','碳纤维',4,{graphite:2,naphtha:1}),
   polymer:batch('chemistry','工程树脂',3,{naphtha:1,coal:1}),
   fuel:batch('chemistry','燃料芯',4,{naphtha:2,graphite:1}),
+  battery_pack:batch('chemistry','蓄电池（空）',4,{iron_ingot:2,copper_ingot:1,graphite:1}),
+  // Charging is deliberately a recipe so it can run in an assembler and be
+  // balanced by the same tier and power model as every other production line.
+  battery_charge:batch('chemistry','蓄电池（满）',1,{battery_pack:1},'assembler'),
   hydrogen:batch('chemistry','氢',2,{water:2},'smelter'),
   acid:batch('chemistry','蚀刻液',3,{water:1,stone:2,naphtha:1}),
   diamond:batch('chemistry','金刚石',5,{graphite:2},'smelter'),
