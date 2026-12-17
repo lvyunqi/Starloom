@@ -20,6 +20,7 @@ export type TechId =
   | 'silicon' | 'info_matrix' | 'dyson_theory' | 'sail_boost'
   | 'jetpack' | 'ion_drive' | 'solar_wing';
 export type Direction = 0 | 1 | 2 | 3;
+import type { Galaxy, WorldSettings } from './galaxy.js';
 
 export type Inventory = Partial<Record<ItemId, number>>;
 
@@ -169,6 +170,8 @@ export interface GameState {
   expandedAt?: number;
   version: 1;
   seed: number;
+  galaxy?: Galaxy;
+  world?: WorldSettings;
   time: number;
   inv: Inventory;
   tiles: Record<string, Tile>;

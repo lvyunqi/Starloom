@@ -24,6 +24,7 @@ import { beltRun,downstream,paths,remainingLanes } from './logistics';
 import { BAG,bag,bins,canReturn,fits,receiving,work } from './inventory';
 import { machineStatus, record, startWindow } from './production.js';
 import { generateMap } from './mapgen.js';
+import { generateGalaxy, type WorldSettings } from './galaxy.js';
 export { generateMap } from './mapgen.js';
 import type {
   BeltTile,
@@ -78,10 +79,17 @@ export function getMap(state: GameState): GeneratedMap {
   return state._map;
 }
 
-export function newGame(seed = 20261216): GameState {
+export function newGame(seed = 20261216, world: Partial<WorldSettings> = {}): GameState {
+  const settings: WorldSettings = {
+    galaxySize: world.galaxySize ?? 'standard',
+    resourceMultiplier: world.resourceMultiplier ?? 1,
+    ecology: world.ecology ?? 'varied',
+  };
   const state: GameState = {
     version: 1,
     seed,
+    world: settings,
+    galaxy: generateGalaxy(seed, settings),
     time: 0,
     inv: { ...START_INV },
     tiles: {},
@@ -770,6 +778,14 @@ export function loadFromJSON(text: string): LoadResult {
     : { placed: 0, removed: 0, delivered: 0, launched: 0 };
   state.events = [];
   if (typeof raw.seed !== 'number' || !raw.seed) state.seed = 20261216;
+  state.world = isRecord(raw.world)
+    ? {
+      galaxySize: raw.world.galaxySize === 'compact' || raw.world.galaxySize === 'vast' ? raw.world.galaxySize : 'standard',
+      resourceMultiplier: typeof raw.world.resourceMultiplier === 'number' && Number.isFinite(raw.world.resourceMultiplier) ? raw.world.resourceMultiplier : 1,
+      ecology: raw.world.ecology === 'frontier' || raw.world.ecology === 'abundant' ? raw.world.ecology : 'varied',
+    }
+    : { galaxySize: 'standard', resourceMultiplier: 1, ecology: 'varied' };
+  if (!isRecord(raw.galaxy) || !Array.isArray(raw.galaxy.systems)) state.galaxy = generateGalaxy(state.seed, state.world);
   for (const [tileKey, value] of Object.entries(raw.tiles)) {
     if (!isRecord(value) || typeof value.type !== 'string') return { ok: false, reason: '存档建筑数据无效' };
     if (value.x === undefined || value.y === undefined) {
