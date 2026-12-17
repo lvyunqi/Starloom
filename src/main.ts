@@ -139,7 +139,8 @@ async function boot() {
       hand: state.hand ? { id: state.hand.recipe, remaining: state.hand.remaining, total: state.hand.total, queue: state.hand.queue } : null,
     };
   }
-  function refreshUI() { ui.updateState(state, currentInfo()); }
+  let strokeDirty=false;
+  function refreshUI() { strokeDirty=false; ui.updateState(state, currentInfo()); }
   /** 0..3 from completed mobility techs (jetpack → ion_drive → solar_wing). */
   function flightTierNow(): number {
     if (state.done.includes('solar_wing')) return 3;
@@ -212,13 +213,17 @@ async function boot() {
         anchor=t; path=[{...t,dir:beltDir as Direction}];
       }
     } else {
-      if(coord(t)===coord(path[path.length-1])) return;
+      if(coord(t)===coord(path[path.length-1])) {
+        if(stopped) { stopped=''; strokeDirty=true; }
+        return;
+      }
       focus=null;
       stopped=extendStroke(path,t,buildMode==='belt',beltDir as Direction,state);
       if(buildMode==='belt') beltDir=path[path.length-1].dir;
       if(stopped==='已接入') painting=false;
     }
-    refreshUI();
+    // Preserve each sample, but perform validation and layout only once per frame.
+    strokeDirty=true;
   }
 
   function onTap(px: number, py: number) {
@@ -556,6 +561,7 @@ async function boot() {
     }
 
     // the tile grid is only an aid while placing buildings
+    if(strokeDirty) refreshUI();
     const showGhost = (buildMode !== null || sorting) && stage.mode==='planet';
     stage.setGridVisible(showGhost);
     const ghost = showGhost ? anchor ?? hoverTile : null;

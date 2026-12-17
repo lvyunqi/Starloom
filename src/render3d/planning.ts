@@ -95,11 +95,12 @@ export class Blueprint {
   private deck?:THREE.BufferGeometry;
   private gold=new THREE.MeshBasicMaterial({color:0xffcf54,transparent:true,depthTest:false,depthWrite:false,side:THREE.DoubleSide});
   private belt=this.gold.clone();
+  private accent=this.gold.clone();
   private key='';
   private mat=new THREE.MeshBasicMaterial({transparent:true,depthTest:false,depthWrite:false,opacity:0.43,side:THREE.DoubleSide});
   private edge=this.mat.clone();
   private fill=this.mat.clone();
-  constructor(){ this.edge.opacity=0.92; this.fill.opacity=0.14; this.mat.side=THREE.FrontSide; this.mat.opacity=0.24; }
+  constructor(){ this.edge.opacity=0.92; this.fill.opacity=0.14; this.mat.side=THREE.FrontSide; this.mat.opacity=0.24; this.accent.opacity=.43; this.accent.side=THREE.FrontSide; }
   update(s:GameState,cells:(Cell & {dir:Direction})[],type:string,geo:THREE.BufferGeometry|undefined,scale:number,ok:boolean,focus:number|null,end?:Cell|null) {
     const key=JSON.stringify([s.seed,cells,type,ok,end,focus]);
     if(key===this.key) return;
@@ -145,7 +146,7 @@ export class Blueprint {
         mesh(base,triangle,this.edge).position.y=h+1;
         continue;
       }
-      if(geo) mesh(base,geo,this.mat).scale.setScalar(scale);
+      if(geo) mesh(base,geo,i===focus && ok?this.accent:this.mat).scale.setScalar(scale);
       mesh(base,rim,this.edge);
       if(i===focus) mesh(base,rim,this.gold).scale.setScalar(1.18);
       mesh(base,triangle,i===focus?this.gold:this.edge).position.set(0,1,9.2);
