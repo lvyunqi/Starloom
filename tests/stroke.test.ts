@@ -46,7 +46,7 @@ it('keeps per-machine directions after extending and places exactly once',()=>{
   expect(path.map(c=>c.dir)).toEqual([3,2,1]);
   const p={type:'smelter',dir:1,origin:path[0],count:3,path} as const;
   expect(buildLine(s,p).reason).toBe('');
-  expect(Object.values(s.tiles).map(t=>t.facing)).toEqual([3,2,1]);
+  expect(path.map(c=>s.tiles[c.x+','+c.y].facing)).toEqual([3,2,1]);
   expect(buildLine(s,p).reason).toBeTruthy();
   expect(s.stats.placed).toBe(3);
 });
