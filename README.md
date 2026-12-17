@@ -5,8 +5,16 @@
 原创的「戴森球计划式」玩法游戏。Three.js / WebGL2，完整球面星球，手机**横屏**游玩；可当 PWA 安装，也有 Capacitor Android App。
 
 - 🌐 **在线玩**：<https://lvyunqi.github.io/Starloom/>（手机请横屏）
-- 📱 **Android APK**：GitHub Actions 的 `starloom-apk` artifact / Releases 自动附带（应用内锁定横屏）
+- [下载 Android 最新版](https://lvyunqi.github.io/Starloom/starloom.apk)
 - 📄 架构设计：[ARCHITECTURE.md](ARCHITECTURE.md)
+
+## Android 更新
+
+1.7 起包名为 `com.mryunqi.starloom`，使用独立签名。1.6 及之前的玩家请先在旧版菜单的存档管理中导出进度，再安装新版并导入。确认进度恢复后再卸载旧版。
+
+启动时自动检查更新，也可在菜单中手动检查。下载校验通过后会进入系统安装界面，首次安装可能需要授权。
+
+发布时维护 `release-notes.txt` 和 Android 的 `versionName`。主分支的 Android 工作流用递增的构建号作为 `versionCode`，签名后一起发布网页、`version.json` 和 `starloom.apk`。Pages 保留当前版本，客户端按构建号判断更新。
 
 ## 生产与建造
 
