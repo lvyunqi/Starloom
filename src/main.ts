@@ -2,7 +2,7 @@
 import './styles.css';
 import { factoryGuide } from './game/guide';
 import { buildLine, preview, type BuildMode, type Plan } from './game/construction';
-import { neighbor, type Direction } from './game/index';
+import { neighbor, changeBridge, type Direction } from './game/index';
 import {
   newGame, getMap, tick, place, canPlace, remove, setRecipe, collectOutputs, setBeltDir, rotateBelt, loadEjector,
   unlocked, powerStats, canResearch, startResearch, drainEvents, techById,
@@ -378,6 +378,14 @@ async function boot() {
       case 'load-sail-all': if (selected) { const r = loadEjector(state, selected.x, selected.y, 40); if (r.ok) { ui.toast('装填 ' + r.loaded + ' 枚太阳帆', 'good'); save.markDirty(); refreshUI(); } else ui.toast(r.reason || '无法装填', 'warn'); } break;
       case 'remove-building': if (selected) { const r = remove(state, selected.x, selected.y); if (r.ok) { ui.toast('已拆除，材料已退回库存'); selected = null; save.markDirty(); refreshUI(); } } break;
       case 'rotate-belt': if (selected) { rotateBelt(state, selected.x, selected.y); stage.signature = ''; save.markDirty(); refreshUI(); } break;
+      case 'bridge': {
+        const t = selected && tileAtPoint(selected.x, selected.y);
+        if (!t || t.type !== 'belt') break;
+        const r = changeBridge(state, t, id as 'add'|'remove'|'reverse');
+        if (!r.ok) ui.toast(r.reason || '无法修改跨线桥', 'warn');
+        else { stage.signature = ''; save.markDirty(); refreshUI(); }
+        break;
+      }
       case 'close-inspector': selected = null; refreshUI(); break;
       case 'close-panel': ui.closePanel(); if (state.flags.tutorial) { state.flags.tutorial = false; firstRun = false; save.markDirty(); } refreshUI(); break;
       case 'save-now': save.suspended = false; await save.saveNow(state, getView()); ui.toast(save.lastError ? '保存失败：' + save.lastError : '已保存', save.lastError ? 'warn' : 'good'); refreshUI(); break;

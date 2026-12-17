@@ -18,7 +18,7 @@ import {
   TECHS,
   TECH_REQUIRES,
 } from './data.js';
-import { accepts } from './logistics.js';
+import { accepts, connections, invalidateLinks, lane } from './logistics.js';
 import { machineStatus, record, startWindow } from './production.js';
 import { generateMap } from './mapgen.js';
 export { generateMap } from './mapgen.js';
@@ -233,6 +233,7 @@ export function remove(state: GameState, x: number, y: number): RemovalResult {
   };
   for (const item of Object.keys(BUILDINGS[tile.type].cost) as ItemId[]) add(item, BUILDINGS[tile.type].cost[item] ?? 0);
   if (tile.type === 'belt') {
+    if (tile.bridge) changeBridge(state, tile, 'remove');
     for (const item of tile.items) add(item.id, 1);
   } else if ('inbuf' in tile) {
     for (const item of Object.keys(tile.inbuf) as ItemId[]) add(item, tile.inbuf[item] ?? 0);
@@ -256,6 +257,7 @@ export function setRecipe(state: GameState, x: number, y: number, recipeId: Reci
   tile.outbuf = {};
   tile.progress = 0;
   tile.recipe = recipeId;
+  invalidateLinks(state);
   tile.working = false;
   return { ok: true };
 }
@@ -278,15 +280,36 @@ export function collectOutputs(state: GameState, x: number, y: number): Collecti
 export function setBeltDir(state: GameState, x: number, y: number, dir: number): OperationResult {
   const tile = state.tiles[key(x, y)];
   if (!tile || tile.type !== 'belt') return { ok: false, reason: '这里没有传送带' };
+  if (tile.bridge && dir % 2 !== tile.dir % 2) return { ok: false, reason: '先拆除上层' };
   if (!Number.isInteger(dir) || dir < 0 || dir > 3) return { ok: false, reason: '传送带方向无效' };
   tile.dir = dir as Direction;
+  invalidateLinks(state);
   return { ok: true };
 }
 
 export function rotateBelt(state: GameState, x: number, y: number): OperationResult {
   const tile = state.tiles[key(x, y)];
   if (!tile || tile.type !== 'belt') return { ok: false, reason: '这里没有传送带' };
-  return setBeltDir(state, x, y, (tile.dir + 1) % 4);
+  return setBeltDir(state, x, y, (tile.dir + (tile.bridge ? 2 : 1)) % 4);
+}
+
+export function changeBridge(s: GameState, t: BeltTile, action: 'add' | 'reverse' | 'remove'): OperationResult {
+  if (s.tiles[key(t.x,t.y)] !== t) return {ok:false};
+  const cost = BUILDINGS.belt.cost;
+  if (action === 'add' && !t.bridge) {
+    const ids = Object.keys(cost) as ItemId[];
+    if (ids.some(id => (s.inv[id] ?? 0) < cost[id]!)) return {ok:false,reason:'传送带材料不足'};
+    for (const id of ids) s.inv[id] = s.inv[id]! - cost[id]!;
+    t.bridge = { type:'belt', elevated:true, x:t.x, y:t.y, dir:(t.dir + 1) % 4 as Direction, items:[] };
+  } else if (action === 'reverse' && t.bridge) {
+    t.bridge.dir = (t.bridge.dir + 2) % 4 as Direction;
+  } else if (action === 'remove' && t.bridge) {
+    refundItems(s,cost);
+    for (const it of t.bridge.items) addItem(s,it.id);
+    delete t.bridge;
+  } else return {ok:false};
+  invalidateLinks(s);
+  return {ok:true};
 }
 
 function inbufCount(tile: MachineTile): number {
@@ -319,6 +342,7 @@ function acceptItem(state: GameState, tile: Tile, id: ItemId): boolean {
 
 function updateBelts(state: GameState, dt: number): void {
   const belts = Object.values(state.tiles).filter((tile): tile is BeltTile => tile.type === 'belt');
+  for (const t of belts) if (t.bridge) belts.push(t.bridge);
   for (const belt of belts) {
     // Hand off items that reached the end of the belt.
     while (belt.items.length > 0) {
@@ -331,13 +355,14 @@ function updateBelts(state: GameState, dt: number): void {
       const nextPosition = neighbor(belt.x, belt.y, belt.dir);
       let accepted = false;
       if (nextPosition) {
-        const next = state.tiles[key(nextPosition.x, nextPosition.y)];
+        const cell = state.tiles[key(nextPosition.x, nextPosition.y)];
+        const next = cell?.type === 'belt' ? lane(cell, belt.dir) : cell;
         if (next?.type === 'belt') {
           if (next.dir !== (belt.dir + 2) % 4 && !next.items.some((item) => item.p < BELT_GAP)) {
             next.items.push({ id: front.id, p: 0, from: (belt.dir + 2) % 4 as Direction });
             accepted = true;
           }
-        } else if (next) {
+        } else if (next && connections(state).outgoing.get(belt)?.[0]?.target === next) {
           accepted = acceptItem(state, next, front.id);
         }
       }
@@ -356,34 +381,24 @@ function updateBelts(state: GameState, dt: number): void {
   }
 }
 
-function tryPushTo(state: GameState, source: MachineTile, next: Tile, id: ItemId, dir: number): boolean {
-  if (next.type === 'belt') {
-    const forward = neighbor(next.x, next.y, next.dir);
-    // A belt pointing back into its source machine is an input, not an output.
-    if (forward && forward.x === source.x && forward.y === source.y) return false;
-    if (next.items.some((item) => item.p < BELT_GAP)) return false;
-    next.items.push({ id, p: 0, from: (dir + 2) % 4 as Direction });
-    return true;
-  }
-  if (next.type === 'depot' || next.type === 'ejector') return acceptItem(state, next, id);
-  if (next.type === 'miner' || next.type === 'smelter' || next.type === 'assembler' || next.type === 'lab') {
-    return acceptItem(state, next, id);
-  }
-  return false;
-}
+const outputCursor = new WeakMap<MachineTile, number>();
 
 function pushOutputs(state: GameState, tile: MachineTile): void {
   for (const item of Object.keys(tile.outbuf) as ItemId[]) {
-    if (!((tile.outbuf[item] ?? 0) > 0)) continue;
-    for (let dir = 0; dir < 4; dir += 1) {
-      const nextPosition = neighbor(tile.x, tile.y, dir);
-      if (!nextPosition) continue;
-      const next = state.tiles[key(nextPosition.x, nextPosition.y)];
-      if (!next) continue;
-      if (tryPushTo(state, tile, next, item, dir)) {
-        tile.outbuf[item] = (tile.outbuf[item] ?? 0) - 1;
-        break;
-      }
+    if (!tile.outbuf[item]) continue;
+    const links = connections(state).outgoing.get(tile);
+    if (!links) continue;
+    const offset = outputCursor.get(tile) ?? 0;
+    for (let i = 0; i < links.length; i++) {
+      const index = (offset + i) % links.length;
+      const { target, entry } = links[index];
+      if (target.type === 'belt') {
+        if (target.items.some(it => it.p < BELT_GAP)) continue;
+        target.items.push({ id: item, p: 0, from: entry });
+      } else if (!acceptItem(state, target, item)) continue;
+      tile.outbuf[item]!--;
+      outputCursor.set(tile, index + 1);
+      break;
     }
   }
 }

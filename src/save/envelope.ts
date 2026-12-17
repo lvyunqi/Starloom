@@ -59,7 +59,13 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     if (type === 'belt') {
       if (typeof t.dir !== 'number' || ![0,1,2,3].includes(t.dir)) return { ok: false, reason: '传送带方向无效：' + k };
       if (!Array.isArray(t.items)) return { ok: false, reason: '传送带缺少物品列表：' + k };
-      for (const it of t.items as unknown[]) {
+      const bridge = t.bridge;
+      if (t.elevated || (bridge !== undefined && (!isObj(bridge) || bridge.elevated !== true ||
+        bridge.type !== 'belt' || bridge.x !== t.x || bridge.y !== t.y || bridge.bridge !== undefined ||
+        typeof bridge.dir !== 'number' || ![0,1,2,3].includes(bridge.dir) || bridge.dir % 2 === t.dir % 2 ||
+        !Array.isArray(bridge.items)))) return { ok: false, reason: '跨线桥数据无效：' + k };
+      const upper = isObj(bridge) && Array.isArray(bridge.items) ? bridge.items : [];
+      for (const it of [...t.items, ...upper]) {
         if (isObj(it) && it.from !== undefined && (typeof it.from !== 'number' || ![0,1,2,3].includes(it.from))) return { ok: false, reason: '货物入口方向无效：' + k };
         if (!isObj(it) || typeof it.id !== 'string' || typeof it.p !== 'number' || !Number.isFinite(it.p) || it.p < -0.001 || it.p > 1.001) return { ok: false, reason: '传送带物品数据无效：' + k };
       }

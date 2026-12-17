@@ -1,0 +1,48 @@
+import { expect, it } from 'vitest';
+import { newGame, newMachine, changeBridge, tick, getMap, type BeltTile, type Direction, type GameState } from '../src/game';
+import { connections, portBudget } from '../src/game/logistics';
+import { validateEnvelope, makeEnvelope } from '../src/save/envelope';
+
+function belt(s: GameState,x:number,y:number,dir:Direction):BeltTile {
+  return s.tiles[x+','+y] = { type:'belt',x,y,dir,items:[] };
+}
+
+it('reserves just one physical exit for the miner',()=>{
+  const s = newGame();
+  const miner = s.tiles['17,20'] = newMachine('miner',17,20);
+  miner.outbuf.iron_ore = 3;
+  getMap(s);
+  const a = belt(s,18,20,1), b = belt(s,17,21,2);
+  tick(s,0.1); tick(s,0.1);
+  expect(connections(s).outgoing.get(miner)).toHaveLength(1);
+  expect(a.items.length+b.items.length).toBe(1);
+});
+
+it('admits three different ingredients and distributes a three-port assembler output',()=>{
+  const s = newGame();
+  const t = s.tiles['10,10'] = newMachine('assembler',10,10,'sail');
+  expect(portBudget(t)).toEqual({inputs:3,outputs:3});
+  belt(s,10,9,2).items.push({id:'steel',p:1});
+  belt(s,10,11,0).items.push({id:'glass',p:1});
+  belt(s,9,10,1).items.push({id:'circuit',p:1});
+  const exits = [belt(s,11,10,1),belt(s,11,9,1),belt(s,11,11,1)];
+  t.outbuf.solar_sail = 3;
+  for(let i=0;i<3;i++) tick(s,0.1);
+  expect(t.inbuf).toEqual({steel:1,glass:1,circuit:1});
+  expect(exits.map(b=>b.items.length)).toEqual([1,1,1]);
+});
+
+it('carries independent traffic across a bridge and refunds only the upper deck',()=>{
+  const s = newGame(), b = belt(s,5,5,1);
+  const inv = {...s.inv};
+  expect(changeBridge(s,b,'add').ok).toBe(true);
+  belt(s,4,5,1).items.push({id:'iron_ore',p:1});
+  belt(s,5,4,2).items.push({id:'coal',p:1});
+  tick(s,0.1);
+  expect(b.items[0].id).toBe('iron_ore');
+  expect(b.bridge?.items[0].id).toBe('coal');
+  expect(validateEnvelope(makeEnvelope(s)).ok).toBe(true);
+  changeBridge(s,b,'remove');
+  expect(s.inv).toEqual({...inv,coal:(inv.coal ?? 0)+1});
+  expect(b.items[0].id).toBe('iron_ore');
+});

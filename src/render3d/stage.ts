@@ -1,5 +1,5 @@
 // Three.js stage (v2): a whole-sphere planet with a third-person engineer robot, PBR materials, bloom lighting.
-import { accepts, adjacent, entries, outputs, track } from '../game/logistics';
+import { accepts, connections, entries, outputs, track } from '../game/logistics';
 import { BELT_SPEED } from '../game/data';
 import type { BeltTile, Direction, Tile } from '../game/types';
 import * as THREE from 'three';
@@ -18,7 +18,7 @@ import { buildRobot, poseRobot, type RobotModel } from './robot';
 import { getOreKit, type OreId } from './oreKit';
 import { getFarOreGeometry } from './oreLod';
 import { getAnimKit, type RotorPart } from './animKit';
-import { buildDeck, makeBeltTexture } from './beltKit';
+import { buildDeck, makeBeltTexture, elevation } from './beltKit';
 
 // Render longitude is mirrored relative to grid x, so grid +x ("east") is screen-right when looking at the planet from outside.
 const SX = (x: number) => MAP_W - 1 - x;
@@ -43,7 +43,8 @@ export interface OrbitState { yaw: number; pitch: number; dist: number }
 export interface BotState { x: number; y: number }
 
 const ORE_COLORS: Record<string, number> = { iron_ore: 0x8aa2c4, copper_ore: 0xe0874a, coal: 0x3a4250, stone: 0xb9a98a };
-const ITEM_ALT = 2.7;
+const ITEM_ALT = TILE_ALT + 1.64;
+const machineScale = (type: string) => type === 'miner' ? 1.78 : 1.18;
 /** Third-person camera that orbits the engineer robot. */
 export class BotCamera {
   yaw: number;        // heading around the local up axis (0 = looking north/-y)
@@ -100,6 +101,8 @@ export class Stage {
   private matVertexOld = new THREE.MeshBasicMaterial({ vertexColors: true });
   private buildingMeshes: THREE.Object3D[] = [];
   private beltMesh: THREE.Mesh | null = null;
+  private covered = new Set<string>();
+  private lanes: BeltTile[] = [];
   private defaultEntry = new Map<BeltTile, Direction>();
   private ports: { target: Tile; source: Tile; output: boolean }[] = [];
   private portTimer = 0;
@@ -270,7 +273,7 @@ export class Stage {
   }
 
   private buildEffects() {
-    const itemGeo = new THREE.OctahedronGeometry(1.9, 0);
+    const itemGeo = new THREE.BoxGeometry(2.65,1.65,2.85);
     const itemMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x333333, metalness: 0.3, roughness: 0.35 });
     this.itemsMesh = new THREE.InstancedMesh(itemGeo, itemMat, 800);
     this.itemsMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.itemsMesh.count = 0; this.itemsMesh.frustumCulled = false;
@@ -293,7 +296,7 @@ export class Stage {
   private oreMeshes: THREE.Object3D[] = [];
   private oreGroups: { ore: OreId; tiles: { x: number; y: number }[]; mats: THREE.Matrix4[]; centres: THREE.Vector3[]; hiBody: THREE.InstancedMesh; hiGlow: THREE.InstancedMesh | null; loBody: THREE.InstancedMesh }[] = [];
   private lodClock = -1;
-  private rotors: { part: RotorPart; mesh: THREE.InstancedMesh; tiles: { x: number; y: number; phase: number }[]; index: number }[] = [];
+  private rotors: { scale: number; part: RotorPart; mesh: THREE.InstancedMesh; tiles: { x: number; y: number; phase: number }[]; index: number }[] = [];
   private placeFx: { mesh: THREE.Mesh; age: number; life: number; scale: number }[] = [];
   private portMeshes: THREE.InstancedMesh[] = [];
   private baseFovKick = 0;
@@ -305,6 +308,7 @@ export class Stage {
     if (this.terrainMat) this.terrainMat.dispose();
     for (const m of this.oreMeshes) { this.scene.remove(m); (m as any).dispose?.(); }
     this.oreMeshes = [];
+    this.oreGroups = [];
     if (this.gridOverlay) { this.scene.remove(this.gridOverlay); this.gridOverlay.geometry.dispose(); }
     const R = SPHERE_RADIUS + 0.22;
     // ---------- 1) continuous ground: a sphere whose vertex colours are a smooth procedural biome palette ----------
@@ -420,6 +424,8 @@ export class Stage {
     for (const grp of this.oreGroups) {
       let hi = 0, lo = 0;
       for (let i = 0; i < grp.tiles.length; i++) {
+        const cell = grp.tiles[i];
+        if (this.covered.has(cell.x + ',' + cell.y)) continue;
         const d2 = grp.centres[i].distanceToSquared(bp);
         if (d2 <= near2) {
           grp.hiBody.setMatrixAt(hi, grp.mats[i]); if (grp.hiGlow) grp.hiGlow.setMatrixAt(hi, grp.mats[i]); hi++;
@@ -452,16 +458,19 @@ export class Stage {
     if (this.windBladeMesh) { this.scene.remove(this.windBladeMesh); this.windBladeMesh.dispose(); this.windBladeMesh = null; }
     this.windTiles = [];
     const groups: Record<string, { x: number; y: number }[]> = {};
-    const belts: any[] = [];
+    this.covered = new Set(Object.keys(state.tiles));
+    this.updateOreLod(true);
+    const belts: BeltTile[] = [];
+    this.lanes = belts;
     for (const k in state.tiles) {
       const t = state.tiles[k];
-      if (t.type === 'belt') belts.push(t);
+      if (t.type === 'belt') { belts.push(t); if (t.bridge) belts.push(t.bridge); }
       else if (t.type === 'wind') this.windTiles.push({ x: t.x, y: t.y });
       else (groups[t.type] = groups[t.type] || []).push({ x: t.x, y: t.y });
     }
     const dummy = new THREE.Object3D();
     const BSCALE = 1.18;
-    const addInstanced = (geo: THREE.BufferGeometry, tiles: { x: number; y: number }[], mat: THREE.Material) => {
+    const addInstanced = (geo: THREE.BufferGeometry, tiles: { x: number; y: number }[], mat: THREE.Material, scale = BSCALE) => {
       const mesh = new THREE.InstancedMesh(geo, mat, tiles.length);
       mesh.frustumCulled = false;
       tiles.forEach((t, i) => {
@@ -469,7 +478,7 @@ export class Stage {
         dummy.position.set(p[0], p[1], p[2]);
         const qq = tileQuat(t.x, t.y);
         dummy.quaternion.set(qq[0], qq[1], qq[2], qq[3]);
-        dummy.scale.set(BSCALE, BSCALE, BSCALE); dummy.updateMatrix();
+        dummy.scale.setScalar(scale); dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
       });
       mesh.instanceMatrix.needsUpdate = true;
@@ -478,8 +487,8 @@ export class Stage {
     };
     for (const type in groups) {
       const body = this.kit.bodies[type]; if (!body) continue;
-      addInstanced(body, groups[type], this.matBody);
-      const glow = this.kit.lights[type]; if (glow) addInstanced(glow, groups[type], this.matGlow);
+      addInstanced(body, groups[type], this.matBody, machineScale(type));
+      const glow = this.kit.lights[type]; if (glow) addInstanced(glow, groups[type], this.matGlow, machineScale(type));
     }
     // animated moving parts for every machine type (animKit): gears, fans, orbit rings, gantry swings...
     const animKit = getAnimKit();
@@ -490,40 +499,44 @@ export class Stage {
         const mesh = new THREE.InstancedMesh(part.geometry, part.glow ? this.matGlow : this.matBody, tiles.length);
         mesh.frustumCulled = false; mesh.count = 0;
         this.scene.add(mesh);
-        this.rotors.push({ part, mesh, tiles: tiles.map((t, i) => ({ x: t.x, y: t.y, phase: (part.phase ?? 0) + i * 1.7 })), index: 0 });
+        this.rotors.push({ scale: machineScale(type), part, mesh, tiles: tiles.map((t, i) => ({ x: t.x, y: t.y, phase: (part.phase ?? 0) + i * 1.7 })), index: 0 });
       }
     }
 
 
-    const sockets: { x: number; y: number; dir: number }[] = [];
-    for (const t of Object.values(state.tiles) as Tile[]) {
-      if (!('inbuf' in t) && t.type !== 'depot') continue;
-      for (let dir = 0; dir < 4; dir++) {
-        const n = adjacent(state, t, dir);
-        if (!n) continue;
-        const input = n.type === 'belt' && n.dir === (dir + 2) % 4;
-        if (!input && !outputs(state, t).length) continue;
-        if (n.type !== 'belt' && n.type !== 'depot' && !('inbuf' in n)) continue;
-        sockets.push({ x: t.x, y: t.y, dir });
-        this.ports.push({ target: input ? t : n, source: input ? n : t, output: !input });
-      }
+    const sockets: { t:Tile; toward: THREE.Vector3 }[] = [];
+    for (const links of connections(state).outgoing.values()) for (const {source, target, entry} of links) {
+      const socket = (t:Tile, n:Tile, output:boolean) => {
+        if (t.type === 'belt') return;
+        const offset = n.type === 'belt' ? (output ? 0.5 : -0.5) : 0;
+        const [dx,dy] = DIRS[entry];
+        const toward = new THREE.Vector3(...tilePoint(n.x + dx*offset,n.y + dy*offset,TILE_ALT));
+        sockets.push({t,toward});
+        this.ports.push({source,target,output});
+      };
+      socket(source,target,true);
+      socket(target,source,false);
     }
     if (sockets.length) {
-      const mesh = new THREE.InstancedMesh(makePortGeometry(), new THREE.MeshBasicMaterial({ toneMapped: false }), sockets.length);
+      const mesh = new THREE.InstancedMesh(makePortGeometry(), new THREE.MeshBasicMaterial({ toneMapped: false, vertexColors: true }), sockets.length);
       mesh.frustumCulled = false;
       sockets.forEach((p, i) => {
-        dummy.position.fromArray(tilePoint(p.x, p.y, TILE_ALT + 0.9));
-        dummy.quaternion.fromArray(beltQuat(p.x, p.y, p.dir));
-        dummy.scale.setScalar(BSCALE);
+        const { t, toward } = p;
+        dummy.position.fromArray(tilePoint(t.x,t.y,TILE_ALT));
+        dummy.up.copy(dummy.position).normalize();
+        const distance = Math.min(dummy.position.distanceTo(toward)*0.89,4.65*machineScale(t.type));
+        dummy.lookAt(toward);
+        dummy.translateZ(distance);
+        dummy.scale.setScalar(1);
         dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix);
       });
       this.scene.add(mesh); this.portMeshes.push(mesh); this.portTimer = 0;
     }
-    if (belts.length) {
+    if (belts.length || sockets.length) {
       // seamless full-tile decks with a flowing chevron texture (beltKit) — no gaps between neighbouring tiles
       if (!this.beltDeckMat) {
         this.beltDeckTex = makeBeltTexture();
-        this.beltDeckMat = new THREE.MeshStandardMaterial({ map: this.beltDeckTex, emissiveMap: this.beltDeckTex, emissive: new THREE.Color(0x3f7f9e), emissiveIntensity: 0.85, roughness: 0.55, metalness: 0.25, envMapIntensity: 0.4, side: THREE.DoubleSide });
+        this.beltDeckMat = new THREE.MeshStandardMaterial({ map: this.beltDeckTex, emissiveMap: this.beltDeckTex, emissive: new THREE.Color(0x3f7f9e), emissiveIntensity: 0.32, roughness: 0.62, metalness: 0.25, envMapIntensity: 0.4, side: THREE.DoubleSide });
       }
       for (const b of belts) this.defaultEntry.set(b, entries(state, b)[0]);
       this.beltMesh = new THREE.Mesh(buildDeck(state, belts), this.beltDeckMat);
@@ -583,7 +596,7 @@ export class Stage {
           const p = tilePoint(t.x, t.y, TILE_ALT);
           const qq = tileQuat(t.x, t.y);
           q.set(qq[0], qq[1], qq[2], qq[3]);
-          R.makeRotationFromQuaternion(q); T.makeTranslation(p[0], p[1], p[2]); S.makeScale(1.18, 1.18, 1.18);
+          R.makeRotationFromQuaternion(q); T.makeTranslation(p[0], p[1], p[2]); S.makeScale(rr.scale, rr.scale, rr.scale);
           const ang = part.pendulum !== undefined
             ? Math.sin(this.clock * part.speed + t.phase) * part.pendulum
             : this.clock * part.speed + t.phase;
@@ -599,17 +612,17 @@ export class Stage {
     }
     if (this.itemsMesh) {
       let n = 0;
-      for (const k in state.tiles) {
-        const t = state.tiles[k];
-        if (t.type !== 'belt') continue;
+      for (const t of this.lanes) {
         for (const it of t.items) {
           if (n >= 800) break;
           const p = Math.max(0, Math.min(1, it.p));
-          const from = DIRS[it.from] && it.from !== t.dir ? it.from : this.defaultEntry.get(t)!;
+          const from = !t.elevated && !t.bridge && it.from !== undefined && it.from !== t.dir ? it.from : this.defaultEntry.get(t)!;
           const path = track(t, from, p);
-          const pos = tilePoint(path.x, path.y, ITEM_ALT);
+          const pos = tilePoint(path.x, path.y, ITEM_ALT + elevation(t,p));
           this.itemDummy.position.set(pos[0], pos[1], pos[2]);
-          this.itemDummy.rotation.set(this.clock * 0.8, this.clock * 1.4 + n, 0.35);
+          const next = track(t,from,p + 0.001);
+          this.itemDummy.up.copy(this.itemDummy.position).normalize();
+          this.itemDummy.lookAt(...tilePoint(next.x,next.y,ITEM_ALT + elevation(t,p + 0.001)));
           this.itemDummy.scale.set(1, 1, 1); this.itemDummy.updateMatrix();
           this.itemsMesh.setMatrixAt(n, this.itemDummy.matrix);
           const c = (ITEMS as Record<string, { color: string }>)[it.id]?.color || '#ffffff';
@@ -659,7 +672,7 @@ export class Stage {
       const p2 = tilePoint(tile.x, tile.y, TILE_ALT);
       this.ghostModel.geometry = this.kit.bodies[type];
       this.ghostModel.position.set(p2[0], p2[1], p2[2]); this.ghostModel.quaternion.set(q[0], q[1], q[2], q[3]);
-      this.ghostModel.scale.setScalar(0.98); this.ghostModel.visible = true;
+      this.ghostModel.scale.setScalar(machineScale(type)); this.ghostModel.visible = true;
       (this.ghostModel.material as THREE.MeshBasicMaterial).color.setHex(col);
     } else this.ghostModel.visible = false;
   }
@@ -1119,10 +1132,11 @@ function makePortGeometry(): THREE.BufferGeometry {
     const gg = g.index ? g.toNonIndexed() : g; const c = new THREE.Color(color); const n = gg.attributes.position.count; const arr = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; } gg.setAttribute('color', new THREE.BufferAttribute(arr, 3)); parts.push(gg); return gg;
   };
-  // socket ring lying flat near the tile edge facing the belt (+Z ~ 3.4), plus a chevron pointing forward
-  const ring = new THREE.TorusGeometry(1.05, 0.22, 8, 20); ring.rotateX(Math.PI / 2); ring.translate(0, 0.3, 3.7); flat(ring, 0xffffff);
-  const a = new THREE.BoxGeometry(1.5, 0.18, 0.34); a.rotateY(Math.PI / 4); a.translate(0.38, 0.3, 3.0); flat(a, 0xffffff);
-  const b = new THREE.BoxGeometry(1.5, 0.18, 0.34); b.rotateY(-Math.PI / 4); b.translate(-0.38, 0.3, 3.0); flat(b, 0xffffff);
-  const dot = new THREE.CircleGeometry(0.32, 12); dot.rotateX(-Math.PI / 2); dot.translate(0, 0.32, 3.7); flat(dot, 0xffffff);
+  const box = (w:number,h:number,d:number,x:number,y:number,z:number,c:number) =>
+    flat(new THREE.BoxGeometry(w,h,d).translate(x,y,z),c);
+  box(5.4,4,1.6,0,2,0,0x26343d);
+  for (const sign of [-1,1]) box(0.55,4,1,sign*2.48,2,0.92,0xbfcbda);
+  box(5.45,0.52,1.6,0,4,0.6,0xe6ecf3);
+  box(3.2,0.32,0.2,0,3.5,1.3,0xffffff);
   const g = mergeGeometries(parts, false)!; g.computeVertexNormals(); g.computeBoundingSphere(); return g;
 }

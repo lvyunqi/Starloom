@@ -79,6 +79,8 @@ interface TileBase {
 
 export interface BeltTile extends TileBase {
   type: 'belt';
+  bridge?: BeltTile;
+  elevated?: boolean;
   dir: Direction;
   items: BeltItem[];
 }

@@ -1,28 +1,50 @@
 import * as THREE from 'three';
 import { tilePoint } from '../geo/sphere';
-import { MAP_W } from '../game/data';
-import { entries, track } from '../game/logistics';
+import { MAP_W, DIRS } from '../game/data';
+import { entries, track, connections } from '../game/logistics';
 import type { GameState, BeltTile } from '../game/types';
 import { TILE_ALT } from './geoKit';
+
+export function elevation(b: BeltTile, p: number) {
+  return b.elevated ? 4.4 * Math.sin(Math.PI * p) ** 2 : 0;
+}
 
 // Project the deck and its textured rails onto the same spherical path as the cargo.
 export function buildDeck(state: GameState, belts: BeltTile[]) {
   const pos: number[] = [], uv: number[] = [], index: number[] = [];
+  const strip = (sections: number, sample: (p: number) => {x:number; y:number; dx:number; dy:number; h:number}, layer = 0) => {
+    const profile = [[-0.11,-0.66,0],[-0.11,0.14,0.03],[-0.089,0,0.10],[0.089,0,0.90],[0.11,0.14,0.97],[0.11,-0.66,1]];
+    for (let i = 0; i <= sections; i++) {
+      const p = i / sections;
+      const {x,y,dx,dy,h} = sample(p);
+      const base = pos.length / 3;
+      for (const [offset, rise, u] of profile) {
+        pos.push(...tilePoint(MAP_W - 1 - (x - dy * offset), y + dx * offset, TILE_ALT + 0.78 + h + rise + layer * 0.06));
+        uv.push(u,p);
+      }
+      if (i) for (let j = 1; j < profile.length; j++) {
+        const k = base+j, prev = k-profile.length;
+        index.push(prev-1,prev,k-1,k-1,prev,k);
+      }
+    }
+  };
   for (const b of belts) {
     entries(state, b).forEach((from, layer) => {
-      const segments = (from + 2) % 4 === b.dir ? 3 : 10;
-      for (let i = 0; i <= segments; i++) {
-        const p = i / segments;
-        const { x, y, dx, dy } = track(b, from, p);
-        const base = pos.length / 3;
-        for (const side of [-1, 1]) {
-          const offset = side * 0.32;
-          pos.push(...tilePoint(MAP_W - 1 - (x - dy * offset), y + dx * offset, TILE_ALT + 0.1 + layer * 0.055));
-          uv.push((side + 1) / 2, p);
-        }
-        if (i) index.push(base - 2, base - 1, base, base, base - 1, base + 1);
-      }
+      strip(b.elevated ? 16 : (from + 2) % 4 === b.dir ? 3 : 10, p => ({
+        ...track(b, from, p), h: elevation(b, p)
+      }), layer);
     });
+  }
+  for (const links of connections(state).outgoing.values()) for (const {source:a,target:b,entry} of links) {
+    const d = DIRS[entry];
+    let x = a.x, y = a.y, tx = b.x, ty = b.y;
+    if (tx - x > MAP_W/2) tx -= MAP_W;
+    if (x - tx > MAP_W/2) tx += MAP_W;
+    if (a.type === 'belt') { x -= d[0]/2; y -= d[1]/2; }
+    if (b.type === 'belt') { tx += d[0]/2; ty += d[1]/2; }
+    const len = Math.hypot(tx-x,ty-y);
+    if (!len) continue;
+    strip(4,p => ({x:x+(tx-x)*p, y:y+(ty-y)*p, dx:(tx-x)/len,dy:(ty-y)/len,h:0}));
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -60,7 +82,9 @@ export function makeBeltTexture(): THREE.CanvasTexture {
     g.fillStyle = 'rgba(200, 235, 255, 0.45)';
     for (let y = 12; y < S; y += 32) { g.beginPath(); g.arc(x0 + 10, y - 1, 1.2, 0, Math.PI * 2); g.fill(); }
   }
-  // glowing chevrons (3 per tile, evenly spaced; pointing up the canvas = +V)
+  g.fillStyle = '#10161ce0'; g.fillRect(24,0,208,S);
+  g.fillStyle = '#70dbff';
+  for (const x of [2, 246]) g.fillRect(x,98,8,35);
   for (let i = 0; i < 3; i++) {
     const yc = (i + 0.5) * (S / 3);
     const drawChevron = (w: number, stroke: string, glow: number, blurColor: string) => {
@@ -69,9 +93,7 @@ export function makeBeltTexture(): THREE.CanvasTexture {
       g.beginPath(); g.moveTo(62, yc + 30); g.lineTo(128, yc - 22); g.lineTo(194, yc + 30); g.stroke();
       g.restore();
     };
-    drawChevron(20, 'rgba(40, 150, 200, 0.55)', 18, 'rgba(60,190,255,0.8)');
-    drawChevron(13, '#5fe6ff', 14, 'rgba(95,230,255,0.95)');
-    drawChevron(4, '#e9fdff', 4, 'rgba(220,250,255,0.9)');
+    drawChevron(12, '#73899b', 0, 'transparent');
     // dark under-edge to fake depth
     g.save(); g.lineWidth = 2; g.strokeStyle = 'rgba(4, 14, 24, 0.7)'; g.lineJoin = 'miter';
     g.beginPath(); g.moveTo(62, yc + 41); g.lineTo(128, yc - 11); g.lineTo(194, yc + 41); g.stroke(); g.restore();

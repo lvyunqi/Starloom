@@ -5,7 +5,7 @@ import {
 } from './index-reexports';
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary } from './index-reexports';
 import { getMap } from './game/sim';
-import { accepts, adjacent } from './game/logistics';
+import { accepts, adjacent, connections, portBudget, lane } from './game/logistics';
 import { diagnose, production } from './game/production';
 import type { BuildMode } from './game/construction';
 import { buildingIcon, itemIcon, tinyItemIcon } from './iconKit';
@@ -261,12 +261,15 @@ export class UI {
   private inspectorKey = '';
   private renderInspector(state: GameState, t: Tile, info: UIInfo, ps: { supply: number; demand: number; eff: number }) {
     const b = BUILDINGS[t.type as BuildingId];
-    const key = [t.type, t.x, t.y, 'recipe' in t && t.recipe, state.done.length, info.copied].join(':');
+    const key = [t.type, t.x, t.y, 'recipe' in t && t.recipe, state.done.length, info.copied, t.type === 'belt' && t.bridge?.dir].join(':');
     let html = '';
     // dynamic fields are marked with data-dyn and updated in place (avoids rebuilding buttons every 0.2 s)
     if (t.type === 'belt') {
       html = '<div class="ins-row"><span>方向 <b class="amber">' + DIR_NAMES[t.dir as number] + '</b></span><span><span data-dyn="b0">' + t.items.length + '</span> 件物品</span></div>' +
-        '<div class="ins-actions"><button class="btn" data-action="rotate-belt">🔄 旋转</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
+        (t.bridge ? '<div class="ins-row">上层 ' + DIR_NAMES[t.bridge.dir] + '<span data-dyn="upper"></span></div>' : '') +
+        '<div class="ins-actions"><button class="btn" data-action="rotate-belt">' + (t.bridge ? '下层反向' : '旋转') + '</button>' +
+        (t.bridge ? '<button class="btn" data-action="bridge" data-id="reverse">上层反向</button><button class="btn" data-action="bridge" data-id="remove">拆上层</button>' :
+          '<button class="btn" data-action="bridge" data-id="add">架桥 · 1 格带材</button>') + '<button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'miner') {
       html = '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">开采中 · 0%</span><span data-dyn="out">出货 —</span></div>' +
         '<div class="ins-actions"><button class="btn" data-action="collect">👐 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
@@ -300,19 +303,28 @@ export class UI {
     const head = '<div class="ins-card"><div class="ins-head"><span class="ins-ic">' + buildingIcon(t.type as BuildingId) + '</span><span class="ins-name">' + esc(b.name) + '</span><span class="ins-pos">' + t.x + ',' + t.y + '</span></div>';
     if (this.inspectorKey !== key || !this.inspectorWrap.querySelector('.ins-card')) {
       this.inspectorKey = key;
-      this.inspectorWrap.innerHTML = head + '<div class="diagnosis" data-dyn="hint"></div>' + html + '</div>';
+      this.inspectorWrap.innerHTML = head + '<div class="ins-row sub" data-dyn="ports"></div><div class="diagnosis" data-dyn="hint"></div>' + html + '</div>';
     }
     // update dynamic text
     const set = (dyn: string, text: string) => { const el = this.inspectorWrap.querySelector('[data-dyn="' + dyn + '"]') as HTMLElement | null; if (el && el.textContent !== text) el.textContent = text; };
     if ('inbuf' in t) {
+      const network = connections(state);
+      const limits = portBudget(t);
+      const r = t.recipe && RECIPES[t.recipe];
+      const perMin = r ? Object.entries(r.in).map(([id, n]) => ITEMS[id as ItemId].name + ' ' + fmt(60*n/r.time)).join(' · ') : '';
+      set('ports', '入口 ' + (network.incoming.get(t)?.length || 0) + '/' + limits.inputs +
+        '　出口 ' + (network.outgoing.get(t)?.length || 0) + '/' + limits.outputs + (perMin ? '　每分需 ' + perMin : ''));
       const status = diagnose(t, getMap(state), ps.eff);
       set('state', status.label + ' · ' + Math.floor(t.progress * 100) + '%');
       set('hint', status.code === 'noRecipe' ? status.label + ' · ' + status.hint : status.hint);
     } else if (t.type === 'belt') {
-      const next = adjacent(state, t, t.dir);
+      if (t.bridge) set('upper', t.bridge.items.length + ' 件物品');
+      const cell = adjacent(state,t,t.dir);
+      const next = cell?.type === 'belt' ? lane(cell,t.dir) : cell;
       const id = t.items[0]?.id;
       set('hint', !next ? '末端悬空 · 接入下一格或货栈' : next.type === 'belt' ?
         (next.dir === (t.dir + 2) % 4 ? '相向传送带 · 旋转其中一段' : '') :
+        !connections(state).outgoing.has(t) ? '未连接 · 检查入口数量和配方' :
         (!accepts(next, id) ? '下游不接收' + (id ? ITEMS[id]?.name : '来料') + ' · 检查配方与容量' : ''));
     } else if (t.type === 'depot') set('b0', String(t.count));
     if (t.type === 'miner') {
