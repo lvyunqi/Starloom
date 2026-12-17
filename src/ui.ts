@@ -6,7 +6,7 @@ import {
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary } from './index-reexports';
 import { BAG,BOX,STACK,bag,bins,equipment,isKit,used } from './game/inventory';
 import type {Kit,Inventory} from './game/types';
-const glyph=(id:string)=>id==='sorter'?'<svg class="ico" viewBox="0 0 32 32"><path fill="#68ddc5" d="M3 24h7v4H3zm19-20h7v4h-7zM5 20l17-13 4 5L9 25z"/><circle cx="16" cy="16" r="5" fill="#ffbe63" stroke="#172b39" stroke-width="2"/></svg>':isKit(id)?buildingIcon(id):itemIcon(id as ItemId);
+const glyph=(id:string)=>id==='sorter'?'<svg class="ico" viewBox="0 0 32 32"><path fill="#68ddc5" d="M3 24h7v4H3zm19-20h7v4h-7zM5 20l17-13 4 5L9 25z"/><circle cx="16" cy="16" r="5" fill="#ffbe63" stroke="#172b39" stroke-width="2"/></svg>':isKit(id)?buildingIcon(id as BuildingId):itemIcon(id as ItemId);
 function slots(inv:Record<string,number|undefined>,capacity:number,action='') {
   const cells:string[]=[];
   for(const [id,n] of Object.entries(inv)) for(let left=n??0;left>0 && cells.length<256;left-=STACK) {
