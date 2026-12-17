@@ -29,19 +29,59 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
       }
     }
   };
+  // Fill a single hub. Adjacent mouths share a tangent quarter-circle rail.
+  function hub(b:BeltTile, mouths:number[]) {
+    // Sample plain steel between the rail and the chevrons. A fan of
+    // triangles cannot carry the scrolling arrow UVs without pinching them.
+    const plate=.16;
+    const vertex=(x:number,y:number,h:number,u:number,v:number)=>{
+      const id=pos.length/3;
+      pos.push(...tilePoint(MAP_W-1-b.x-x,b.y+y,TILE_ALT+.78+h));
+      uv.push(u,v);
+      return id;
+    };
+    const centre=vertex(0,0,elevation(b,.5),plate,.5);
+    for(let i=0;i<mouths.length;i++){
+      const side=mouths[i],next=mouths[(i+1)%mouths.length];
+      const [x,y]=DIRS[side];
+      const bend=(next-side+4)%4===1;
+      const steps=bend?14:12;
+      const height=(d:number)=>elevation(b,d===b.dir?1:0);
+      const edge=(u:number,v:number)=>[x*u-y*v,y*u+x*v];
+      const deck=(a:number,c:number,h:number)=>vertex(a,c,h,plate,.5+x*a+y*c);
+      const left=edge(.5,-.089),right=edge(.5,.089);
+      index.push(centre,deck(left[0],left[1],height(side)),deck(right[0],right[1],height(side)));
+      let prev=0;
+      for(let j=0;j<=steps;j++){
+        const t=j/steps, angle=t*Math.PI/2;
+        const point=(width:number)=>bend?
+          edge(.5-(.5-width)*Math.sin(angle),.5-(.5-width)*Math.cos(angle)):
+          edge(.5-t,width);
+        const [a,c]=point(.089),[ra,rc]=point(.11);
+        const h=height(side)+(height(next)-height(side))*t*t*(3-2*t);
+        const k=vertex(a,c,h,plate,t);
+        vertex(ra,rc,h+.14,.03,t);
+        vertex(ra,rc,h-.66,0,t);
+        if(j) {
+          index.push(centre,prev,k,prev,prev+1,k,k,prev+1,k+1,prev+1,prev+2,k+1,k+1,prev+2,k+2);
+        }
+        prev=k;
+      }
+    }
+  }
   for (const b of belts) {
     const inputs=entries(state,b);
     const stop=endsAtMachine(state,b,b.dir);
+    if(inputs.length>1 && !stop) {
+      hub(b,[...inputs,b.dir].sort((a,b)=>a-b));
+      continue;
+    }
     inputs.forEach((from, layer) => {
       const start=endsAtMachine(state,b,from);
       if(stop || start) {
         const lo=start ? .5 : 0, hi=stop ? .5 : 1;
         if(hi>lo) strip(3,p=>({...junction(b,from,lo+p*(hi-lo)),h:0}),layer);
         else strip(2,p=>({...junction(b,from,.46+p*.08),h:0}),layer);
-        return;
-      }
-      if (inputs.length>1 && layer>0) {
-        strip(6,p=>({...junction(b,from,p*0.4999),h:elevation(b,p*0.4999)}),layer);
         return;
       }
       strip(b.elevated || b.rise!==undefined ? 16 : (from + 2) % 4 === b.dir ? 3 : 10, p => ({

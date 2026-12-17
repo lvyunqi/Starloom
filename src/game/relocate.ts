@@ -23,15 +23,18 @@ export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=fal
     moved.set(address(t),address(p));
     grid.tiles[address(p)]=copy;
   }
-  const returned=s.sorters?.filter(f=>moved.has(f.from)!==moved.has(f.to)).length??0;
-  if(returned && !canReturn(s,{sorter:returned})) return '背包空间不足，无法回收分拣器';
+  const returned=s.sorters?.filter(f=>moved.has(f.from)!==moved.has(f.to))??[];
+  const refund:Record<string,number>={sorter:returned.length};
+  for(const {cargo} of returned) if(cargo) refund[cargo.id]=(refund[cargo.id]??0)+1;
+  if(returned.length && !canReturn(s,refund)) return '背包空间不足，无法回收分拣器和货物';
   if(!commit) return '';
   if(!dx&&!dy) return '请选择新位置';
   s.sorters=(s.sorters??[]).flatMap(f=>{
     const a=moved.get(f.from),b=moved.get(f.to);
-    if(a&&b) return [{from:a,to:b}];
+    if(a&&b) return [{...f,from:a,to:b}];
     if(!a&&!b) return [f];
     if(s.kits) s.kits.sorter=(s.kits.sorter??0)+1;
+    if(f.cargo) s.inv[f.cargo.id]=(s.inv[f.cargo.id]??0)+1;
     return [];
   });
   s.tiles=grid.tiles;

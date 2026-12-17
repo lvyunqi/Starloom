@@ -39,6 +39,9 @@ it('keeps a side belt independent until the output sorter is confirmed',()=>{
   const before=s.inv.gear!;
   expect(installSorter(s,'1,1','2,1').ok).toBe(true);
   advance(s,0.1);
+  expect(s.sorters?.[0].cargo?.id).toBe('iron_ingot');
+  expect(b.items).toHaveLength(0);
+  advance(s,.55);
   expect(b.items[0].id).toBe('iron_ingot');
   remove(s,2,1);
   expect(s.sorters).toEqual([]);

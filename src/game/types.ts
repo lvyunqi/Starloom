@@ -177,11 +177,17 @@ export interface GameState {
   dyson: { sails: number };
   flags: { victory: boolean; victoryAt: number | null; tutorial: boolean };
   stats: { placed: number; removed: number; delivered: number; launched: number };
-  sorters?: { from: string; to: string }[];
+  sorters?: Sorter[];
   milestones?: { iron?: boolean; circuit?: boolean; ironStored?: boolean; circuitStored?: boolean };
   events: GameEvent[];
   hand?: HandcraftState | null;
   _map?: GeneratedMap;
+}
+
+export interface Sorter {
+  from:string;
+  to:string;
+  cargo?: {id:ItemId; progress:number; pickup?:number; from?:Direction};
 }
 
 export interface OperationResult {

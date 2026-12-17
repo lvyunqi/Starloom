@@ -101,6 +101,12 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     for (const f of g.sorters) {
       if (!isObj(f) || typeof f.from!=='string' || typeof f.to!=='string' || f.from===f.to ||
         !Object.hasOwn(g.tiles,f.from) || !Object.hasOwn(g.tiles,f.to)) return {ok:false,reason:'分拣器端点无效'};
+      const c=f.cargo;
+      if(c!==undefined && (!isObj(c)||typeof c.id!=='string'||!Object.hasOwn(ITEMS,c.id)||
+        (c.pickup!==undefined && (typeof c.pickup!=='number'||!Number.isFinite(c.pickup)||c.pickup<0||c.pickup>1))||
+        (c.from!==undefined && (typeof c.from!=='number'||![0,1,2,3].includes(c.from)))||
+        typeof c.progress!=='number'||!Number.isFinite(c.progress)||c.progress<0||c.progress>1))
+        return {ok:false,reason:'分拣器货物无效'};
     }
   }
   if (!Array.isArray(g.done)) return { ok: false, reason: '科技完成列表无效' };

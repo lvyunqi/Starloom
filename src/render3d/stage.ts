@@ -4,9 +4,9 @@ import type {GameState as WalkMap} from '../game/types';
 import { mounting as socketPoint, radius } from '../game/layout';
 import { PortHints, Blueprint, RemovalPreview, arm } from './planning';
 import { OreMarkers } from './oreMarkers';
-import { endsAtMachine, junction, accepts, connections, entries, outputs, track } from '../game/logistics';
+import { beltRun, endsAtMachine, junction, accepts, connections, entries, outputs, track } from '../game/logistics';
 import { BELT_SPEED } from '../game/data';
-import type { BeltTile, Direction, Tile } from '../game/types';
+import type { BeltTile, Direction, Tile, Sorter } from '../game/types';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -132,6 +132,7 @@ export class Stage {
   private stops=new Set<BeltTile>();
   private starts=new Set<BeltTile>();
   private arms=new THREE.Group();
+  private carriers=new Map<Sorter,ReturnType<typeof arm>>();
   private merges=new Set<BeltTile>();
   private ghostRing!: THREE.Mesh; private ghostTile!: THREE.Mesh; private ghostModel!: THREE.Mesh;
   private selectRing!: THREE.Mesh;
@@ -475,6 +476,7 @@ export class Stage {
     }
     this.portMeshes = [];
     this.arms.clear();
+    this.carriers.clear();
     this.merges.clear();this.stops.clear();this.starts.clear();
     if(!this.arms.parent) this.scene.add(this.portHints.group,this.arms,this.preview.group,this.editing.group,this.removal.group,this.markers);
     this.markers.rebuild(state);
@@ -536,7 +538,7 @@ export class Stage {
 
     const sockets: { t:Tile; origin:{x:number;y:number}; toward: THREE.Vector3 }[] = [];
     for (const links of connections(state).outgoing.values()) for (const {source, target, entry, sorter} of links) {
-      if(sorter) arm(this.arms,socketPoint(source,target),socketPoint(target,source));
+      if(sorter) this.carriers.set(sorter,arm(this.arms,socketPoint(source,target),socketPoint(target,source)));
       const socket = (t:Tile, n:Tile, output:boolean) => {
         if (t.type === 'belt') return;
         const offset = !sorter && n.type === 'belt' ? (output ? 0.5 : -0.5) : 0;
@@ -581,7 +583,7 @@ export class Stage {
         const from=entries(state,b);
         if(endsAtMachine(state,b,b.dir)) this.stops.add(b);
         if(endsAtMachine(state,b,from[0])) this.starts.add(b);
-        if(from.length>1||this.starts.has(b)||this.stops.has(b)) this.merges.add(b);
+        if(this.starts.has(b)||this.stops.has(b)) this.merges.add(b);
         this.defaultEntry.set(b,from[0]);
       }
       this.beltMesh = new THREE.Mesh(buildDeck(state, belts), this.beltDeckMat);
@@ -658,13 +660,46 @@ export class Stage {
     }
     if (this.itemsMesh) {
       let n = 0;
+      const pointOnBelt=(t:BeltTile,distance:number,entry?:Direction)=>{
+        const p=this.starts.has(t)?Math.max(.5,distance):this.stops.has(t)?Math.min(.5,distance):distance;
+        const from=!t.elevated && !t.bridge && entry!==undefined && entry!==t.dir ? entry : this.defaultEntry.get(t)!;
+        const route=this.merges.has(t)?junction:track;
+        return {path:route(t,from,p),route,from,p};
+      };
+      const smooth=(p:number)=>p<=0?0:p>=1?1:p*p*(3-2*p);
+      for(const [sorter,{pivot,length}] of this.carriers) {
+        if(!sorter.cargo || n>=800) continue;
+        const {progress:p,id}=sorter.cargo;
+        const lift=smooth(p/.23)-smooth((p-.77)/.23);
+        const along=smooth((p-.2)/.6);
+        const box=this.itemDummy;
+        box.position.set(0,ITEM_ALT-3.6+(5.05-ITEM_ALT)*lift,length*(along-.5));
+        box.position.applyQuaternion(pivot.quaternion).add(pivot.position);
+        // A short arm can overhang its belt. Lift from the actual waiting
+        // parcel and lower to the receiving lane, even on a curved tile.
+        if(lift<1) {
+          const pickup=p<.5;
+          const belt=state.tiles[pickup?sorter.from:sorter.to];
+          if(belt?.type==='belt') {
+            const run=beltRun(state,belt);
+            const distance=pickup && sorter.cargo.pickup!==undefined ? run.start+sorter.cargo.pickup*run.length : .5;
+            const {path}=pointOnBelt(belt,distance,pickup?sorter.cargo.from:undefined);
+            box.position.lerp(V(tilePoint(path.x,path.y,ITEM_ALT)),1-lift);
+          }
+        }
+        box.quaternion.copy(pivot.quaternion);
+        box.scale.setScalar(1);
+        box.updateMatrix();
+        this.itemsMesh.setMatrixAt(n,box.matrix);
+        this.itemsMesh.setColorAt(n++,this.itemColor.set(ITEMS[id].color));
+      }
       for (const t of this.lanes) {
+        if(!t.items.length) continue;
+        const run=beltRun(state,t);
         for (const it of t.items) {
           if (n >= 800) break;
-          const p = Math.max(this.starts.has(t)?.5:0, Math.min(this.stops.has(t)?.5:1, it.p));
-          const from = !t.elevated && !t.bridge && it.from !== undefined && it.from !== t.dir ? it.from : this.defaultEntry.get(t)!;
-          const route=this.merges.has(t)?junction:track;
-          const path = route(t, from, p);
+          const distance=run.start+it.p*run.length;
+          const {p,from,route,path}=pointOnBelt(t,distance,it.from);
           const pos = tilePoint(path.x, path.y, ITEM_ALT + elevation(t,p));
           this.itemDummy.position.set(pos[0], pos[1], pos[2]);
           const next = route(t,from,p + 0.001);
