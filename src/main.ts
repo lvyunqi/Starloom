@@ -358,8 +358,9 @@ async function boot() {
   }
 
   function applyLoaded(newState: GameState, view?: { yaw: number; pitch: number; dist: number; bx?: number; by?: number }) {
-    expandWorld(newState,view,!view && !newState.stats?.placed);
-    if(!view) stage.setBot(START_X+.5,START_Y+LAT_SHIFT+3);
+    const fresh=!view && !newState.gridWidth && !newState.stats?.placed;
+    expandWorld(newState,view,fresh);
+    if(fresh) stage.setBot(START_X+.5,START_Y+LAT_SHIFT+3);
     state = newState;
     demolition.close();
     exitTool(); copied=null; mode='precise';
