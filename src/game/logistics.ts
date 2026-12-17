@@ -69,7 +69,7 @@ export function connections(s: GameState): Network {
   if (cached && cached.placed === placed && cached.removed === removed) return cached;
   const incoming = new Map<Tile, Link[]>(), outgoing = new Map<Tile, Link[]>();
   const machines = Object.values(s.tiles).filter(t => 'inbuf' in t || t.type === 'depot');
-  const budgets = new Map(machines.map(t => [t, portBudget(t)] as const));
+  const budgets = new Map<Tile, ReturnType<typeof portBudget>>(machines.map(t => [t, portBudget(t)] as const));
   function connect(source: Tile, target: Tile, entry: Direction) {
     const a = outgoing.get(source) ?? [], b = incoming.get(target) ?? [];
     if (a.length >= (budgets.get(source)?.outputs ?? 1) || b.length >= (budgets.get(target)?.inputs ?? 1)) return;
