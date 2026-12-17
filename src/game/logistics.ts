@@ -35,6 +35,49 @@ export function downstream(b:BeltTile,cell:BeltTile) {
   if(cell.bridge) return (b.rise??b.level??0)===0 ? lane(cell,b.dir) : undefined;
   return paths(cell).find(t=>(t.level??0)===(b.rise??b.level??0));
 }
+
+export function beltSegment(s:GameState,seed:BeltTile) {
+  const next=(b:BeltTile)=>{
+    const cell=adjacent(s,b,b.dir);
+    const n=cell?.type==='belt'?downstream(b,cell):undefined;
+    return n && n.dir!==(b.dir+2)%4?n:undefined;
+  };
+  const feeds=(b:BeltTile)=>{
+    const lanes:BeltTile[]=[];
+    for(let d=0;d<4;d++) {
+      const cell=adjacent(s,b,d);
+      if(cell?.type==='belt') for(const t of paths(cell)) {
+        if(t.dir===(d+2)%4 && next(t)===b) lanes.push(t);
+      }
+    }
+    return lanes;
+  };
+  const result=new Set([seed]);
+  const direct=(b:BeltTile)=>connections(s).incoming.get(b)?.some(f=>!f.sorter);
+  let p=seed;
+  while(!direct(p)) {
+    const prev=feeds(p);
+    if(prev.length!==1 || result.has(prev[0])) break;
+    if(feeds(prev[0]).length+Number(!!direct(prev[0]))>1) break;
+    result.add(prev[0]);
+    p=prev[0];
+  }
+  for(let n=next(seed);n && !result.has(n) && !direct(n) && feeds(n).length===1;n=next(n)) result.add(n);
+  return [...result];
+}
+
+// Repack only the surviving lanes. A legacy arched bridge becomes a straight
+// lane when its crossing is removed. Independent decks keep their levels.
+export function remainingLanes(cell:BeltTile,removed:Set<Tile>):BeltTile|undefined {
+  const [first,...rest]=paths(cell).filter(t=>!removed.has(t));
+  if(!first) return;
+  const {bridge,decks,elevated,...base}=first;
+  if(rest.length) {
+    if(rest[0].elevated) return {...base,bridge:rest[0]};
+    return {...base,decks:rest};
+  }
+  return base;
+}
 export function entries(s: GameState, b: BeltTile) {
   if (b.elevated || b.bridge) return [(b.dir + 2) % 4 as Direction];
   const dirs: Direction[] = [];

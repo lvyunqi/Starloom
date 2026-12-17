@@ -1,27 +1,50 @@
 import {address,blocked,wrap} from './layout';
 import {canReturn} from './inventory';
 import {harvest} from './mining';
-import {invalidateLinks} from './logistics';
+import {invalidateLinks,paths,remainingLanes} from './logistics';
 import type {GameState,Tile} from './types';
 
 export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=false) {
   const grid={...s,tiles:{...s.tiles}};
   const moved=new Map<string,string>();
+  const chosen=new Set(group);
+  const parts:Tile[]=[];
+  const visited=new Set<string>();
   for(const t of group) {
-    if(s.tiles[address(t)]!==t) return '选区已变化';
-    delete grid.tiles[address(t)];
+    const k=address(t),cell=s.tiles[k];
+    if(cell!==t && !(cell?.type==='belt' && t.type==='belt' && paths(cell).includes(t))) return '选区已变化';
+    if(visited.has(k)) continue;
+    visited.add(k);
+    if(cell.type==='belt') {
+      const left=remainingLanes(cell,chosen);
+      if(left) grid.tiles[k]=left; else delete grid.tiles[k];
+      const kept=new Set(paths(cell).filter(b=>!chosen.has(b)));
+      parts.push(remainingLanes(cell,kept)!);
+    } else {parts.push(cell);delete grid.tiles[k];}
   }
-  for(const t of group) {
+  for(const t of parts) {
     const p={x:wrap(t.x+dx),y:t.y+dy};
-    if(blocked(grid,p,t.size??(t.wide?t.type==='smelter'?2:3:1),t.type)) return '占地冲突';
+    const dest=grid.tiles[address(p)];
+    const stack=dest?.type==='belt' && t.type==='belt' && !dest.bridge && !t.bridge;
+    if(!stack && blocked(grid,p,t.size??(t.wide?t.type==='smelter'?2:3:1),t.type)) return '占地冲突';
     if(t.type==='miner' && s._map && !harvest(s._map,{...p,facing:t.facing}).ore) return '采集范围内无矿';
     const copy={...t,...p};
     if(copy.type==='belt') {
       if(copy.bridge) copy.bridge={...copy.bridge,...p};
       if(copy.decks) copy.decks=copy.decks.map(d=>({...d,...p}));
     }
-    moved.set(address(t),address(p));
-    grid.tiles[address(p)]=copy;
+    if(chosen.has(s.tiles[address(t)])) moved.set(address(t),address(p));
+    if(stack && copy.type==='belt') {
+      const levels=new Set<number>();
+      const lanes=[...paths(dest),...paths(copy)].map(({decks,...lane})=>lane);
+      for(const lane of lanes) {
+        const h=lane.level??0,exit=lane.rise??h;
+        if(levels.has(h)||levels.has(exit)) return '该高度已有传送带';
+        levels.add(h); levels.add(exit);
+      }
+      const [base,...decks]=lanes.sort((a,b)=>(a.level??0)-(b.level??0));
+      grid.tiles[address(p)]={...base,decks};
+    } else grid.tiles[address(p)]=copy;
   }
   const returned=s.sorters?.filter(f=>moved.has(f.from)!==moved.has(f.to))??[];
   const refund:Record<string,number>={sorter:returned.length};

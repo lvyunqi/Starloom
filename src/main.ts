@@ -1,7 +1,8 @@
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
 import {createUpdater} from './platform/updates';
-import {canRemove} from './game/sim';
+import {removeSelection} from './game/sim';
+import {beltSegment,paths} from './game/logistics';
 import type {StorageTile} from './game/types';
 import { workshop,enqueue,cancelJob,transfer } from './game/inventory';
 import { relocate } from './game/relocate';
@@ -51,7 +52,12 @@ async function boot() {
   let stopped='';
   let copied: RecipeId | null = null;
   let beltDir = 1;                       // 0=north(up) 1=east(right) 2=south 3=west, same order as DIRS
-  let selected: { x: number; y: number } | null = null;
+  let selected: { x: number; y: number; layer?:number } | null = null;
+  function inspected():Tile|undefined {
+    if(!selected) return;
+    const tile=state.tiles[coord(selected)];
+    return tile?.type==='belt'?paths(tile)[selected.layer??0]:tile;
+  }
   let hoverTile: { x: number; y: number } | null = null;
   let ghostOk = true;
   let selectedInvalid = false;
@@ -334,15 +340,19 @@ async function boot() {
   function onTap(px: number, py: number) {
     if (stage.mode === 'dyson') return;
     const t = tileAt(px, py);
-    if(demolition.active) { demolition.toggle(t ? tileAtPoint(t.x,t.y) : undefined); return; }
+    if(demolition.active) { demolition.toggle(stage.pickObject(state,px,py)); return; }
     if (bridging || stack) return;
     if (buildMode || sorting) {
       if(t) { anchor=buildMode?snap(state,t,buildMode):t; path=[{...anchor,dir:beltDir as Direction}]; focus=null; stopped=''; refreshUI(); }
       return;
     }
-    if (!t) { selected = null; refreshUI(); return; }
-    const hit=owner(state,t);
-    if (hit) { selected = {x:hit.x,y:hit.y}; refreshUI(); }
+    const hit=stage.pickObject(state,px,py);
+    if (hit) {
+      const cell=state.tiles[coord(hit)];
+      selected={x:hit.x,y:hit.y};
+      if(cell.type==='belt' && hit.type==='belt') selected.layer=paths(cell).indexOf(hit);
+      refreshUI();
+    }
     else { selected = null; refreshUI(); }
   }
 
@@ -472,11 +482,26 @@ async function boot() {
         if(anchor && end) { [anchor,end]=[end,anchor]; refreshUI(); }
         break;
       case 'cancel-remove': demolition.close(); break;
+      case 'belt-layer': {
+        const t=selected && state.tiles[coord(selected)];
+        if(selected && t?.type==='belt' && paths(t)[Number(id)]) {
+          selected={...selected,layer:Number(id)};
+          refreshUI();
+        }
+        break;
+      }
+      case 'select-segment': {
+        const seed=demolition.active?demolition.tiles[0]:inspected();
+        if(seed?.type!=='belt') break;
+        selected=null;
+        demolition.select(beltSegment(state,seed));
+        ui.haptic();refreshUI();break;
+      }
       case 'confirm-remove': {
-        const list=demolition.tiles.filter(t=>state.tiles[coord(t)]===t);
-        if(!canRemove(state,list)) {ui.toast('背包空间不足，已保留选区','warn');break;}
+        const list=demolition.tiles;
+        const r=removeSelection(state,list);
+        if(!r.ok) {ui.toast(r.reason!,'warn');break;}
         demolition.close();
-        for(const t of list) remove(state,t.x,t.y);
         save.markDirty(); ui.haptic(); refreshUI();
         ui.toast('已拆除 '+list.length+' 格，材料和货物已退回');
         break;
@@ -584,10 +609,17 @@ async function boot() {
       case 'collect': if (selected) { const r = collectOutputs(state, selected.x, selected.y); if (r.ok) { ui.toast(r.collected ? '收取了 ' + r.collected + ' 件物品' : '没有可收取的物品'); save.markDirty(); refreshUI(); } } break;
       case 'load-sail': if (selected) { const r = loadEjector(state, selected.x, selected.y, 1); if (r.ok) { ui.toast('装填 1 枚太阳帆 → ' + ((state.tiles[selected.x + ',' + selected.y] as any)?.inbuf?.solar_sail ?? 0) + ' / 40', 'good'); save.markDirty(); refreshUI(); } else ui.toast(r.reason || '无法装填', 'warn'); } break;
       case 'load-sail-all': if (selected) { const r = loadEjector(state, selected.x, selected.y, 40); if (r.ok) { ui.toast('装填 ' + r.loaded + ' 枚太阳帆', 'good'); save.markDirty(); refreshUI(); } else ui.toast(r.reason || '无法装填', 'warn'); } break;
-      case 'remove-building': if (selected) { const r = remove(state, selected.x, selected.y); if (r.ok) { ui.toast('已回收设备和货物'); selected = null; save.markDirty(); refreshUI(); } else ui.toast(r.reason!,'warn'); } break;
+      case 'remove-building': {
+        const target=inspected();
+        if(!target) break;
+        const r=removeSelection(state,[target]);
+        if(r.ok) { ui.toast('已回收设备和货物'); selected=null; save.markDirty(); refreshUI(); }
+        else ui.toast(r.reason!,'warn');
+        break;
+      }
       case 'move-group':
       case 'move-building': {
-        const t=selected && tileAtPoint(selected.x,selected.y);
+        const t=inspected();
         moving=t?[t]:demolition.tiles.slice();
         if(!moving.length) break;
         demolition.close();clearPlan();selected=null;
@@ -605,11 +637,20 @@ async function boot() {
           exitTool(); stack=t; selected=null;
           buildMode='storage';anchor={x:t.x,y:t.y};refreshUI();break;
         }
-        const [item,layer]=id!.split(':');
-        if(!transfer(state,t,item as ItemId,action==='store',layer===undefined?undefined:Number(layer))) ui.toast('没有可用空间');
+        const [item,layer,offset]=id!.split(':');
+        const moved=transfer(state,t,item as ItemId,action==='store',layer?Number(layer):undefined,Number(_value),Number(offset));
+        if(!moved) {ui.toast('空间不足或货物已移走','warn');break;}
+        if(moved<Number(_value)) ui.toast('已转移 '+moved+' 件，剩余物品保留在原处');
+        ui.haptic();
         save.markDirty();refreshUI();break;
       }
-      case 'rotate-belt': if (selected) { rotateBelt(state, selected.x, selected.y); stage.signature = ''; save.markDirty(); refreshUI(); } break;
+      case 'rotate-belt': {
+        const t=inspected();
+        if(t?.type!=='belt') break;
+        if(t===state.tiles[coord(t)]) rotateBelt(state,t.x,t.y);
+        else {t.dir=(t.dir+(t.elevated?2:1))%4 as Direction;invalidateLinks(state);}
+        stage.signature=''; save.markDirty(); refreshUI(); break;
+      }
       case 'bridge': {
         const t = selected && tileAtPoint(selected.x, selected.y);
         if (!t || t.type !== 'belt') break;
@@ -739,7 +780,7 @@ async function boot() {
     const ghost = showGhost ? anchor ?? hoverTile : null;
     const okGhost = !!ghost && (sorting ? !sortReason() : bridging ? !bridgeReason() :
       planned ? !planned.reason : !!buildMode && canPlace(state,buildMode,ghost.x,ghost.y,beltDir as Direction).ok);
-    stage.render(state, dtReal, { stacking:!!stack,edit:stack?[stack]:moving.length?moving:selected?[state.tiles[coord(selected)]].filter(Boolean):[],delta:moving.length?delta:{x:0,y:0},valid:!moving.length||!ui.info?.reason, links:[],removing:demolition.tiles,focus,facing:beltDir as Direction, sorting, end, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !stack && !moving.length && !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
+    stage.render(state, dtReal, { stacking:!!stack,edit:stack?[stack]:moving.length?moving:selected?[inspected()!].filter(Boolean):[],delta:moving.length?delta:{x:0,y:0},valid:!moving.length||!ui.info?.reason, links:[],removing:demolition.tiles,focus,facing:beltDir as Direction, sorting, end, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !stack && !moving.length && !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
 
     uiAcc += dtReal;
     if (uiAcc >= 0.2) { uiAcc = 0; refreshUI(); }

@@ -20,7 +20,7 @@ import {
 } from './data.js';
 import { harvest } from './mining';
 import { detachSorter, accepts, connections, invalidateLinks, lane } from './logistics.js';
-import { beltRun,downstream,paths } from './logistics';
+import { beltRun,downstream,paths,remainingLanes } from './logistics';
 import { BAG,bag,bins,canReturn,fits,receiving,work } from './inventory';
 import { machineStatus, record, startWindow } from './production.js';
 import { generateMap } from './mapgen.js';
@@ -239,14 +239,14 @@ function beltReturns(belts:BeltTile[]) {
 }
 export function canRemove(s:GameState,tiles:Tile[]) {
   if(!s.kits) return true;
-  const keys=new Set(tiles.map(t=>key(t.x,t.y)));
+  const keys=new Set(tiles.filter(t=>s.tiles[key(t.x,t.y)]===t).map(t=>key(t.x,t.y)));
   const load:Record<string,number>={sorter:s.sorters?.filter(f=>keys.has(f.from)||keys.has(f.to)).length??0};
   function add(items:Inventory|Record<string,number>) {
     for(const [id,n] of Object.entries(items)) load[id]=(load[id]??0)+(n??0);
   }
   for(const f of s.sorters??[]) if(f.cargo && (keys.has(f.from)||keys.has(f.to))) add({[f.cargo.id]:1});
   for(const t of tiles) {
-    if(t.type==='belt') {add(beltReturns(paths(t)));continue;}
+    if(t.type==='belt') {add(beltReturns([t]));continue;}
     load[t.type]=(load[t.type]??0)+(t.type==='storage'?bins(t).length:1);
     if(t.type==='storage') bins(t).forEach(add);
     if('inbuf' in t) {add(t.inbuf);add(t.outbuf);}
@@ -258,16 +258,27 @@ export function remove(state: GameState, x: number, y: number): RemovalResult {
   const tileKey = key(x, y);
   const tile = state.tiles[tileKey];
   if (!tile) return { ok: false, reason: '这里没有建筑' };
-  if(!canRemove(state,[tile])) return {ok:false,reason:'背包空间不足，无法回收'};
+  return removeSelection(state,[tile]);
+}
+
+export function removeSelection(state:GameState,tiles:Tile[]):RemovalResult {
+  const chosen=new Set(tiles);
+  const cells=new Set<Tile>();
+  for(const t of chosen) {
+    const cell=state.tiles[key(t.x,t.y)];
+    if(!cell || (cell!==t && !(cell.type==='belt' && t.type==='belt' && paths(cell).includes(t))))
+      return {ok:false,reason:'选区已变化'};
+    cells.add(cell);
+  }
+  if(!chosen.size || !canRemove(state,[...chosen])) return {ok:false,reason:'背包空间不足，无法回收'};
   const refund: Inventory = {};
   const add = (item: ItemId, amount: number): void => {
     if (amount > 0) refund[item] = (refund[item] ?? 0) + amount;
   };
-  if(state.kits) state.kits[tile.type]=(state.kits[tile.type]??0)+(tile.type==='storage'?bins(tile).length:tile.type==='belt'?1+(tile.decks?.length??0):1);
+  for(const tile of chosen) {
+  if(state.kits) state.kits[tile.type]=(state.kits[tile.type]??0)+(tile.type==='storage'?bins(tile).length:1);
   else for (const item of Object.keys(BUILDINGS[tile.type].cost) as ItemId[]) add(item, BUILDINGS[tile.type].cost[item] ?? 0);
   if (tile.type === 'belt') {
-    for(const upper of tile.decks??[]) for(const it of upper.items) add(it.id,1);
-    if (tile.bridge) changeBridge(state, tile, 'remove');
     for (const item of tile.items) add(item.id, 1);
   } else if(tile.type==='storage') {
     for(const bin of bins(tile)) refundItems(state,bin);
@@ -275,13 +286,21 @@ export function remove(state: GameState, x: number, y: number): RemovalResult {
     for (const item of Object.keys(tile.inbuf) as ItemId[]) add(item, tile.inbuf[item] ?? 0);
     for (const item of Object.keys(tile.outbuf) as ItemId[]) add(item, tile.outbuf[item] ?? 0);
   }
+  }
   refundItems(state, refund);
+  const removedKeys=new Set<string>();
+  for(const cell of cells) {
+    const k=key(cell.x,cell.y);
+    if(chosen.has(cell)) removedKeys.add(k);
+    const remaining=cell.type==='belt' && remainingLanes(cell,chosen);
+    if(remaining) state.tiles[k]=remaining;
+    else delete state.tiles[k];
+  }
   for(let i=(state.sorters?.length ?? 0)-1;i>=0;i--) {
     const f=state.sorters![i];
-    if(f.from===tileKey||f.to===tileKey) detachSorter(state,i);
+    if(removedKeys.has(f.from)||removedKeys.has(f.to)) detachSorter(state,i);
   }
-  delete state.tiles[tileKey];
-  state.stats.removed += 1;
+  state.stats.removed += chosen.size;
   return { ok: true, refund };
 }
 

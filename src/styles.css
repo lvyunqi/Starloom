@@ -18,6 +18,14 @@
 #demolish button { height:44px; min-width:68px; padding:0 14px; border:1px solid #526277; border-radius:6px; background:#273547; color:white; font-size:15px; }
 #demolish button:last-child { background:#c4283c; border-color:#f66172; font-weight:600; }
 #demolish button:disabled { opacity:.45; }
+#demolish [data-action=select-segment] { color:#99f2ee; border-color:#397d86; background:#133e4b; }
+@media (max-width:510px) {
+  #demolish:not([hidden]) { width:calc(100% - 16px); flex-wrap:wrap; justify-content:center; gap:5px; }
+  #demolish span { flex-basis:100%; }
+  #demolish button { min-width:50px; padding:0 8px; }
+}
+.ins-row .belt-layer { min-height:36px; padding:0 10px; }
+.ins-row .belt-layer[aria-pressed=true] { background:#15554d; color:#a5ffdf; border-color:#49cda7; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #04070f; color: var(--text);
   font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -510,10 +518,29 @@ button.slot { background:linear-gradient(145deg,#244352,#142c36);opacity:1; }
 .recipe.focus-kit {border-color:#7affbd;background:#18413c;}
 .recipe:disabled {opacity:.42;}
 .ins-card {width:min(410px,92vw);}
-.ins-card:has([data-dyn=bins]) {display:flex;flex-direction:column;max-height:62vh;}
-.ins-card [data-dyn=bins] {overflow-y:auto;min-height:0;touch-action:pan-y;}
-.ins-card [data-dyn=bins] .slots {grid-template-columns:repeat(8,minmax(0,1fr));}
-.ins-card [data-dyn=bins] .slot {max-width:37px;}
+#inspector:has([data-dyn=bins]) {inset:var(--sat) var(--sar) var(--sab) var(--sal);transform:none;width:auto;max-width:none;max-height:none;align-items:center;z-index:12;}
+.ins-card:has([data-dyn=bins]) {display:flex;flex-direction:column;width:min(820px,96vw);max-width:100%;height:min(480px,94%);max-height:none;overflow:hidden;background:#071624f7;}
+.ins-card:has([data-dyn=bins]) :is(.diagnosis,.ins-row.sub) {display:none;}
+.ins-card [data-dyn=bins] {display:flex;flex-direction:column;min-height:0;flex:1;}
+.stock-pair {display:grid;grid-template-columns:1fr 1fr;gap:12px;min-height:0;flex:1;}
+.stock-pair section {overflow-y:auto;touch-action:pan-y;scrollbar-width:thin;padding:0 4px 8px;border-top:1px solid #2c5265;}
+.stock-pair .bay {display:flex;justify-content:space-between;align-items:center;color:#8be9dc;font-weight:600;}
+.stock-pair small {color:#c6d9de;font-size:12px;}
+.stock-pair .slots {grid-template-columns:repeat(8,minmax(0,1fr));}
+.stock-pair [data-stack] {touch-action:none;cursor:grab;}
+.stock-pair button:disabled {opacity:.55;}
+.stock-pair .chosen,.stock-pair .drop {outline:2px solid #50e7cf;outline-offset:-2px;background:#16474a;}
+.split-tools:not([hidden]) {display:flex;gap:8px;align-items:center;padding:3px 4px;color:#d8e8ed;font-size:13px;}
+.split-tools strong,.split-tools output {min-width:28px;text-align:center;font-variant-numeric:tabular-nums;}
+.split-tools strong {color:#ffe292;}
+.split-track {position:relative;flex:1;min-width:0;height:47px;}
+.split-track input {margin:0;width:100%;height:28px;touch-action:none;accent-color:#45dbc4;}
+.split-tools:not(.splitting) .split-track,.split-tools:not(.splitting) output {display:none;}
+.split-tools:not(.splitting) strong {margin-right:auto;}
+.split-tools.splitting .split-track:after {content:"";position:absolute;left:50%;top:17px;height:7px;width:2px;background:#8ef8e5;pointer-events:none;}
+.half {position:absolute;top:24px;left:50%;transform:translateX(-50%);font-size:16px;line-height:22px;width:46px;background:#183e4a;border:1px solid #407a86;border-radius:5px;color:#a8ffef;}
+.drag-stock {position:fixed;z-index:40;width:46px;transform:translate(-50%,-120%);pointer-events:none;border-color:#71eed6;}
+@media(max-width:650px){.stock-pair .slots {grid-template-columns:repeat(4,minmax(0,1fr));}.stock-pair{gap:4px;}}
 .ins-card:has([data-dyn=bins]) .ins-actions {margin:3px 0;flex-shrink:0;}
 .buffers {margin-top:6px;color:#a5cbda;font-size:11px;}
 .buffers .slots {grid-template-columns:repeat(3,29px);}
