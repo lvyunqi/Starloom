@@ -104,47 +104,35 @@ export function getBuildingKit(): BuildingKit {
   const lights: Record<string, THREE.BufferGeometry> = {};
 
   // ---------------------------------------------------------------- miner
+  // Local -Z spans the ore field. Only the +Z end carries a discharge throat.
   bodies.miner = merge([
-    cyl(4.95, 5.1, 1.1, PAL.charcoal, [0, 0.55, 0], undefined, 10),
-    cyl(4.2, 4.55, 0.7, PAL.gunmetal, [0, 1.45, 0], undefined, 10),
-    cyl(4.75, 4.75, 0.14, PAL.yellow, [0, 1.08, 0], undefined, 10),
-    cyl(4.05, 4.25, 0.18, PAL.steel, [0, 1.86, 0], undefined, 10),
-    cyl(2.36, 2.48, 0.14, PAL.charcoal, [0, 1.98, 0], undefined, 16),
-    ...radial(10, 4.07, () => box(1.26, 0.45, 0.76, PAL.yellow, [0, 1.49, 0])),
-    ...radial(10, 3.72, () => cyl(0.18, 0.18, 0.14, PAL.light, [0, 2, 0], undefined, 6)),
-    // Braced gantry and striped top crossmembers.
-    ...sides.flatMap(s => [
-      ...sides.flatMap(t => [
-        rbox(0.64, 5.22, 0.64, PAL.cream, [s * 1.9, 4.35, t * 1.9]),
-        rbox(0.95, 1.08, 0.95, PAL.yellow, [s * 1.9, 2.38, t * 1.9]),
-        box(0.83, 0.52, 0.83, PAL.dark, [s * 1.9, 6.44, t * 1.9]),
-        cyl(0.18, 0.18, 0.18, PAL.silver, [s * 1.86, 7.55, t * 1.86], undefined, 6),
-      ]),
-      strut([s * 2.12, 2.7, -1.9], [s * 2.12, 6.45, 1.9], 0.16, PAL.yellow),
-      ...Array.from({ length: 7 }, (_, i) => box(0.3, 0.62, 0.07, PAL.charcoal, [(i - 3) * 0.58, 7.1, s * 2.35], [0, 0, -0.48])),
+    rbox(5.5,1.2,7.4,PAL.charcoal,[0,0.65,0.7]),
+    rbox(5.8,1,6.8,PAL.cream,[0,1.45,0.4]),
+    cyl(2.6,2.85,1.7,PAL.slate,[0,2.6,0],undefined,24),
+    cyl(2.25,2.6,0.5,PAL.orange,[0,3.65,0],undefined,24),
+    cyl(1.5,1.7,1.4,PAL.dark,[0,4.4,0]),
+    cyl(1.55,1.65,0.32,PAL.white,[0,5.1,0]),
+    ...sides.flatMap(s=>[
+      rbox(0.92,2.2,5.9,PAL.orange,[s*2.45,2.3,1]),
+      box(0.94,0.3,3.2,PAL.white,[s*2.45,3.42,1.7]),
+      ...place([
+        rbox(1.7,1.6,4.7,PAL.white,[0,2.4,-2]),
+        box(1.76,0.6,2.6,PAL.cobalt,[0,2.45,-2.7]),
+        cyl(1,1.2,1.7,PAL.gunmetal,[0,1.45,-3.8]),
+        cyl(0.79,0.79,0.38,PAL.amber,[0,3.3,-3.8]),
+        ...[-1,0,1].map(j=>box(0.26,0.8,0.64,PAL.steel,[j*0.6,0.67,-4.64]))
+      ],[s*1.6,0,-0.8],[0,-s*0.83,0]),
+      box(0.48,2.2,1.8,PAL.light,[s*1.5,1.1,4.45]),
+      ...[0,1,2].map(i=>box(0.9,0.16,0.18,PAL.dark,[s*2.45,3.63,1+i*0.65]))
     ]),
-    rbox(4.8, 0.84, 4.7, PAL.yellow, [0, 7.1, 0], undefined, 1, 0.14),
-    rbox(3.22, 0.25, 3.22, PAL.charcoal, [0, 7.57, 0]),
-    cyl(1.34, 1.5, 0.5, PAL.steel, [0, 7.91, 0]),
-    cyl(1.11, 1.36, 0.46, PAL.yellow, [0, 8.37, 0]),
-    cone(0.86, 1.3, PAL.orange, [0, 9.15, 0]),
-    cyl(1.32, 0.91, 5, PAL.dark, [0, 4.3, 0]),
-    ...[2.32, 3.36, 4.4, 5.44].map((y, i) => cyl(1.96 - i * 0.13, 1.1, 0.52, i % 2 ? PAL.yellow : PAL.silver, [0, y, 0], [0, 0, 0.14])),
-    // Ribbed ore chute and access ladder.
-    ...place([
-      rbox(2.44, 0.44, 3.4, PAL.charcoal),
-      ...sides.map(s => box(0.22, 0.46, 3.26, PAL.yellow, [s * 1.1, 0.29, 0])),
-      ...Array.from({ length: 7 }, (_, i) => box(1.92, 0.1, 0.18, PAL.steel, [0, 0.23, (i - 3) * 0.45])),
-    ], [0, 2.34, 3.36], [0.36, 0, 0]),
-    ...[1.54, 2.26].map(x => box(0.12, 4.96, 0.15, PAL.dark, [x, 4.32, 2.34])),
-    ...Array.from({ length: 9 }, (_, i) => box(0.82, 0.11, 0.16, PAL.yellow, [1.9, 2.4 + i * 0.47, 2.4])),
-    cyl(0.1, 0.14, 1.66, PAL.slate, [-1.86, 8.29, -1.86], undefined, 8),
+    box(3.5,0.42,1.8,PAL.amber,[0,2.26,4.45]),
+    box(2.55,0.25,2,PAL.slate,[0,0.38,4.44]),
+    box(2.5,1.35,0.15,PAL.charcoal,[0,1.27,4.14])
   ]);
   lights.miner = merge([
-    ...sides.map(s => box(0.22, 2.56, 0.12, PAL.cyan, [s * 1.9, 4.48, -2.22], undefined, 3.2)),
-    torus(1.32, 0.13, PAL.amber, [0, 6.28, 0], horizontal, 3, 6, 16),
-    sph(0.21, PAL.orange, [-1.86, 9.19, -1.86], 8, 5, 3.4),
-    ...sides.map(s => box(0.14, 0.25, 0.18, PAL.cyan, [s * 1.11, 2.09, 5.02], undefined, 3)),
+    box(2.3,0.23,0.12,PAL.amber,[0,2.25,5.38]),
+    cyl(0.64,0.64,0.15,PAL.cyan,[0,5.33,0]),
+    ...sides.map(s=>box(0.96,0.27,0.14,PAL.cyan,[s*4.53,2.83,-3.86],[0,-s*0.83,0]))
   ]);
 
   // ---------------------------------------------------------------- smelter

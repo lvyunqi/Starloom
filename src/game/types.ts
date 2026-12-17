@@ -73,6 +73,7 @@ export interface BeltItem {
 }
 
 interface TileBase {
+  facing?: Direction;
   x: number;
   y: number;
 }
@@ -156,6 +157,7 @@ export interface GameState {
   dyson: { sails: number };
   flags: { victory: boolean; victoryAt: number | null; tutorial: boolean };
   stats: { placed: number; removed: number; delivered: number; launched: number };
+  sorters?: { from: string; to: string }[];
   milestones?: { iron?: boolean; circuit?: boolean; ironStored?: boolean; circuitStored?: boolean };
   events: GameEvent[];
   hand?: HandcraftState | null;

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { newGame, newMachine, changeBridge, tick, getMap, type BeltTile, type Direction, type GameState } from '../src/game';
-import { connections, portBudget } from '../src/game/logistics';
+import { connections, portBudget, installSorter } from '../src/game/logistics';
 import { validateEnvelope, makeEnvelope } from '../src/save/envelope';
 
 function belt(s: GameState,x:number,y:number,dir:Direction):BeltTile {
@@ -26,6 +26,8 @@ it('admits three different ingredients and distributes a three-port assembler ou
   belt(s,10,11,0).items.push({id:'glass',p:1});
   belt(s,9,10,1).items.push({id:'circuit',p:1});
   const exits = [belt(s,11,10,1),belt(s,11,9,1),belt(s,11,11,1)];
+  for(const a of ['10,9','10,11','9,10']) expect(installSorter(s,a,'10,10').ok).toBe(true);
+  for(const b of ['11,10','11,9','11,11']) expect(installSorter(s,'10,10',b).ok).toBe(true);
   t.outbuf.solar_sail = 3;
   for(let i=0;i<3;i++) tick(s,0.1);
   expect(t.inbuf).toEqual({steel:1,glass:1,circuit:1});

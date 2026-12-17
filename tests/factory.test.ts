@@ -1,3 +1,4 @@
+import { installSorter } from '../src/game/logistics';
 import { expect, it } from 'vitest';
 import { advance, getMap, newGame, newMachine, tick, serialize, loadFromJSON, setRecipe, BUILDINGS, place } from '../src/game';
 import { diagnose, production } from '../src/game/production';
@@ -27,6 +28,7 @@ it('distinguishes production, consumption and depot receipts, then expires inact
   const s = newGame();
   const t = s.tiles['23,18'] = newMachine('smelter', 23, 18, 'smelt_iron');
   s.tiles['1,1'] = { type: 'wind', x: 1, y: 1 };
+  expect(installSorter(s,'23,18','24,18').ok).toBe(true);
   t.inbuf.iron_ore = 1;
   advance(s, 3);
   expect(s.milestones).toMatchObject({ iron: true, ironStored: true });
@@ -50,6 +52,7 @@ it('advances on the matching receipt, not starting inventory or arbitrary delive
   const t = place(s, 'assembler', 24, 17, { recipe: 'circuit' }).tile;
   if (t?.type !== 'assembler') throw new Error('Assembler placement failed');
   expect(place(s,'wind',1,1).ok).toBe(true);
+  expect(installSorter(s,'24,17','24,18').ok).toBe(true);
   t.inbuf = { iron_ingot: 2, copper_ingot: 1 };
   advance(s, 3);
   expect(s.milestones?.circuitStored).toBe(true);

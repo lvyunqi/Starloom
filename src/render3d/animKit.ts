@@ -78,7 +78,7 @@ function miner() {
       ];
     }),
   ]);
-  const beacon = rotor([0, 8.58, 0], 'y', -3.4, [
+  const beacon = rotor([0, 5.36, 0], 'y', -3.4, [
     arc(0.95, 0.24, 0.2, 1.5, PAL.amber, 0, 1.5),
     arc(0.95, 0.24, 0.2, 0.78, PAL.orange, 0, 1.4).rotateY(Math.PI),
   ], { glow: true, phase: 0.5 });

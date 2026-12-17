@@ -1,5 +1,7 @@
 // Three.js stage (v2): a whole-sphere planet with a third-person engineer robot, PBR materials, bloom lighting.
-import { accepts, connections, entries, outputs, track } from '../game/logistics';
+import { Blueprint, arm } from './planning';
+import { OreMarkers } from './oreMarkers';
+import { junction, accepts, connections, entries, outputs, track } from '../game/logistics';
 import { BELT_SPEED } from '../game/data';
 import type { BeltTile, Direction, Tile } from '../game/types';
 import * as THREE from 'three';
@@ -72,7 +74,8 @@ export class BotCamera {
 }
 
 export interface RenderHints {
-  line?: { x: number; y: number }[];
+  line?: { x: number; y: number; dir:Direction }[];
+  facing:Direction; sorting:boolean; bridging:boolean; end: {x:number;y:number}|null;
   hoverTile?: { x: number; y: number } | null; ghostOk?: boolean; showGhost?: boolean;
   selected?: { x: number; y: number } | null;
   ghostType?: string | null;
@@ -114,7 +117,10 @@ export class Stage {
   private itemsMesh: THREE.InstancedMesh | null = null;
   private itemDummy = new THREE.Object3D();
   private itemColor = new THREE.Color();
-  private lineRings: THREE.Mesh[] = [];
+  private preview = new Blueprint();
+  private markers=new OreMarkers();
+  private arms=new THREE.Group();
+  private merges=new Set<BeltTile>();
   private ghostRing!: THREE.Mesh; private ghostTile!: THREE.Mesh; private ghostModel!: THREE.Mesh;
   private selectRing!: THREE.Mesh;
   private particles!: THREE.InstancedMesh;
@@ -451,6 +457,10 @@ export class Stage {
       this.scene.remove(pm); pm.dispose(); pm.geometry.dispose(); (pm.material as THREE.Material).dispose();
     }
     this.portMeshes = [];
+    this.arms.clear();
+    this.merges.clear();
+    if(!this.arms.parent) this.scene.add(this.arms,this.preview.group,this.markers);
+    this.markers.rebuild(state);
     this.ports = [];
     this.defaultEntry.clear();
     if (this.beltMesh) { this.scene.remove(this.beltMesh); this.beltMesh.geometry.dispose(); this.beltMesh = null; }
@@ -476,7 +486,7 @@ export class Stage {
       tiles.forEach((t, i) => {
         const p = tilePoint(t.x, t.y, TILE_ALT);
         dummy.position.set(p[0], p[1], p[2]);
-        const qq = tileQuat(t.x, t.y);
+        const qq = beltQuat(t.x, t.y, state.tiles[t.x+','+t.y].facing ?? 1);
         dummy.quaternion.set(qq[0], qq[1], qq[2], qq[3]);
         dummy.scale.setScalar(scale); dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
@@ -505,16 +515,17 @@ export class Stage {
 
 
     const sockets: { t:Tile; toward: THREE.Vector3 }[] = [];
-    for (const links of connections(state).outgoing.values()) for (const {source, target, entry} of links) {
+    for (const links of connections(state).outgoing.values()) for (const {source, target, entry, sorter} of links) {
+      if(sorter) arm(this.arms,source,target);
       const socket = (t:Tile, n:Tile, output:boolean) => {
         if (t.type === 'belt') return;
-        const offset = n.type === 'belt' ? (output ? 0.5 : -0.5) : 0;
+        const offset = !sorter && n.type === 'belt' ? (output ? 0.5 : -0.5) : 0;
         const [dx,dy] = DIRS[entry];
         const toward = new THREE.Vector3(...tilePoint(n.x + dx*offset,n.y + dy*offset,TILE_ALT));
         sockets.push({t,toward});
         this.ports.push({source,target,output});
       };
-      socket(source,target,true);
+      if(source.type!=='miner') socket(source,target,true);
       socket(target,source,false);
     }
     if (sockets.length) {
@@ -538,7 +549,11 @@ export class Stage {
         this.beltDeckTex = makeBeltTexture();
         this.beltDeckMat = new THREE.MeshStandardMaterial({ map: this.beltDeckTex, emissiveMap: this.beltDeckTex, emissive: new THREE.Color(0x3f7f9e), emissiveIntensity: 0.32, roughness: 0.62, metalness: 0.25, envMapIntensity: 0.4, side: THREE.DoubleSide });
       }
-      for (const b of belts) this.defaultEntry.set(b, entries(state, b)[0]);
+      for (const b of belts) {
+        const from=entries(state,b);
+        if(from.length>1) this.merges.add(b);
+        this.defaultEntry.set(b,from[0]);
+      }
       this.beltMesh = new THREE.Mesh(buildDeck(state, belts), this.beltDeckMat);
       this.scene.add(this.beltMesh);
     }
@@ -553,6 +568,7 @@ export class Stage {
 
   private updateWeather(state: any, dt: number) {
     this.clock += dt;
+    this.markers.animate(state.time);
     if (this.beltDeckTex) this.beltDeckTex.offset.y = -(state.time * BELT_SPEED % 1);
     this.portTimer -= dt;
     const ports = this.portMeshes[0];
@@ -572,7 +588,7 @@ export class Stage {
       const h = this.kit.bladeHub;
       this.windTiles.forEach((t, i) => {
         const p = tilePoint(t.x, t.y, TILE_ALT);
-        const qq = tileQuat(t.x, t.y);
+        const qq = beltQuat(t.x, t.y, state.tiles[t.x+','+t.y].facing ?? 1);
         const q = new THREE.Quaternion(qq[0], qq[1], qq[2], qq[3]);
         R.makeRotationFromQuaternion(q);
         T.makeTranslation(p[0], p[1], p[2]);
@@ -594,7 +610,7 @@ export class Stage {
         for (let i = 0; i < tiles.length; i++) {
           const t = tiles[i];
           const p = tilePoint(t.x, t.y, TILE_ALT);
-          const qq = tileQuat(t.x, t.y);
+          const qq = beltQuat(t.x, t.y, state.tiles[t.x+','+t.y].facing ?? 1);
           q.set(qq[0], qq[1], qq[2], qq[3]);
           R.makeRotationFromQuaternion(q); T.makeTranslation(p[0], p[1], p[2]); S.makeScale(rr.scale, rr.scale, rr.scale);
           const ang = part.pendulum !== undefined
@@ -617,10 +633,11 @@ export class Stage {
           if (n >= 800) break;
           const p = Math.max(0, Math.min(1, it.p));
           const from = !t.elevated && !t.bridge && it.from !== undefined && it.from !== t.dir ? it.from : this.defaultEntry.get(t)!;
-          const path = track(t, from, p);
+          const route=this.merges.has(t)?junction:track;
+          const path = route(t, from, p);
           const pos = tilePoint(path.x, path.y, ITEM_ALT + elevation(t,p));
           this.itemDummy.position.set(pos[0], pos[1], pos[2]);
-          const next = track(t,from,p + 0.001);
+          const next = route(t,from,p + 0.001);
           this.itemDummy.up.copy(this.itemDummy.position).normalize();
           this.itemDummy.lookAt(...tilePoint(next.x,next.y,ITEM_ALT + elevation(t,p + 0.001)));
           this.itemDummy.scale.set(1, 1, 1); this.itemDummy.updateMatrix();
@@ -999,21 +1016,12 @@ export class Stage {
   render(state: any, dt: number, view?: RenderHints) {
     this.time += dt;
     this.sync(state);
-    const line = view?.line ?? [];
-    while (this.lineRings.length < line.length - 1) {
-      const ring = this.ghostRing.clone();
-      this.scene.add(ring);
-      this.lineRings.push(ring);
+    if(view) {
+      const type=view.sorting?'sorter':view.bridging?'bridge':view.ghostType??'';
+      const cells=view.showGhost && view.hoverTile ? view.line ?? [{...view.hoverTile,dir:view.facing}] : [];
+      this.preview.update(state,cells,type,this.kit.bodies[type],machineScale(type),!!view.ghostOk,view.end);
+      this.setSelected(view.selected??null);
     }
-    this.lineRings.forEach((ring, i) => {
-      const cell = line[i + 1];
-      ring.visible = !!cell && !!view?.showGhost;
-      if (cell) {
-        ring.position.fromArray(tilePoint(cell.x, cell.y, 1.5));
-        ring.quaternion.fromArray(tileQuat(cell.x, cell.y));
-      }
-    });
-    if (view) { this.setGhost(view.hoverTile ?? null, view.ghostOk ?? false, view.showGhost ?? false, view.ghostType ?? null); this.setSelected(view.selected ?? null); }
     this.updateWeather(state, dt);
     if (this.mode === 'planet') {
       this.adaptQuality(dt);

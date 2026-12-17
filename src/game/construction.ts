@@ -2,30 +2,32 @@ import { BUILDINGS, ITEMS, RECIPES } from './data';
 import { canPlace, neighbor, place, unlocked } from './sim';
 import type { BuildingId, Direction, GameState, ItemId, RecipeId } from './types';
 
-export type BuildMode = 'direct' | 'precise' | 'batch';
+export type BuildMode = 'precise' | 'batch';
 export interface Plan {
   type: BuildingId;
   origin: { x: number; y: number };
   dir: Direction;
   count: number;
   recipe?: RecipeId;
+  path?: {x:number;y:number;dir:Direction}[];
 }
 
 export function preview(s: GameState, plan: Plan) {
   const { type, origin, dir, count, recipe } = plan;
-  const cells = [origin];
+  const cells = [{...origin,dir}];
   let reason = '';
-  if (!Number.isInteger(count) || count < 1 || count > 12) return { cells, reason: '数量应为 1 至 12' };
+  if (!Number.isInteger(count) || count < 1 || count > (plan.path ? 128 : 12)) return { cells, reason: '数量应为 1 至 12' };
   if (recipe && RECIPES[recipe]?.building !== type) reason = '建筑与配方不匹配';
   else if (recipe && !unlocked(s).recipes.has(recipe)) reason = '配方尚未解锁';
   for (let i = 0; i < count; i++) {
+    if(plan.path) cells[i]=plan.path[i];
     const t = cells[i];
-    const check = canPlace(s, type, t.x, t.y);
+    const check = canPlace(s, type, t.x, t.y,t.dir);
     if (!check.ok && !reason) reason = check.reason + ' · ' + t.x + ',' + t.y;
-    if (i < count - 1) {
+    if (!plan.path && i < count - 1) {
       const next = neighbor(t.x, t.y, dir);
       if (!next) return { cells, reason: '超出极区边界' };
-      cells.push(next);
+      cells.push({...next,dir});
     }
   }
   const cost = BUILDINGS[type].cost;
@@ -39,7 +41,7 @@ export function preview(s: GameState, plan: Plan) {
 export function buildLine(s: GameState, plan: Plan) {
   const result = preview(s, plan);
   if (!result.reason) for (const t of result.cells) {
-    place(s, plan.type, t.x, t.y, { dir: plan.dir, recipe: plan.recipe });
+    place(s, plan.type, t.x, t.y, { dir: t.dir, recipe: plan.recipe });
   }
   return result;
 }

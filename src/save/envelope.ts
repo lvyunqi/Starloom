@@ -55,6 +55,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     if (kx !== t.x || ky !== t.y) return { ok: false, reason: '建筑坐标与键不一致：' + k };
     if (t.x < 0 || t.x >= MAP_W || t.y < 0 || t.y >= MAP_H || !Number.isInteger(t.x) || !Number.isInteger(t.y)) return { ok: false, reason: '建筑坐标越界：' + k };
     const type = t.type as string;
+    if (t.facing !== undefined && (typeof t.facing!=='number' || ![0,1,2,3].includes(t.facing))) return {ok:false,reason:'建筑朝向无效'};
     if (!['belt','miner','smelter','assembler','lab','wind','solar','depot','ejector'].includes(type)) return { ok: false, reason: '未知建筑类型：' + k };
     if (type === 'belt') {
       if (typeof t.dir !== 'number' || ![0,1,2,3].includes(t.dir)) return { ok: false, reason: '传送带方向无效：' + k };
@@ -74,6 +75,13 @@ export function validateEnvelope(raw: unknown): ValidationResult {
       if (typeof t.progress !== 'number' || !Number.isFinite(t.progress) || t.progress < 0 || t.progress > 1000) return { ok: false, reason: '机器进度无效：' + k };
       if (!isObj(t.inbuf) || !isObj(t.outbuf)) return { ok: false, reason: '机器缓冲无效：' + k };
       if (t.recipe !== null && t.recipe !== undefined && typeof t.recipe !== 'string') return { ok: false, reason: '机器配方无效：' + k };
+    }
+  }
+  if (g.sorters !== undefined) {
+    if (!Array.isArray(g.sorters)) return {ok:false,reason:'分拣器数据无效'};
+    for (const f of g.sorters) {
+      if (!isObj(f) || typeof f.from!=='string' || typeof f.to!=='string' || f.from===f.to ||
+        !Object.hasOwn(g.tiles,f.from) || !Object.hasOwn(g.tiles,f.to)) return {ok:false,reason:'分拣器端点无效'};
     }
   }
   if (!Array.isArray(g.done)) return { ok: false, reason: '科技完成列表无效' };
