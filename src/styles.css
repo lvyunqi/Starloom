@@ -510,6 +510,11 @@ button.slot { background:linear-gradient(145deg,#244352,#142c36);opacity:1; }
 .recipe.focus-kit {border-color:#7affbd;background:#18413c;}
 .recipe:disabled {opacity:.42;}
 .ins-card {width:min(410px,92vw);}
+.ins-card:has([data-dyn=bins]) {display:flex;flex-direction:column;max-height:62vh;}
+.ins-card [data-dyn=bins] {overflow-y:auto;min-height:0;touch-action:pan-y;}
+.ins-card [data-dyn=bins] .slots {grid-template-columns:repeat(8,minmax(0,1fr));}
+.ins-card [data-dyn=bins] .slot {max-width:37px;}
+.ins-card:has([data-dyn=bins]) .ins-actions {margin:3px 0;flex-shrink:0;}
 .buffers {margin-top:6px;color:#a5cbda;font-size:11px;}
 .buffers .slots {grid-template-columns:repeat(3,29px);}
 .bb-scroll {max-width:100%;gap:4px;padding:6px 6px 2px;}

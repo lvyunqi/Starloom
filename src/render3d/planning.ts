@@ -44,7 +44,7 @@ export class RemovalPreview {
     this.cross=new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),depthTest:false,depthWrite:false,transparent:true});
   }
   update(s:GameState,tiles:Tile[],bodies:Record<string,THREE.BufferGeometry>,scale:(type:string)=>number,delta?:Cell,valid=true) {
-    const shift=JSON.stringify([delta,valid]);
+    const shift=JSON.stringify([delta,valid,tiles.map(t=>t.type==='storage'?t.stacked:t.facing)]);
     if(shift===this.shift && tiles.length===this.previous.length && tiles.every((t,i)=>this.previous[i]===t)) return;
     this.shift=shift;
     this.red.color.setHex(delta&&valid?0x26ff9e:0xff152c);
@@ -57,12 +57,17 @@ export class RemovalPreview {
       const t=delta?{...original,x:(original.x+delta.x+MAP_W)%MAP_W,y:original.y+delta.y}:original;
       if(t.type==='belt') {
         belts.push(t);
-        if(t.bridge) belts.push(t.bridge);
+        for(const extra of [...t.decks??[],...t.bridge?[t.bridge]:[]]) belts.push({...extra,x:t.x,y:t.y});
       } else if(bodies[t.type]) {
         const body=mesh(this.group,bodies[t.type],this.red);
         body.position.copy(point(t,TILE_ALT));
         body.quaternion.copy(turn(t,t.facing??1));
         body.scale.setScalar(t.type==='wind'?1:scale(t.type));
+        if(t.type==='storage') for(let i=1;i<=(t.stacked??0);i++){
+          const layer=body.clone();
+          layer.position.copy(point(t,TILE_ALT+10.3*i));
+          this.group.add(layer);
+        }
       }
       if(delta) continue;
       const mark=new THREE.Sprite(this.cross);

@@ -31,6 +31,18 @@ export function footprint(p:Point,size:number) {
   for(let j=start;j<start+size;j++) for(let i=start;i<start+size;i++) cells.push({x:wrap(p.x+i),y:p.y+j});
   return cells;
 }
+export function snap(s:GameState,p:Point,type:BuildingId) {
+  const size=span(type);
+  if(size===1||!blocked(s,p,size)||owner(s,p)) return p;
+  for(const [x,y] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+    const q={x:wrap(p.x+x),y:p.y+y};
+    const gap=Math.floor(size/2)+1;
+    const b=s.tiles[wrap(q.x-gap*x)+','+(q.y-gap*y)];
+    if(b?.type==='belt'&&!b.level&&!blocked(s,q,size)) return q;
+  }
+  return p;
+}
+
 export function blocked(s:GameState,p:Point,size:number) {
   const r=Math.floor(size/2);
   if(p.y-r<0||p.y+r>=MAP_H) return true;

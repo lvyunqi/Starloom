@@ -2,7 +2,7 @@
 import './styles.css';
 import { workshop,enqueue,cancelJob,transfer } from './game/inventory';
 import { relocate } from './game/relocate';
-import { owner, offset, socket, wrap, span, radius, expandWorld, LAT_SHIFT, portName } from './game/layout';
+import { snap, owner, offset, socket, wrap, span, radius, expandWorld, LAT_SHIFT, portName } from './game/layout';
 import { extendRow, extendStroke, orient, type Draft } from './game/stroke';
 import { Demolition } from './input/demolition';
 import { harvest } from './game/mining';
@@ -210,7 +210,7 @@ async function boot() {
   }
 
   let painting=false;
-  const snapshot=()=>({anchor,end,fromMachine,toMachine,path:path.map(c=>({...c})),focus,beltDir,stopped});
+  const snapshot=()=>({anchor,end,fromMachine,toMachine,path:path.map(c=>({...c})),focus,beltDir,height,stopped});
   let beforeStroke:ReturnType<typeof snapshot>|null=null;
   function draw(px:number,py:number,start=false) {
     const t=tileAt(px,py);
@@ -255,7 +255,7 @@ async function boot() {
         stopped='';
       } else {
         focus=null; stopped=''; fromMachine=toMachine=null;
-        anchor=t;
+        anchor=buildMode?snap(state,t,buildMode):t;
         if(belt && !height && hit && (hit.type==='miner'||hit.type==='storage')) {
           fromMachine=hit;
           const dir=hit.type==='miner'?hit.facing??1:socket(hit,t).side;
@@ -294,7 +294,7 @@ async function boot() {
       }
       focus=null; toMachine=null;
       stopped=r?extendRow(path,t,beltDir as Direction,state,span(buildMode!)):extendStroke(path,t,belt,beltDir as Direction,state,height);
-      if(belt) beltDir=path[path.length-1].dir;
+      if(belt) {const tip=path[path.length-1];beltDir=tip.dir;height=tip.rise??tip.level??0;}
       if(stopped==='已接入') painting=false;
     }
     // Preserve each sample, but perform validation and layout only once per frame.
@@ -307,7 +307,7 @@ async function boot() {
     if(demolition.active) { demolition.toggle(t ? tileAtPoint(t.x,t.y) : undefined); return; }
     if (bridging) return;
     if (buildMode || sorting) {
-      if(t) { anchor=t; path=[{...t,dir:beltDir as Direction}]; focus=null; stopped=''; refreshUI(); }
+      if(t) { anchor=buildMode?snap(state,t,buildMode):t; path=[{...anchor,dir:beltDir as Direction}]; focus=null; stopped=''; refreshUI(); }
       return;
     }
     if (!t) { selected = null; refreshUI(); return; }
@@ -333,7 +333,7 @@ async function boot() {
     onPaintStart: (x,y)=>{ beforeStroke=snapshot(); painting=true; draw(x,y,true); },
     onPaintMove: (x,y)=>{ if(painting) draw(x,y); },
     onPaintEnd: cancelled=>{
-      if(cancelled && beforeStroke) ({anchor,end,fromMachine,toMachine,path,focus,beltDir,stopped}=beforeStroke);
+      if(cancelled && beforeStroke) ({anchor,end,fromMachine,toMachine,path,focus,beltDir,height,stopped}=beforeStroke);
       beforeStroke=null;
       painting=false;
       refreshUI();
@@ -478,6 +478,7 @@ async function boot() {
       case 'all-drafts': focus=null; refreshUI(); break;
       case 'undo-cell':
         path.pop(); toMachine=null; focus=null; stopped='';
+        height=path.at(-1)?.rise??path.at(-1)?.level??0;
         if(!path.length) clearPlan();
         else if(buildMode==='belt' && path.length>1) beltDir=path[path.length-1].dir=path[path.length-2].dir;
         refreshUI(); break;
@@ -504,7 +505,7 @@ async function boot() {
         const result = buildLine(state, p);
         if (result.reason) ui.toast(result.reason, 'warn');
         else {
-          for (const t of result.cells) stage.placePulse(t.x, t.y, 0x6ff2ff);
+          for (const t of new Set([result.cells[0],result.cells.at(-1)!])) stage.placePulse(t.x,t.y,0x66f3ac);
           save.markDirty(); clearPlan(); ui.haptic();
         }
         refreshUI(); break;
