@@ -159,8 +159,12 @@ export class RemovalPreview {
     }
   }
 }
+export const parcelSize={width:2.65,height:1.65,depth:2.85};
+export const beamHeight=5.05;
+const beamDepth=.64;
+export const suspendedY=-(beamDepth+parcelSize.height)/2-.08;
 export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material) {
-  const start=point(a,3.6), end=point(b,3.6);
+  const start=point(a,beamHeight), end=point(b,beamHeight);
   // Short furnace spans need room for the pickup shoe over the belt.
   const gap=start.distanceTo(end);
   if(gap>0 && gap<5) {
@@ -174,19 +178,27 @@ export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material) {
   pivot.up.copy(pivot.position).normalize();
   pivot.lookAt(end);
   const length=start.distanceTo(end);
-  mesh(pivot,block,preview??steel).scale.set(2.9,0.8,length);
+  mesh(pivot,block,preview??steel).scale.set(2.9,beamDepth,length);
+  const depth=Math.min(1.2,length*.16);
+  const postHeight=beamHeight-TILE_ALT;
+  const clearance=parcelSize.width+.85;
   for(const side of [-1,1]) {
     const rail=mesh(pivot,block,preview??trim);
-    rail.position.set(side*1.28,0.55,0);
-    rail.scale.set(0.35,0.45,length);
-    const foot=mesh(pivot,block,preview??trim);
-    const depth=Math.min(1.45,length*.18);
-    foot.position.set(0,-1,side*(length-depth)/2);
-    foot.scale.set(3.7,3,depth);
+    rail.position.set(side*1.28,beamDepth/2+.1,0);
+    rail.scale.set(.35,.32,length);
+    const z=side*(length-depth)/2;
+    const lintel=mesh(pivot,block,preview??steel);
+    lintel.position.z=z;
+    lintel.scale.set(clearance+1.1,beamDepth,depth);
+    for(const sign of [-1,1]) {
+      const post=mesh(pivot,block,preview??trim);
+      post.position.set(sign*(clearance+.48)/2,-postHeight/2,z);
+      post.scale.set(.48,postHeight,depth*.78);
+    }
   }
   const strip=mesh(pivot,film,flow);
   strip.scale.set(2.2,1,Math.max(length*.68,length-2.8));
-  strip.position.y=.44;
+  strip.position.y=beamDepth/2+.04;
   strip.renderOrder=14;
   return {pivot,length};
 }
