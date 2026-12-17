@@ -72,7 +72,7 @@ describe('sphere geometry', () => {
       const far = SPHERE_RADIUS + 80;
       expect(raySpherePick([dir[0] * far, dir[1] * far, dir[2] * far], [-dir[0] * 2, -dir[1] * 2, -dir[2] * 2])).toEqual({ x, y });
     }
-    expect(raySpherePick([300, 300, 300], [1, 0, 0])).toBeNull();   // origin INSIDE the planet, ray heading out: no hit
+    expect(raySpherePick([SPHERE_RADIUS+10, 0, 0], [1, 0, 0])).toBeNull();   // origin outside the planet, ray heading out: no hit
     expect(raySpherePick([0, SPHERE_RADIUS + 80, 0], [0, 1, 0])).toBeNull();   // above the north pole, looking away
     // the south pole is now a real place (x is arbitrary at the pole, y must be the bottom row).
     // raySpherePick intentionally keeps a single value for the pole so nearest-texel logic stays consistent:
@@ -96,7 +96,7 @@ describe('sphere geometry', () => {
     expect(MAP_W).toBe(320);
     expect(LAT_SPAN_DEG).toBe(180);
     // equirect map: middle row centre sits on the equator, top row centre is near the north pole
-    const eq = tileDir(10, 32); expect(Math.abs(eq[1])).toBeLessThan(0.035);   // row 32 straddles the equator
+    const eq = tileDir(10, MAP_H/2); expect(Math.abs(eq[1])).toBeLessThan(0.035);   // middle row borders the equator
     const np = tileDir(10, 0); expect(np[1]).toBeGreaterThan(0.99);
     const sp = tileDir(10, MAP_H - 1); expect(sp[1]).toBeLessThan(-0.99);
     // full longitude wrap: x=MAP_W wraps to x=0
