@@ -1,4 +1,7 @@
 // Three.js stage (v2): a whole-sphere planet with a third-person engineer robot, PBR materials, bloom lighting.
+import { accepts, adjacent, entries, outputs, track } from '../game/logistics';
+import { BELT_SPEED } from '../game/data';
+import type { BeltTile, Direction, Tile } from '../game/types';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -8,14 +11,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { MAP_W, MAP_H, DIRS, ITEMS, START_X, START_Y, WALK_SPEED, FLIGHT_TIERS } from '../game/index';
 import {
   tileDir as _tileDir, tilePoint as _tilePoint, tileQuat as _tileQuat, beltQuat as _beltQuat, tileBasis as _tileBasis,
-  raySpherePick, sphericalLerp, SPHERE_RADIUS,
+  raySpherePick, SPHERE_RADIUS,
 } from '../geo/sphere';
 import { getBuildingKit, TILE_ALT } from './geoKit';
 import { buildRobot, poseRobot, type RobotModel } from './robot';
 import { getOreKit, type OreId } from './oreKit';
 import { getFarOreGeometry } from './oreLod';
 import { getAnimKit, type RotorPart } from './animKit';
-import { makeBeltDeckGeometry, makeBeltRailGeometry, makeBeltTexture, BELT_TILE } from './beltKit';
+import { buildDeck, makeBeltTexture } from './beltKit';
 
 // Render longitude is mirrored relative to grid x, so grid +x ("east") is screen-right when looking at the planet from outside.
 const SX = (x: number) => MAP_W - 1 - x;
@@ -68,6 +71,7 @@ export class BotCamera {
 }
 
 export interface RenderHints {
+  line?: { x: number; y: number }[];
   hoverTile?: { x: number; y: number } | null; ghostOk?: boolean; showGhost?: boolean;
   selected?: { x: number; y: number } | null;
   ghostType?: string | null;
@@ -95,8 +99,10 @@ export class Stage {
   private matGlow = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   private matVertexOld = new THREE.MeshBasicMaterial({ vertexColors: true });
   private buildingMeshes: THREE.Object3D[] = [];
-  private beltMesh: THREE.InstancedMesh | null = null;
-  private beltRailMesh: THREE.InstancedMesh | null = null;
+  private beltMesh: THREE.Mesh | null = null;
+  private defaultEntry = new Map<BeltTile, Direction>();
+  private ports: { target: Tile; source: Tile; output: boolean }[] = [];
+  private portTimer = 0;
   private beltDeckTex: THREE.CanvasTexture | null = null;
   private beltDeckMat: THREE.MeshStandardMaterial | null = null;
   private windBodyMesh: THREE.InstancedMesh | null = null;
@@ -105,6 +111,7 @@ export class Stage {
   private itemsMesh: THREE.InstancedMesh | null = null;
   private itemDummy = new THREE.Object3D();
   private itemColor = new THREE.Color();
+  private lineRings: THREE.Mesh[] = [];
   private ghostRing!: THREE.Mesh; private ghostTile!: THREE.Mesh; private ghostModel!: THREE.Mesh;
   private selectRing!: THREE.Mesh;
   private particles!: THREE.InstancedMesh;
@@ -434,10 +441,13 @@ export class Stage {
     this.buildingMeshes = [];
     for (const r of this.rotors) { this.scene.remove(r.mesh); r.mesh.dispose(); }
     this.rotors = [];
-    for (const pm of this.portMeshes) { this.scene.remove(pm); pm.dispose(); }
+    for (const pm of this.portMeshes) {
+      this.scene.remove(pm); pm.dispose(); pm.geometry.dispose(); (pm.material as THREE.Material).dispose();
+    }
     this.portMeshes = [];
-    if (this.beltMesh) { this.scene.remove(this.beltMesh); this.beltMesh.dispose(); this.beltMesh = null; }
-    if (this.beltRailMesh) { this.scene.remove(this.beltRailMesh); this.beltRailMesh.dispose(); this.beltRailMesh = null; }
+    this.ports = [];
+    this.defaultEntry.clear();
+    if (this.beltMesh) { this.scene.remove(this.beltMesh); this.beltMesh.geometry.dispose(); this.beltMesh = null; }
     if (this.windBodyMesh) { this.scene.remove(this.windBodyMesh); this.windBodyMesh.dispose(); this.windBodyMesh = null; }
     if (this.windBladeMesh) { this.scene.remove(this.windBladeMesh); this.windBladeMesh.dispose(); this.windBladeMesh = null; }
     this.windTiles = [];
@@ -485,40 +495,29 @@ export class Stage {
     }
 
 
-    // ---- conveyor port markers: glowing socket + arrow where a belt meets a machine (cyan = input, amber = output) ----
-    {
-      const machineTypes = new Set(['miner', 'smelter', 'assembler', 'lab', 'ejector']);
-      const ins: { x: number; y: number; dir: number }[] = [];
-      const outs: { x: number; y: number; dir: number }[] = [];
-      for (const k in state.tiles) {
-        const t = state.tiles[k]; if (!machineTypes.has(t.type)) continue;
-        for (let dir = 0; dir < 4; dir++) {
-          const nb = nbTile(t.x, t.y, dir); if (!nb) continue;
-          const node = state.tiles[nb.x + ',' + nb.y]; if (!node) continue;
-          if (node.type === 'belt') {
-            if (node.dir === (dir + 2) % 4) ins.push({ x: t.x, y: t.y, dir }); else outs.push({ x: t.x, y: t.y, dir });
-          } else if (node.type === 'depot' || node.type === 'ejector') {
-            outs.push({ x: t.x, y: t.y, dir });
-          }
-        }
+    const sockets: { x: number; y: number; dir: number }[] = [];
+    for (const t of Object.values(state.tiles) as Tile[]) {
+      if (!('inbuf' in t) && t.type !== 'depot') continue;
+      for (let dir = 0; dir < 4; dir++) {
+        const n = adjacent(state, t, dir);
+        if (!n) continue;
+        const input = n.type === 'belt' && n.dir === (dir + 2) % 4;
+        if (!input && !outputs(state, t).length) continue;
+        if (n.type !== 'belt' && n.type !== 'depot' && !('inbuf' in n)) continue;
+        sockets.push({ x: t.x, y: t.y, dir });
+        this.ports.push({ target: input ? t : n, source: input ? n : t, output: !input });
       }
-      const portGeo = makePortGeometry();
-      const mkPorts = (list: { x: number; y: number; dir: number }[], color: number) => {
-        if (!list.length) return;
-        const mesh = new THREE.InstancedMesh(portGeo, new THREE.MeshBasicMaterial({ color, toneMapped: false, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending }), list.length);
-        mesh.frustumCulled = false; mesh.renderOrder = 6;
-        list.forEach((p, i) => {
-          const c = tilePoint(p.x, p.y, TILE_ALT + 0.9);
-          const qq = beltQuat(p.x, p.y, p.dir);
-          dummy.position.set(c[0], c[1], c[2]); dummy.quaternion.set(qq[0], qq[1], qq[2], qq[3]);
-          dummy.scale.set(BSCALE, BSCALE, BSCALE);
-          dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix);
-        });
-        mesh.instanceMatrix.needsUpdate = true;
-        this.scene.add(mesh); this.portMeshes.push(mesh);
-      };
-      mkPorts(ins, 0x4fe4ff);
-      mkPorts(outs, 0xffb347);
+    }
+    if (sockets.length) {
+      const mesh = new THREE.InstancedMesh(makePortGeometry(), new THREE.MeshBasicMaterial({ toneMapped: false }), sockets.length);
+      mesh.frustumCulled = false;
+      sockets.forEach((p, i) => {
+        dummy.position.fromArray(tilePoint(p.x, p.y, TILE_ALT + 0.9));
+        dummy.quaternion.fromArray(beltQuat(p.x, p.y, p.dir));
+        dummy.scale.setScalar(BSCALE);
+        dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix);
+      });
+      this.scene.add(mesh); this.portMeshes.push(mesh); this.portTimer = 0;
     }
     if (belts.length) {
       // seamless full-tile decks with a flowing chevron texture (beltKit) — no gaps between neighbouring tiles
@@ -526,21 +525,9 @@ export class Stage {
         this.beltDeckTex = makeBeltTexture();
         this.beltDeckMat = new THREE.MeshStandardMaterial({ map: this.beltDeckTex, emissiveMap: this.beltDeckTex, emissive: new THREE.Color(0x3f7f9e), emissiveIntensity: 0.85, roughness: 0.55, metalness: 0.25, envMapIntensity: 0.4, side: THREE.DoubleSide });
       }
-      const deckGeo = makeBeltDeckGeometry();
-      const deck = new THREE.InstancedMesh(deckGeo, this.beltDeckMat, belts.length);
-      deck.frustumCulled = false; deck.renderOrder = 1;
-      const rails = new THREE.InstancedMesh(makeBeltRailGeometry(), this.matBody, belts.length);
-      rails.frustumCulled = false;
-      belts.forEach((b, i) => {
-        const p = tilePoint(b.x, b.y, TILE_ALT + 0.02);
-        dummy.position.set(p[0], p[1], p[2]);
-        const qq = beltQuat(b.x, b.y, b.dir);
-        dummy.quaternion.set(qq[0], qq[1], qq[2], qq[3]);
-        dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-        deck.setMatrixAt(i, dummy.matrix); rails.setMatrixAt(i, dummy.matrix);
-      });
-      deck.instanceMatrix.needsUpdate = true; rails.instanceMatrix.needsUpdate = true;
-      this.scene.add(deck); this.scene.add(rails); this.beltMesh = deck; this.beltRailMesh = rails;
+      for (const b of belts) this.defaultEntry.set(b, entries(state, b)[0]);
+      this.beltMesh = new THREE.Mesh(buildDeck(state, belts), this.beltDeckMat);
+      this.scene.add(this.beltMesh);
     }
     if (this.windTiles.length) {
       this.windBodyMesh = addInstanced(this.kit.bodies['wind'], this.windTiles, this.matBody);
@@ -553,7 +540,19 @@ export class Stage {
 
   private updateWeather(state: any, dt: number) {
     this.clock += dt;
-    if (this.beltDeckTex) { this.beltDeckTex.offset.y -= dt * 1.5; }   // 1.5 tiles/s matches the sim belt speed
+    if (this.beltDeckTex) this.beltDeckTex.offset.y = -(state.time * BELT_SPEED % 1);
+    this.portTimer -= dt;
+    const ports = this.portMeshes[0];
+    if (ports && this.portTimer <= 0) {
+      this.portTimer = 0.2;
+      this.ports.forEach(({ source, target, output }, i) => {
+        const ok = target.type === 'belt' || (source.type === 'belt'
+          ? accepts(target, source.items[0]?.id)
+          : outputs(state, source).some(id => accepts(target, id)));
+        ports.setColorAt(i, this.itemColor.setHex(!ok ? 0xff475b : output ? 0xffb347 : 0x4fe4ff));
+      });
+      if (ports.instanceColor) ports.instanceColor.needsUpdate = true;
+    }
     if (this.clouds) this.clouds.rotation.y += dt * 0.004;
     if (this.windBladeMesh && this.windTiles.length) {
       const M = new THREE.Matrix4(), T = new THREE.Matrix4(), R = new THREE.Matrix4(), H = new THREE.Matrix4(), Rz = new THREE.Matrix4(), S = new THREE.Matrix4();
@@ -603,15 +602,12 @@ export class Stage {
       for (const k in state.tiles) {
         const t = state.tiles[k];
         if (t.type !== 'belt') continue;
-        const d = DIRS[t.dir] || DIRS[0];
-        const nx = t.x + d[0], ny = t.y + d[1];
-        const wx = ((nx % MAP_W) + MAP_W) % MAP_W;
-        const a = tilePoint(t.x, t.y, ITEM_ALT);
-        const b = tilePoint(wx, ny, ITEM_ALT);
         for (const it of t.items) {
           if (n >= 800) break;
           const p = Math.max(0, Math.min(1, it.p));
-          const pos = sphericalLerp(a, b, p);
+          const from = DIRS[it.from] && it.from !== t.dir ? it.from : this.defaultEntry.get(t)!;
+          const path = track(t, from, p);
+          const pos = tilePoint(path.x, path.y, ITEM_ALT);
           this.itemDummy.position.set(pos[0], pos[1], pos[2]);
           this.itemDummy.rotation.set(this.clock * 0.8, this.clock * 1.4 + n, 0.35);
           this.itemDummy.scale.set(1, 1, 1); this.itemDummy.updateMatrix();
@@ -990,6 +986,20 @@ export class Stage {
   render(state: any, dt: number, view?: RenderHints) {
     this.time += dt;
     this.sync(state);
+    const line = view?.line ?? [];
+    while (this.lineRings.length < line.length - 1) {
+      const ring = this.ghostRing.clone();
+      this.scene.add(ring);
+      this.lineRings.push(ring);
+    }
+    this.lineRings.forEach((ring, i) => {
+      const cell = line[i + 1];
+      ring.visible = !!cell && !!view?.showGhost;
+      if (cell) {
+        ring.position.fromArray(tilePoint(cell.x, cell.y, 1.5));
+        ring.quaternion.fromArray(tileQuat(cell.x, cell.y));
+      }
+    });
     if (view) { this.setGhost(view.hoverTile ?? null, view.ghostOk ?? false, view.showGhost ?? false, view.ghostType ?? null); this.setSelected(view.selected ?? null); }
     this.updateWeather(state, dt);
     if (this.mode === 'planet') {

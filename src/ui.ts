@@ -4,9 +4,18 @@ import {
   unlocked, powerStats, canResearch, summarize, FLIGHT_TIERS, HAND_RECIPES, handcraftInfo,
 } from './index-reexports';
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary } from './index-reexports';
+import { getMap } from './game/sim';
+import { accepts, adjacent } from './game/logistics';
+import { diagnose, production } from './game/production';
+import type { BuildMode } from './game/construction';
 import { buildingIcon, itemIcon, tinyItemIcon } from './iconKit';
 
 export interface UIInfo {
+  mode: BuildMode;
+  anchor: { x: number; y: number } | null;
+  count: number;
+  reason: string;
+  copied: RecipeId | null;
   buildMode: BuildingId | null;
   beltDir: number;
   selected: { x: number; y: number } | null;
@@ -38,7 +47,7 @@ function costChips(cost: Partial<Record<ItemId, number>>, inv: Partial<Record<It
   }).join('');
 }
 
-type Panel = 'tech' | 'inv' | 'menu' | 'save' | 'help' | 'victory' | 'bag' | null;
+type Panel = 'stats' | 'tech' | 'inv' | 'menu' | 'save' | 'help' | 'victory' | 'bag' | null;
 
 export class UI {
   root: HTMLElement;
@@ -55,6 +64,7 @@ export class UI {
     root.innerHTML = `
       <div id="topbar"></div>
       <div id="guide"></div>
+      <div id="plan" class="hidden"></div>
       <div id="inspector"></div>
       <div id="buildbar"></div>
       <div id="toast"></div>
@@ -125,11 +135,12 @@ export class UI {
         <button class="pill sail" data-action="toggle-dyson" title="星茧视图">☀ ${sails}<em>/${SAIL_GOAL}</em></button>
       </div>
       <div class="topbtns">
+        <button class="tbtn" data-action="panel" data-panel="stats" title="生产统计" aria-label="生产统计"><span class="chart-icon"></span></button>
         <button class="tbtn ${canAny && !active ? 'pulse' : ''}" data-action="panel" data-panel="tech" title="科技研究">⚛</button>
         <button class="tbtn" data-action="panel" data-panel="bag" title="背包 · 合成">🎒</button>
         <button class="tbtn" data-action="panel" data-panel="menu" title="菜单">☰</button>
       </div>`;
-    if (this.top.innerHTML !== topHtml) this.top.innerHTML = topHtml;
+    if (this.lastHtmlSig !== topHtml) { this.lastHtmlSig = topHtml; this.top.innerHTML = topHtml; }
     this.top.classList.toggle('hidden', info.dysonMode);
     const de = this.root.querySelector('#dyson-exit') as HTMLElement;
     de.classList.toggle('hidden', !info.dysonMode);
@@ -172,12 +183,33 @@ export class UI {
     const g = info.dysonMode ? '星茧视图 · 点击左上角 🪐 返回星球' : info.buildMode === 'belt'
       ? '按住并拖动铺传送带 · 点方向键切换朝向 · 松手结束'
       : info.guide;
-    const dirs = info.buildMode && !info.dysonMode
-      ? '<span class="dirs">' + (info.buildMode === 'belt' ? [0, 1, 2, 3].map(d => '<button data-action="dir-button" data-id="' + d + '" class="' + (info.beltDir === d ? 'on' : '') + '">' + DIR_NAMES[d] + '</button>').join('') : '') + '<button data-action="cancel-build" class="x">✕</button></span>'
-      : '';
-    const guideHtml = info.dysonMode ? '' : '<span class="gt">' + esc(g) + '</span>' + dirs;
-    if (this.guideEl.innerHTML !== guideHtml) this.guideEl.innerHTML = guideHtml;
+    const building = info.buildMode && !info.dysonMode;
+    const arrows = (action: string) => DIR_NAMES.map((name, d) =>
+      '<button data-action="' + action + '" data-id="' + d + '" class="' + (action === 'dir-button' && d === info.beltDir ? 'on' : '') + '">' + name + '</button>').join('');
+    const modes = ['direct', 'precise', 'batch'].map((m, i) =>
+      '<button class="mode ' + (info.mode === m ? 'on' : '') + '" data-action="place-mode" data-id="' + m + '">' + ['直接','精确','批量'][i] + '</button>').join('');
+    const batch = info.mode === 'batch';
+    const guideHtml = building ? '<span class="dirs">' + modes +
+      (batch || info.buildMode === 'belt' ? arrows('dir-button') : '') +
+      '<button data-action="cancel-build" class="x" title="退出建造">✕</button></span>' : '<span class="gt">' + esc(g) + '</span>';
+    if (this.guideEl.dataset.sig !== guideHtml) { this.guideEl.dataset.sig = guideHtml; this.guideEl.innerHTML = guideHtml; }
     this.guideEl.classList.toggle('hidden', info.dysonMode || !g);
+    this.guideEl.classList.toggle('placing', !!building);
+    const plan = this.root.querySelector<HTMLElement>('#plan')!;
+    const show = !!building && info.mode !== 'direct';
+    plan.classList.toggle('hidden', !show);
+    if (show) {
+      const a = info.anchor;
+      const controls = '<div class="dirs">' +
+        (batch ? '<button data-action="quantity" data-id="-1">−</button><b>' + info.count + '</b><button data-action="quantity" data-id="1">+</button>' : '') +
+        (a ? arrows('nudge') + '<button class="mode" data-action="clear-plan">取消</button><button class="mode on" data-action="confirm-line"' + (info.reason ? ' disabled' : '') + '>确认</button>' : '') + '</div>';
+      if (plan.dataset.sig !== controls) {
+        plan.dataset.sig = controls;
+        plan.innerHTML = '<span></span>' + controls;
+      }
+      plan.firstElementChild!.textContent = info.reason || (a ? '起点 ' + a.x + ',' + a.y : '选择' + (batch ? '起点' : '位置'));
+      plan.classList.toggle('blocked', !!info.reason);
+    }
 
     // ---- buildbar: compact icon tiles; costs only in a tooltip row for the selected/affordable state ----
     // The skeleton is built once; per-frame updates only patch classes / badge / cost line.
@@ -209,7 +241,8 @@ export class UI {
     const gtTxt = info.buildMode ? BUILDINGS[info.buildMode].hint : '选一个建筑放置 · 传送带按住拖动';
     if (gtEl && gtEl.textContent !== gtTxt) gtEl.textContent = gtTxt;
     const costEl = this.buildbar.querySelector('.bb-costline') as HTMLElement | null;
-    const costHtml = info.buildMode ? costLine(BUILDINGS[info.buildMode].cost, inv) : '';
+    const total = info.buildMode ? Object.fromEntries(Object.entries(BUILDINGS[info.buildMode].cost).map(([k, n]) => [k, n * (batch ? info.count : 1)])) : {};
+    const costHtml = info.buildMode ? costLine(total, inv) : '';
     if (costEl && costEl.innerHTML !== costHtml) costEl.innerHTML = costHtml;
     this.buildbar.classList.toggle('hidden', info.dysonMode);
 
@@ -222,12 +255,13 @@ export class UI {
     // the tech panel patches its own DOM in place; other panels are static while open (no rebuild → buttons stay clickable)
     if (this.panel === 'tech') this.patchTech(state);
     if (this.panel === 'bag') this.patchBag(state);
+    if (this.panel === 'stats') this.patchStats(state);
   }
 
   private inspectorKey = '';
   private renderInspector(state: GameState, t: Tile, info: UIInfo, ps: { supply: number; demand: number; eff: number }) {
     const b = BUILDINGS[t.type as BuildingId];
-    const key = t.type + ':' + t.x + ',' + t.y;
+    const key = [t.type, t.x, t.y, 'recipe' in t && t.recipe, state.done.length, info.copied].join(':');
     let html = '';
     // dynamic fields are marked with data-dyn and updated in place (avoids rebuilding buttons every 0.2 s)
     if (t.type === 'belt') {
@@ -256,27 +290,39 @@ export class UI {
         return '<button class="rbtn ' + (mt.recipe === id ? 'sel ' : '') + (ok ? '' : 'locked ') + '" data-action="recipe" data-id="' + id + '"' + (ok ? '' : ' disabled') + '>' +
           Object.entries(r.out).map(([k]) => tinyItemIcon(k as ItemId)).join('') + esc(r.name) + (ok ? '' : ' 🔒') + '</button>';
       }).join('');
+      const paste = info.copied && RECIPES[info.copied].building === t.type && info.copied !== mt.recipe;
+      const tools = (rec ? '<button class="btn" data-action="copy-recipe">复制配方</button>' : '') +
+        (paste ? '<button class="btn good" data-action="paste-recipe">粘贴' + RECIPES[info.copied!].name + '</button>' : '');
       html = '<div class="recipes">' + btns + '</div>' +
         (rec ? '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">等待原料</span><span data-dyn="out">产出 —</span></div><div class="ins-row sub"><span data-dyn="in">进料 —</span></div>' : '') +
-        '<div class="ins-actions"><button class="btn" data-action="collect">👐 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
+        '<div class="ins-actions">' + tools + '<button class="btn" data-action="collect">👐 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     }
     const head = '<div class="ins-card"><div class="ins-head"><span class="ins-ic">' + buildingIcon(t.type as BuildingId) + '</span><span class="ins-name">' + esc(b.name) + '</span><span class="ins-pos">' + t.x + ',' + t.y + '</span></div>';
     if (this.inspectorKey !== key || !this.inspectorWrap.querySelector('.ins-card')) {
       this.inspectorKey = key;
-      this.inspectorWrap.innerHTML = head + html + '</div>';
+      this.inspectorWrap.innerHTML = head + '<div class="diagnosis" data-dyn="hint"></div>' + html + '</div>';
     }
     // update dynamic text
     const set = (dyn: string, text: string) => { const el = this.inspectorWrap.querySelector('[data-dyn="' + dyn + '"]') as HTMLElement | null; if (el && el.textContent !== text) el.textContent = text; };
-    const inv = state.inv;
+    if ('inbuf' in t) {
+      const status = diagnose(t, getMap(state), ps.eff);
+      set('state', status.label + ' · ' + Math.floor(t.progress * 100) + '%');
+      set('hint', status.code === 'noRecipe' ? status.label + ' · ' + status.hint : status.hint);
+    } else if (t.type === 'belt') {
+      const next = adjacent(state, t, t.dir);
+      const id = t.items[0]?.id;
+      set('hint', !next ? '末端悬空 · 接入下一格或货栈' : next.type === 'belt' ?
+        (next.dir === (t.dir + 2) % 4 ? '相向传送带 · 旋转其中一段' : '') :
+        (!accepts(next, id) ? '下游不接收' + (id ? ITEMS[id]?.name : '来料') + ' · 检查配方与容量' : ''));
+    } else if (t.type === 'depot') set('b0', String(t.count));
     if (t.type === 'miner') {
       const p = Math.round(t.progress * 100);
       const bar = this.inspectorWrap.querySelector('[data-dyn="bar"]') as HTMLElement | null; if (bar) bar.style.width = p + '%';
-      set('state', (t.working ? '开采中' : (ps.eff < 1 ? '电力不足' : '等待出料')) + ' · ' + p + '%');
       set('out', '出货 ' + Object.entries(t.outbuf).map(([k, n]) => ITEMS[k as ItemId].name + ' ' + n).join(' '));
     } else if (t.type === 'ejector') {
       const p = Math.round((t.progress || 0) * 100);
       const bar = this.inspectorWrap.querySelector('[data-dyn="bar"]') as HTMLElement | null; if (bar) bar.style.width = p + '%';
-      set('in', '太阳帆 ' + (t.inbuf.solar_sail || 0) + ' / 40'); set('state', t.working ? '弹射中' : ((t.inbuf.solar_sail || 0) >= 40 ? '已装满' : '等待太阳帆'));
+      set('in', '太阳帆 ' + (t.inbuf.solar_sail || 0) + ' / 40');
       set('bag', '背包 ' + (state.inv.solar_sail || 0) + ' 枚');
     } else if (t.type === 'belt') {
       const el = this.inspectorWrap.querySelector('[data-dyn="b0"]'); if (el) el.textContent = String(t.items.length);
@@ -285,7 +331,6 @@ export class UI {
       const mt = t as any; const rec = mt.recipe ? RECIPES[mt.recipe as RecipeId] : null;
       const p = Math.round((mt.progress || 0) * 100);
       const bar = this.inspectorWrap.querySelector('[data-dyn="bar"]') as HTMLElement | null; if (bar) bar.style.width = p + '%';
-      set('state', mt.working ? '生产中' + p + '%' : (ps.eff < 1 ? '电力不足' : '等待原料'));
       const outTxt = Object.entries(mt.outbuf).filter(([, n]) => (n as number) > 0).map(([k, n]) => ITEMS[k as ItemId].name + ' ×' + n).join(' · ');
       set('out', '产出：' + (outTxt || '—'));
       if (rec) set('in', '进料：' + Object.entries(rec.in).map(([k, n]) => ITEMS[k as ItemId].name + ' ' + (mt.inbuf[k as ItemId] || 0) + '/' + n).join(' · '));
@@ -303,6 +348,7 @@ export class UI {
     if (!p) { this.modal.innerHTML = ''; return; }
     let html = '';
     if (p === 'tech') html = this.techHtml(state);
+    else if (p === 'stats') html = '<div class="sheet modal-sheet"><div class="sheet-head"><h2>生产统计</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body production"><div id="rates"></div><div id="issues"></div></div></div>';
     else if (p === 'inv') html = this.invHtml(state, info);
     else if (p === 'bag') html = this.bagHtml(state, info);
     else if (p === 'menu') html = this.menuHtml(state, info);
@@ -311,11 +357,44 @@ export class UI {
     else if (p === 'victory') html = this.victoryHtml(state);
     if (p === 'tech' && this.modal.querySelector('.tech-list')) { this.patchTech(state); return; }
     this.modal.innerHTML = html;
+    if (p === 'stats') this.patchStats(state);
   }
 
   lastState: GameState | null = null;
   updateState(state: GameState, info: UIInfo) { this.lastState = state; this.info = info; this.update(state, info); }
   haptic() { try { if (navigator.vibrate) navigator.vibrate(8); } catch { /* */ } }
+
+  private patchStats(state: GameState) {
+    const rates = this.modal.querySelector<HTMLElement>('#rates')!;
+    const issues = this.modal.querySelector<HTMLElement>('#issues')!;
+    const { seconds, rows } = production(state);
+    const max = Math.max(1, ...rows.map(r => Math.max(r.made, r.used)));
+    const row = (name: string, made: number, used: number, stored: number) =>
+      '<div class="rate"><span>' + name + '</span><span style="--pct:' + made / max * 100 + '%">' + fmt(made) +
+      '</span><span style="--pct:' + used / max * 100 + '%">' + fmt(used) + '</span><span>' + fmt(stored) + '</span></div>';
+    const html = '<p>工厂 · 件 / 分　' + (seconds < 60 ? '采样 ' + Math.floor(seconds) + ' 秒，按分钟估算' : '最近 60 秒') + '</p>' +
+      '<div class="rate heading"><span>物品</span><span>产出</span><span>消耗</span><span>入库</span></div>' +
+      (rows.map(r => row(tinyItemIcon(r.id) + esc(ITEMS[r.id].name), r.made, r.used, r.stored)).join('') || '<p>暂无生产记录</p>');
+    if (rates.dataset.sig !== html) { rates.dataset.sig = html; rates.innerHTML = html; }
+    const groups = new Map<string, { label: string; hint: string; t: Tile; count: number }>();
+    const ps = powerStats(state);
+    const map = getMap(state);
+    for (const t of Object.values(state.tiles)) {
+      if (!('inbuf' in t)) continue;
+      const d = diagnose(t, map, ps.eff);
+      if (d.code === 'running') continue;
+      const k = t.type + d.code + d.hint;
+      const group = groups.get(k);
+      if (group) group.count++;
+      else groups.set(k, { label: d.label, hint: d.hint, t, count: 1 });
+    }
+    const list = Array.from(groups.values()).sort((a, b) => b.count - a.count);
+    const problemHtml = '<p>当前瓶颈 · 电网 ' + ps.supply + ' / ' + ps.demand + ' kW</p>' +
+      (list.map(({ label, hint, t, count }) => '<button data-action="inspect-issue" data-id="' + t.x + ',' + t.y +
+        '"><b>' + BUILDINGS[t.type].short + ' ×' + count + ' · ' + label + '</b><span>' + esc(hint) +
+        '</span><em>' + t.x + ',' + t.y + ' ›</em></button>').join('') || '暂无停机或降速');
+    if (issues.dataset.sig !== problemHtml) { issues.dataset.sig = problemHtml; issues.innerHTML = problemHtml; }
+  }
 
   private techHtml(state: GameState): string {
     const inv = state.inv; const u = unlocked(state);

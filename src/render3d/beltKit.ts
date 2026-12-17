@@ -1,54 +1,34 @@
-// Seamless conveyor-belt tiles: one flat textured deck per tile (full tile footprint, no gaps) + steel side rails.
-// The deck texture is a flowing chevron pattern; stage.ts animates texture.offset.y every frame toward travel direction.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { SPHERE_RADIUS } from '../geo/sphere';
+import { tilePoint } from '../geo/sphere';
 import { MAP_W } from '../game/data';
+import { entries, track } from '../game/logistics';
+import type { GameState, BeltTile } from '../game/types';
+import { TILE_ALT } from './geoKit';
 
-/** World-space arc length of one tile along a meridian (also the equatorial east-west arc). */
-export const BELT_TILE = (Math.PI * 2 * SPHERE_RADIUS) / MAP_W;   // ≈ 20.6 units
-const HALF = BELT_TILE * 0.5 + 0.09;                                // slight overlap so neighbouring decks meet seamlessly
-
-function paint(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
-  const gg = g.index ? g.toNonIndexed() : g;
-  const c = new THREE.Color(hex); const n = gg.attributes.position.count; const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
-  gg.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  if (!gg.attributes.uv) gg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
-  return gg;
-}
-
-/** Flat deck quad at y=0, local +Z = travel direction, UV: u across (x), v along travel (v increases with +Z). */
-export function makeBeltDeckGeometry(): THREE.BufferGeometry {
+// Project the deck and its textured rails onto the same spherical path as the cargo.
+export function buildDeck(state: GameState, belts: BeltTile[]) {
+  const pos: number[] = [], uv: number[] = [], index: number[] = [];
+  for (const b of belts) {
+    entries(state, b).forEach((from, layer) => {
+      const segments = (from + 2) % 4 === b.dir ? 3 : 10;
+      for (let i = 0; i <= segments; i++) {
+        const p = i / segments;
+        const { x, y, dx, dy } = track(b, from, p);
+        const base = pos.length / 3;
+        for (const side of [-1, 1]) {
+          const offset = side * 0.32;
+          pos.push(...tilePoint(MAP_W - 1 - (x - dy * offset), y + dx * offset, TILE_ALT + 0.1 + layer * 0.055));
+          uv.push((side + 1) / 2, p);
+        }
+        if (i) index.push(base - 2, base - 1, base, base, base - 1, base + 1);
+      }
+    });
+  }
   const g = new THREE.BufferGeometry();
-  const pos = new Float32Array([-HALF, 0, -HALF,  HALF, 0, -HALF,  HALF, 0, HALF,  -HALF, 0, -HALF,  HALF, 0, HALF,  -HALF, 0, HALF]);
-  const uv = new Float32Array([0, 0,  1, 0,  1, 1,  0, 0,  1, 1,  0, 1]);
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
   g.computeVertexNormals();
-  g.computeBoundingSphere();
-  return g;
-}
-
-/** Low side rails that visually tie adjacent belt tiles together. */
-export function makeBeltRailGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const railX = HALF - 0.55;
-  for (const s of [-1, 1]) {
-    const r = new THREE.BoxGeometry(1.0, 0.62, BELT_TILE + 0.3);
-    r.translate(s * railX, 0.3, 0);
-    parts.push(paint(r, s < 0 ? 0x5e7d9c : 0x53708d));
-    const cap = new THREE.BoxGeometry(1.25, 0.16, BELT_TILE + 0.34);
-    cap.translate(s * railX, 0.63, 0);
-    parts.push(paint(cap, 0x93b9d6));
-  }
-  // cross ties at the tile boundary (pairs across tiles make a continuous ladder)
-  for (const z of [-BELT_TILE / 2, BELT_TILE / 2]) {
-    const t = new THREE.BoxGeometry(railX * 2, 0.22, 0.75); t.translate(0, 0.05, z);
-    parts.push(paint(t, 0x36536e));
-  }
-  const g = mergeGeometries(parts, false)!;
-  g.computeVertexNormals(); g.computeBoundingSphere();
   return g;
 }
 

@@ -7,7 +7,6 @@ import {
   EJECTOR_CAP,
   HAND_RECIPES,
   ITEMS,
-  MACHINE_IN_CAP,
   MACHINE_OUT_CAP,
   MAP_H,
   MAP_W,
@@ -19,6 +18,8 @@ import {
   TECHS,
   TECH_REQUIRES,
 } from './data.js';
+import { accepts } from './logistics.js';
+import { machineStatus, record, startWindow } from './production.js';
 import { generateMap } from './mapgen.js';
 export { generateMap } from './mapgen.js';
 import type {
@@ -301,22 +302,16 @@ function outbufCount(tile: MachineTile): number {
 
 /** Accept one item into a tile from a belt or another machine. */
 function acceptItem(state: GameState, tile: Tile, id: ItemId): boolean {
+  if (!accepts(tile, id)) return false;
   if (tile.type === 'depot') {
     state.inv[id] = (state.inv[id] ?? 0) + 1;
     tile.count += 1;
     tile.pulse = 1;
     state.stats.delivered += 1;
+    record(state, 'stored', id);
     return true;
   }
-  if (tile.type === 'ejector') {
-    if (id !== 'solar_sail' || (tile.inbuf.solar_sail ?? 0) >= EJECTOR_CAP) return false;
-    tile.inbuf.solar_sail = (tile.inbuf.solar_sail ?? 0) + 1;
-    return true;
-  }
-  if (!('recipe' in tile)) return false;
-  const recipe = tile.recipe ? RECIPES[tile.recipe] : null;
-  if (!recipe || !(recipe.in[id] && recipe.in[id] > 0)) return false;
-  if ((tile.inbuf[id] ?? 0) >= MACHINE_IN_CAP) return false;
+  if (!('inbuf' in tile)) return false;
   tile.inbuf[id] = (tile.inbuf[id] ?? 0) + 1;
   return true;
 }
@@ -337,8 +332,8 @@ function updateBelts(state: GameState, dt: number): void {
       if (nextPosition) {
         const next = state.tiles[key(nextPosition.x, nextPosition.y)];
         if (next?.type === 'belt') {
-          if (!next.items.some((item) => item.p < BELT_GAP)) {
-            next.items.push({ id: front.id, p: 0 });
+          if (next.dir !== (belt.dir + 2) % 4 && !next.items.some((item) => item.p < BELT_GAP)) {
+            next.items.push({ id: front.id, p: 0, from: (belt.dir + 2) % 4 as Direction });
             accepted = true;
           }
         } else if (next) {
@@ -357,13 +352,13 @@ function updateBelts(state: GameState, dt: number): void {
   }
 }
 
-function tryPushTo(state: GameState, source: MachineTile, next: Tile, id: ItemId): boolean {
+function tryPushTo(state: GameState, source: MachineTile, next: Tile, id: ItemId, dir: number): boolean {
   if (next.type === 'belt') {
     const forward = neighbor(next.x, next.y, next.dir);
     // A belt pointing back into its source machine is an input, not an output.
     if (forward && forward.x === source.x && forward.y === source.y) return false;
     if (next.items.some((item) => item.p < BELT_GAP)) return false;
-    next.items.push({ id, p: 0 });
+    next.items.push({ id, p: 0, from: (dir + 2) % 4 as Direction });
     return true;
   }
   if (next.type === 'depot' || next.type === 'ejector') return acceptItem(state, next, id);
@@ -381,7 +376,7 @@ function pushOutputs(state: GameState, tile: MachineTile): void {
       if (!nextPosition) continue;
       const next = state.tiles[key(nextPosition.x, nextPosition.y)];
       if (!next) continue;
-      if (tryPushTo(state, tile, next, item)) {
+      if (tryPushTo(state, tile, next, item, dir)) {
         tile.outbuf[item] = (tile.outbuf[item] ?? 0) - 1;
         break;
       }
@@ -390,20 +385,20 @@ function pushOutputs(state: GameState, tile: MachineTile): void {
 }
 
 function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: number, map: GeneratedMap): void {
+  const status = machineStatus(tile, map, eff);
+  tile.working = status === 'running' || status === 'slow';
+  if (!tile.working) {
+    if (tile.type !== 'ejector') pushOutputs(state, tile);
+    return;
+  }
   if (tile.type === 'miner') {
-    const ore = map.res[tile.y * MAP_W + tile.x];
-    if (!ore) { tile.working = false; return; }
-    if (outbufCount(tile) + 1 > MACHINE_OUT_CAP) {
-      tile.working = false;
-      pushOutputs(state, tile);
-      return;
-    }
-    tile.working = eff > 0;
+    const ore = map.res[tile.y * MAP_W + tile.x]!;
     if (eff > 0) {
       tile.progress += dt * eff / MINER_TIME;
       while (tile.progress >= 1) {
         tile.progress -= 1;
         tile.outbuf[ore] = (tile.outbuf[ore] ?? 0) + 1;
+        record(state, 'made', ore);
       }
     }
     pushOutputs(state, tile);
@@ -413,18 +408,7 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
   if (tile.type === 'smelter' || tile.type === 'assembler' || tile.type === 'lab') {
     const recipe = tile.recipe ? RECIPES[tile.recipe] : null;
     if (!recipe) { tile.working = false; return; }
-    let canRun = true;
-    for (const item of Object.keys(recipe.in) as ItemId[]) {
-      if ((tile.inbuf[item] ?? 0) < (recipe.in[item] ?? 0)) { canRun = false; break; }
-    }
-    let outputAdded = 0;
-    for (const item of Object.keys(recipe.out) as ItemId[]) outputAdded += recipe.out[item] ?? 0;
-    if (!canRun || outbufCount(tile) + outputAdded > MACHINE_OUT_CAP) {
-      tile.working = false;
-      pushOutputs(state, tile);
-      return;
-    }
-    tile.working = eff > 0;
+    const outputAdded = Object.values(recipe.out).reduce((sum, n) => sum + n, 0);
     if (eff > 0) {
       tile.progress += dt * eff / recipe.time;
       while (tile.progress >= 1) {
@@ -436,9 +420,11 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
         if (!canRunNow || outbufCount(tile) + outputAdded > MACHINE_OUT_CAP) break;
         for (const item of Object.keys(recipe.in) as ItemId[]) {
           tile.inbuf[item] = (tile.inbuf[item] ?? 0) - (recipe.in[item] ?? 0);
+          record(state, 'used', item, recipe.in[item]);
         }
         for (const item of Object.keys(recipe.out) as ItemId[]) {
           tile.outbuf[item] = (tile.outbuf[item] ?? 0) + (recipe.out[item] ?? 0);
+          record(state, 'made', item, recipe.out[item]);
         }
       }
     }
@@ -458,6 +444,7 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
         tile.inbuf.solar_sail = (tile.inbuf.solar_sail ?? 0) - 1;
         state.dyson.sails += 1;
         state.stats.launched += 1;
+        record(state, 'used', 'solar_sail');
         state.events.push({ kind: 'launch', x: tile.x, y: tile.y });
         if (state.dyson.sails >= SAIL_GOAL && !state.flags.victory) {
           state.flags.victory = true;
@@ -486,6 +473,7 @@ export function loadEjector(state: GameState, x: number, y: number, count = 1): 
 export function tick(state: GameState, dt: number): void {
   if (!Array.isArray(state.events)) state.events = [];
   if (!(dt > 0) || !Number.isFinite(dt)) return;
+  startWindow(state);
   state.time += dt;
   const map = getMap(state);
   const eff = powerStats(state).eff;

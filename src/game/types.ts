@@ -69,6 +69,7 @@ export interface BuildingDef {
 export interface BeltItem {
   id: ItemId;
   p: number;
+  from?: Direction; // side of entry, including side feeds at junctions
 }
 
 interface TileBase {
@@ -153,6 +154,7 @@ export interface GameState {
   dyson: { sails: number };
   flags: { victory: boolean; victoryAt: number | null; tutorial: boolean };
   stats: { placed: number; removed: number; delivered: number; launched: number };
+  milestones?: { iron?: boolean; circuit?: boolean; ironStored?: boolean; circuitStored?: boolean };
   events: GameEvent[];
   hand?: HandcraftState | null;
   _map?: GeneratedMap;
