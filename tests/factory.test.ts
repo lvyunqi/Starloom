@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { advance, getMap, newGame, newMachine, tick, serialize, loadFromJSON, setRecipe, BUILDINGS } from '../src/game';
+import { advance, getMap, newGame, newMachine, tick, serialize, loadFromJSON, setRecipe, BUILDINGS, place } from '../src/game';
 import { diagnose, production } from '../src/game/production';
 import { entries, track, accepts } from '../src/game/logistics';
 import { factoryGuide } from '../src/game/guide';
@@ -46,8 +46,10 @@ it('advances on the matching receipt, not starting inventory or arbitrary delive
   s.tiles['23,18'] = { type: 'belt', x: 23, y: 18, dir: 1, items: [{ id: 'coal', p: 1 }] };
   tick(s, 0.1);
   expect(factoryGuide(s)).toContain('铁矿');
-  const t = s.tiles['24,17'] = newMachine('assembler', 24, 17, 'circuit');
-  s.tiles['1,1'] = { type: 'wind', x: 1, y: 1 };
+  s.done.push('assembly');
+  const t = place(s, 'assembler', 24, 17, { recipe: 'circuit' }).tile;
+  if (t?.type !== 'assembler') throw new Error('Assembler placement failed');
+  expect(place(s,'wind',1,1).ok).toBe(true);
   t.inbuf = { iron_ingot: 2, copper_ingot: 1 };
   advance(s, 3);
   expect(s.milestones?.circuitStored).toBe(true);
