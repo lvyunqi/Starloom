@@ -30,7 +30,7 @@ it('keeps a crate elbow connected and stops at the outer furnace intersection',(
   const box=s.tiles['4,20']={type:'storage',wide:true,x:4,y:20,capacity:24,pulse:0,stacked:0,slots:{coal:1}};
   const b=belt(s,6,20,2);b.feed=1;
   const input=belt(s,6,21,2);
-  s.tiles['6,23']={...newMachine('smelter',6,23,'iron_ingot'),wide:true,size:2};
+  s.tiles['6,23']={...newMachine('smelter',6,23,'smelt_iron'),wide:true,size:2};
   expect(connections(s).outgoing.get(box)?.[0].target).toBe(b);
   expect(entries(s,b)).toEqual([3]);
   expect(endsAtMachine(s,input,2)).toBe(true);
