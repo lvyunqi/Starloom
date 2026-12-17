@@ -11,7 +11,7 @@ export function elevation(b: BeltTile, p: number) {
 }
 
 // Project the deck and its textured rails onto the same spherical path as the cargo.
-export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true) {
+export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true, faces?:{start:number;lane:BeltTile}[]) {
   const pos: number[] = [], uv: number[] = [], index: number[] = [];
   const strip = (sections: number, sample: (p: number) => {x:number; y:number; dx:number; dy:number; h:number}, layer = 0) => {
     const profile = [[-0.11,-0.66,0],[-0.11,0.14,0.03],[-0.089,0,0.10],[0.089,0,0.90],[0.11,0.14,0.97],[0.11,-0.66,1]];
@@ -70,6 +70,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     }
   }
   for (const b of belts) {
+    faces?.push({start:index.length/3,lane:b});
     const inputs=entries(state,b);
     const stop=endsAtMachine(state,b,b.dir);
     if(inputs.length>1 && !stop) {
@@ -104,6 +105,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     if(b.type==='storage') {tx+=d[0]*.8;ty+=d[1]*.8;}
     const len = Math.hypot(tx-x,ty-y);
     if (!len) continue;
+    faces?.push({start:index.length/3,lane:(a.type==='belt'?a:b) as BeltTile});
     strip(4,p => ({x:x+(tx-x)*p, y:y+(ty-y)*p, dx:(tx-x)/len,dy:(ty-y)/len,h:0}));
   }
   const g = new THREE.BufferGeometry();

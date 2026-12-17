@@ -6,10 +6,24 @@ import type { BeltTile, Tile } from '../game/types';
 import { TILE_ALT } from './geoKit';
 import { MAP_W, DIRS, type Direction, type GameState } from '../game';
 import { harvest } from '../game/mining';
-import { tilePoint, beltQuat } from '../geo/sphere';
+import { tilePoint, beltQuat, SPHERE_RADIUS } from '../geo/sphere';
+import { MAP_H } from '../game/data';
 type Cell={x:number;y:number};
 const point=(a:Cell,h:number)=>new THREE.Vector3(...tilePoint(MAP_W-1-a.x,a.y,h));
 const turn=(a:Cell,d:Direction)=>new THREE.Quaternion(...beltQuat(MAP_W-1-a.x,a.y,(4-d)%4));
+export const assemblerScale=3.45;
+export function mount(t:Cell & Partial<Pick<Tile,'type'|'wide'|'facing'>>,toward:Cell) {
+  if(t.type!=='assembler'||!t.wide) return socket(t,toward);
+  const {side,slot}=port(t,toward);
+  const [dx,dy]=DIRS[side];
+  // World units at the casing, independent of the 4x4 construction footprint.
+  const pitch=Math.PI*(SPHERE_RADIUS+TILE_ALT)/MAP_H;
+  const width=pitch*Math.sin(Math.PI*(t.y+.5)/MAP_H);
+  const vent=slot===0 && side%2!==(t.facing??1)%2;
+  const depth=(vent?4.82:4.1)*assemblerScale;
+  return {x:wrap(t.x+(dx*depth+Math.abs(dy)*slot*10)/width),
+    y:t.y+(dy*depth+Math.abs(dx)*slot*10)/pitch};
+}
 const steel=new THREE.MeshStandardMaterial({color:0x39485e,metalness:0.56,roughness:0.32});
 const trim=new THREE.MeshStandardMaterial({color:0xe3c69a});
 // The local +Z axis always points from the pickup to the delivery foot.
@@ -132,7 +146,6 @@ export class RemovalPreview {
       const t=delta?{...original,x:(original.x+delta.x+MAP_W)%MAP_W,y:original.y+delta.y}:original;
       if(t.type==='belt') {
         belts.push(t);
-        for(const extra of [...t.decks??[],...t.bridge?[t.bridge]:[]]) belts.push({...extra,x:t.x,y:t.y});
       } else if(bodies[t.type]) {
         const body=mesh(this.group,bodies[t.type],this.red);
         body.position.copy(point(t,TILE_ALT));
@@ -148,7 +161,7 @@ export class RemovalPreview {
       }
       if(delta) continue;
       const mark=new THREE.Sprite(this.cross);
-      mark.position.copy(point(t,t.type==='belt'?2:5));
+      mark.position.copy(point(t,t.type==='belt'?1.6+elevation(t,.5):5));
       mark.scale.setScalar(6);
       mark.renderOrder=16;
       this.group.add(mark);
@@ -243,7 +256,7 @@ export class Blueprint {
       for(const link of links) {
         const a=temp.tiles[link.from],b=temp.tiles[link.to];
         if(!a||!b) continue;
-        const start=socket(a,b),finish=socket(b,a);
+        const start=mount(a,b),finish=mount(b,a);
         arm(this.group,start,finish,this.edge);
         mark(a.type==='belt'?finish:start);
       }
@@ -270,7 +283,7 @@ export class Blueprint {
         mesh(base,rim,this.edge);
         if(end && (a.x!==end.x||a.y!==end.y)) {
           const src=s.tiles[address(a)]??a,dst=s.tiles[address(end)]??end;
-          arm(this.group,socket(src,dst),socket(dst,src),this.edge);
+          arm(this.group,mount(src,dst),mount(dst,src),this.edge);
         }
         continue;
       }

@@ -1,7 +1,8 @@
 // Three.js stage (v2): a whole-sphere planet with a third-person engineer robot, PBR materials, bloom lighting.
 import {escapeBase,obstructed,slide} from '../game/walking';
 import type {GameState as WalkMap} from '../game/types';
-import { mounting as socketPoint, radius } from '../game/layout';
+import { radius } from '../game/layout';
+import { mount as socketPoint,assemblerScale } from './planning';
 import { PortHints, Blueprint, RemovalPreview, arm, beamHeight, parcelSize, suspendedY } from './planning';
 import { OreMarkers } from './oreMarkers';
 import { beltRun, endsAtMachine, junction, accepts, connections, entries, outputs, track } from '../game/logistics';
@@ -49,7 +50,7 @@ export interface BotState { x: number; y: number }
 
 const ORE_COLORS: Record<string, number> = { iron_ore: 0x8aa2c4, copper_ore: 0xe0874a, coal: 0x3a4250, stone: 0xb9a98a };
 const ITEM_ALT = TILE_ALT + 1.64;
-const machineScale = (type: string) => type==='assembler'?3.45:type === 'miner' ? 1.15 : radius(type as Tile['type']) ? 2 : 1;
+const machineScale = (type: string) => type==='assembler'?assemblerScale:type === 'miner' ? 1.15 : radius(type as Tile['type']) ? 2 : 1;
 /** Third-person camera that orbits the engineer robot. */
 export class BotCamera {
   yaw: number;        // heading around the local up axis (0 = looking north/-y)
@@ -110,6 +111,7 @@ export class Stage {
   private matVertexOld = new THREE.MeshBasicMaterial({ vertexColors: true });
   private buildingMeshes: THREE.Object3D[] = [];
   private beltMesh: THREE.Mesh | null = null;
+  private beltFaces:{start:number;lane:BeltTile}[]=[];
   private covered = new Set<string>();
   private lanes: BeltTile[] = [];
   private readonly supportPost=new THREE.BoxGeometry(.65,1,.65);
@@ -504,6 +506,7 @@ export class Stage {
     const BSCALE = 1.18;
     const addInstanced = (geo: THREE.BufferGeometry, tiles: { x: number; y: number;alt?:number }[], mat: THREE.Material, scale = BSCALE) => {
       const mesh = new THREE.InstancedMesh(geo, mat, tiles.length);
+      mesh.userData.locations=tiles;
       mesh.frustumCulled = false;
       tiles.forEach((t, i) => {
         const p = tilePoint(t.x, t.y, TILE_ALT+(t.alt??0));
@@ -586,7 +589,8 @@ export class Stage {
         if(this.starts.has(b)||this.stops.has(b)) this.merges.add(b);
         this.defaultEntry.set(b,from[0]);
       }
-      this.beltMesh = new THREE.Mesh(buildDeck(state, belts), this.beltDeckMat);
+      this.beltFaces=[];
+      this.beltMesh = new THREE.Mesh(buildDeck(state, belts,true,this.beltFaces), this.beltDeckMat);
       this.scene.add(this.beltMesh);
     }
     if (this.windTiles.length) {
@@ -758,9 +762,9 @@ export class Stage {
       (this.ghostModel.material as THREE.MeshBasicMaterial).color.setHex(col);
     } else this.ghostModel.visible = false;
   }
-  setSelected(tile: { x: number; y: number } | null) {
+  setSelected(tile: Tile | null) {
     if (!tile) { this.selectRing.visible = false; return; }
-    const p = tilePoint(tile.x, tile.y, 2.9); const q = tileQuat(tile.x, tile.y);
+    const p = tilePoint(tile.x, tile.y, tile.type==='belt'?1.4+elevation(tile,.5):2.9); const q = tileQuat(tile.x, tile.y);
     this.selectRing.position.set(p[0], p[1], p[2]); this.selectRing.quaternion.set(q[0], q[1], q[2], q[3]); this.selectRing.visible = true;
   }
   // ===================================================================== bot + camera
@@ -1047,6 +1051,40 @@ export class Stage {
     // slow device → drop bloom + render at 1x pixel ratio; check twice so a one-off hitch does not count
     if (fps < 22 && this.fpsChecks >= 2) { this.setQuality('low'); this.renderer.setPixelRatio(1); this.resize(this.width, this.height); }
   }
+  pickObject(s:WalkMap,px:number,py:number):Tile|undefined {
+    const ray=new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(px/this.width*2-1,1-py/this.height*2),this.camera);
+    const ground=ray.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(),SPHERE_RADIUS),new THREE.Vector3());
+    if(ground) ray.far=ground.distanceTo(ray.ray.origin)+.2;
+    const objects=this.beltMesh?[this.beltMesh,...this.buildingMeshes]:this.buildingMeshes;
+    for(const hit of ray.intersectObjects(objects,false)) {
+      if(hit.object===this.beltMesh && hit.faceIndex!=null) {
+        let lo=0,hi=this.beltFaces.length;
+        while(lo+1<hi) {
+          const mid=(lo+hi)>>1;
+          if(this.beltFaces[mid].start<=hit.faceIndex) lo=mid; else hi=mid;
+        }
+        return this.beltFaces[lo]?.lane;
+      }
+      if(hit.instanceId!=null) {
+        const t=hit.object.userData.locations?.[hit.instanceId];
+        if(t) return s.tiles[t.x+','+t.y];
+      }
+    }
+    // Allow a small finger margin around narrow decks, including ramps.
+    let nearest:BeltTile|undefined,best=10;
+    for(const b of this.lanes) {
+      const input=this.defaultEntry.get(b)!;
+      for(const u of [.15,.5,.85]) {
+        const c=track(b,input,u);
+        const pt=this.projectDir(c.x,c.y,TILE_ALT+.78+elevation(b,u));
+        if(!pt.visible) continue;
+        const d=Math.hypot(pt.px-px,pt.py-py);
+        if(d<best) {best=d;nearest=b;}
+      }
+    }
+    return nearest;
+  }
   pickTile(px: number, py: number): { x: number; y: number } | null {
     const ndc = new THREE.Vector2((px / this.width) * 2 - 1, -(py / this.height) * 2 + 1);
     const rc = new THREE.Raycaster(); rc.setFromCamera(ndc, this.camera);
@@ -1057,7 +1095,8 @@ export class Stage {
   projectDir(x: number, y: number, alt = 0): { px: number; py: number; visible: boolean } {
     const p = tilePoint(x, y, alt);
     const v = new THREE.Vector3(p[0], p[1], p[2]).project(this.camera);
-    return { px: (v.x * 0.5 + 0.5) * this.width, py: (0.5 - v.y * 0.5) * this.height, visible: v.z < 1 };
+    const facing=this.camera.position.dot(V(p))>SPHERE_RADIUS*(SPHERE_RADIUS+alt);
+    return { px: (v.x * 0.5 + 0.5) * this.width, py: (0.5 - v.y * 0.5) * this.height, visible: facing && v.z>=-1 && v.z<1 };
   }
 
   /** Place-effect: expanding glowing ring + floating diamond at a tile (called when the player paints a belt / place a building). */
@@ -1099,7 +1138,7 @@ export class Stage {
       this.preview.update(state,cells,type,this.kit.bodies[type],machineScale(type),!!view.ghostOk,view.focus,view.links,view.end);
       this.editing.update(state,view.edit,this.kit.bodies,machineScale,view.delta,view.valid,view.stacking);
       this.removal.update(state,view.removing,this.kit.bodies,machineScale);
-      this.setSelected(view.selected??null);
+      this.setSelected(view.selected?view.edit[0]??null:null);
     }
     this.updateWeather(state, dt);
     if (this.mode === 'planet') {

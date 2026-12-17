@@ -36,7 +36,8 @@ try {
   assert.match(await p.locator('#plan').innerText(),/第 2 层/);
   await shot('stack');
   await tap('confirm-line');
-  await tap('store','iron_ingot');
+  await p.locator('[data-stack="iron_ingot:-1:0"]').tap();
+  await p.locator('[data-transfer]').tap();
   await shot('store');
   await tap('move-building');
   await aim(22,68);

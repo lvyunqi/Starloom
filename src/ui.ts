@@ -12,13 +12,15 @@ function slots(inv:Record<string,number|undefined>,capacity:number,action='',suf
   for(const [id,n] of Object.entries(inv)) for(let left=n??0;left>0 && cells.length<256;left-=STACK) {
     const name=isKit(id)?equipment[id].name:ITEMS[id as ItemId]?.name;
     if(!name) continue;
-    cells.push('<button class="slot" title="'+name+'" '+(action?'data-action="'+action+'" data-id="'+id+suffix+'"':'disabled')+'>'+glyph(id)+'<b>'+Math.min(STACK,left)+'</b></button>');
+    const attr=action && !isKit(id)?'data-stack="'+id+suffix+':'+((n??0)-left)+'"':'disabled';
+    cells.push('<button class="slot" title="'+name+'" '+attr+'>'+glyph(id)+'<b>'+Math.min(STACK,left)+'</b></button>');
   }
   return '<div class="slots">'+cells.join('')+'<span class="slot"></span>'.repeat(Math.max(0,capacity-cells.length))+'</div>';
 }
 import { getMap } from './game/sim';
+import { StoragePanel } from './input/storage';
 import { harvest } from './game/mining';
-import { accepts, adjacent, connections, portBudget, lane } from './game/logistics';
+import { accepts, adjacent, connections, portBudget, downstream,paths } from './game/logistics';
 import { diagnose, production } from './game/production';
 import type { BuildMode } from './game/construction';
 import { buildingIcon, itemIcon, tinyItemIcon } from './iconKit';
@@ -33,7 +35,7 @@ export interface UIInfo {
   copied: RecipeId | null;
   buildMode: BuildingId | null;
   beltDir: number;
-  selected: { x: number; y: number } | null;
+  selected: { x: number; y: number; layer?:number } | null;
   hoverTile: { x: number; y: number } | null;
   ghostOk: boolean;
   guide: string;
@@ -276,7 +278,7 @@ export class UI {
 
     // ---- inspector (selected tile) ----
     const selTile: Tile | undefined = info.selected ? state.tiles[info.selected.x + ',' + info.selected.y] : undefined;
-    if (selTile) this.renderInspector(state, selTile, info, ps);
+    if (selTile) this.renderInspector(state, selTile.type==='belt'?paths(selTile)[info.selected?.layer??0]??selTile:selTile, info, ps);
     else if (this.inspectorWrap.innerHTML) { this.inspectorWrap.innerHTML = ''; this.inspectorKey = ''; }
 
     // ---- panel refresh (tech only autoupdates) ----
@@ -287,16 +289,23 @@ export class UI {
   }
 
   private inspectorKey = '';
+  private storage=new StoragePanel((a,id,value)=>this.handler(a,id,value),()=>this.haptic());
   private renderInspector(state: GameState, t: Tile, info: UIInfo, ps: { supply: number; demand: number; eff: number }) {
     const b = BUILDINGS[t.type as BuildingId];
-    const key = [t.type, t.x, t.y, 'recipe' in t && t.recipe, state.done.length, info.copied, t.type === 'belt' && t.bridge?.dir,t.facing,state.sorters?.length].join(':');
+    const root=state.tiles[t.x+','+t.y];
+    const layers=root.type==='belt'?paths(root):[];
+    const key = [t.type, t.x, t.y, 'recipe' in t && t.recipe, state.done.length, info.copied, layers.length,info.selected?.layer,t.facing,state.sorters?.length].join(':');
     let html = '';
     // dynamic fields are marked with data-dyn and updated in place (avoids rebuilding buttons every 0.2 s)
     if (t.type === 'belt') {
-      html = '<div class="ins-row"><span>方向 <b class="amber">' + DIR_NAMES[t.dir as number] + '</b></span><span><span data-dyn="b0">' + t.items.length + '</span> 件物品</span></div>' +
-        (t.bridge ? '<div class="ins-row">上层 ' + DIR_NAMES[t.bridge.dir] + '<span data-dyn="upper"></span></div>' : '') +
-        '<div class="ins-actions"><button class="btn" data-action="rotate-belt">' + (t.bridge ? '下层反向' : '↻') + '</button>' +
-        (t.bridge ? '<button class="btn" data-action="bridge" data-id="reverse">旋转上层</button><button class="btn" data-action="bridge" data-id="remove">拆上层</button>' : t.level||t.rise||t.decks?.length?'':
+      const choices=layers.map((b,i)=>{
+        const level=b.level??0,exit=b.rise??level;
+        const title=b.elevated?'跨线桥':level!==exit?level+' → '+exit:level?'高架 '+level:'地面';
+        return '<button class="btn belt-layer" data-action="belt-layer" data-id="'+i+'" aria-pressed="'+(t===b)+'">'+title+'</button>';
+      }).join('');
+      html = '<div class="ins-row"><span>'+choices+'</span><span>方向 <b class="amber">' + DIR_NAMES[t.dir as number] + '</b></span><span><span data-dyn="b0">' + t.items.length + '</span> 件物品</span></div>' +
+        '<div class="ins-actions"><button class="btn" data-action="rotate-belt">↻</button><button class="btn good" data-action="select-segment">全段选择</button>' +
+        (layers.length>1||t.level||t.rise?'':
           '<button class="btn" data-action="bridge" data-id="add">架桥</button>') + '<button class="btn danger" data-action="remove-building">删除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'miner') {
       html = '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">开采中 · 0%</span><span data-dyn="out">出货 —</span></div>' +
@@ -332,7 +341,7 @@ export class UI {
     }
     if('inbuf' in t) html+='<div class="buffers"></div>';
     const pos=t.x+','+t.y;
-    const links=(state.sorters??[]).map((f,i)=>f.from===pos || f.to===pos ?
+    const links=(root===t?state.sorters??[]:[]).map((f,i)=>f.from===pos || f.to===pos ?
       '<button class="btn" data-action="detach" data-id="'+i+'">拆 '+(f.from===pos?'出 → '+f.to:'入 ← '+f.from)+'</button>' : '').join('');
     const turn=t.type==='belt'?'':'<button class="btn" data-action="turn" title="旋转">↻</button>';
     const move='<button class="btn" data-action="move-building">移动</button>';
@@ -362,7 +371,7 @@ export class UI {
     } else if (t.type === 'belt') {
       if (t.bridge) set('upper', t.bridge.items.length + ' 件物品');
       const cell = adjacent(state,t,t.dir);
-      const next = cell?.type === 'belt' ? lane(cell,t.dir) : cell;
+      const next = cell?.type === 'belt' ? downstream(t,cell) : cell;
       const id = t.items[0]?.id;
       set('hint', connections(state).outgoing.has(t) ? '已接出料分拣器' : !next ? '末端悬空 · 接入下一格或货栈' : next.type === 'belt' ?
         (next.dir === (t.dir + 2) % 4 ? '相向传送带 · 旋转其中一段' : '') :
@@ -371,11 +380,7 @@ export class UI {
     } else if (t.type === 'depot') set('b0', String(t.count));
     else if (t.type === 'storage') {
       const pane=this.inspectorWrap.querySelector<HTMLElement>('[data-dyn=bins]')!;
-      const sig=JSON.stringify([t.slots,t.upper,state.inv]);
-      if(pane.dataset.sig!==sig){
-        pane.dataset.sig=sig;
-        pane.innerHTML=bins(t).map((b,i)=>'<div class="bay">第 '+(i+1)+' 层　'+used(b)+' / '+BOX+'</div>'+slots(b,BOX,'withdraw',':'+i)).join('')+'<div class="bay">背包材料</div>'+slots(state.inv,0,'store');
-      }
+      this.storage.update(pane,state,t,slots);
     }
     if (t.type === 'miner') {
       const p = Math.round(t.progress * 100);

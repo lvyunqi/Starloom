@@ -1,5 +1,7 @@
 import type { GameState, Tile } from '../game';
 import type { Stage } from '../render3d/stage';
+import { paths } from '../game/logistics';
+import { elevation } from '../render3d/beltKit';
 
 export class Demolition {
   private box:HTMLElement;
@@ -7,29 +9,47 @@ export class Demolition {
   private label:HTMLElement;
   private confirm:HTMLButtonElement;
   private origin={x:0,y:0};
+  private seed?:Tile;
+  private previous:Tile[]=[];
   private points:{tile:Tile;px:number;py:number}[]=[];
   active=false;
   tiles:Tile[]=[];
   constructor(private root:HTMLElement) {
     root.insertAdjacentHTML('beforeend', `<div id="marquee" hidden></div>
       <div id="demolish" hidden><span></span><button data-action="cancel-remove">取消</button>
+      <button data-action="select-segment">全段选择</button>
       <button data-action="move-group">移动</button><button data-action="confirm-remove">删除</button></div>`);
     this.box=root.querySelector('#marquee')!;
     this.bar=root.querySelector('#demolish')!;
     this.label=this.bar.querySelector('span')!;
     this.confirm=this.bar.querySelector('[data-action=confirm-remove]')!;
   }
-  start(state:GameState, stage:Stage,x:number,y:number) {
+  select(tiles:Tile[]) {
     this.active=true;
     this.root.classList.add('removing');
+    this.bar.hidden=false;
+    this.tiles=tiles;
+    this.status();
+  }
+  start(state:GameState, stage:Stage,x:number,y:number) {
+    this.previous=this.tiles.slice();
+    this.seed=stage.pickObject(state,x,y);
+    this.select([]);
     stage.cam.yawV=stage.cam.pitchV=0;
     this.origin={x,y};
     this.points=[];
-    for (const tile of Object.values(state.tiles)) {
-      const {px,py,visible}=stage.projectDir(tile.x,tile.y);
-      if(!visible || px<0 || py<0 || px>innerWidth || py>innerHeight) continue;
-      const hit=stage.pickTile(px,py);
-      if(hit?.x===tile.x && hit.y===tile.y) this.points.push({tile,px,py});
+    for (const cell of Object.values(state.tiles)) {
+      const lanes=cell.type==='belt'?paths(cell).reverse():[cell];
+      for(const tile of lanes) {
+        const alt=tile.type==='belt'?1.13+elevation(tile,.5):0;
+        if(this.seed?.type==='belt' && tile.type==='belt') {
+          const h=elevation(this.seed,.5);
+          if(Math.abs(alt-1.13-h)>3.01) continue;
+        }
+        const {px,py,visible}=stage.projectDir(tile.x,tile.y,alt);
+        if(!visible || px<0 || py<0 || px>innerWidth || py>innerHeight) continue;
+        this.points.push({tile,px,py});
+      }
     }
     this.box.hidden=false;
     this.bar.hidden=false;
@@ -41,11 +61,22 @@ export class Demolition {
     const left=Math.min(x,this.origin.x)-5,top=Math.min(y,this.origin.y)-5;
     const width=Math.abs(x-this.origin.x)+10,height=Math.abs(y-this.origin.y)+10;
     Object.assign(this.box.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'});
-    this.tiles=this.points.filter(p=>p.px>=left && p.px<=left+width && p.py>=top && p.py<=top+height).map(p=>p.tile);
+    const selected=new Map<string,Tile>();
+    if(this.seed) selected.set(this.seed.x+','+this.seed.y,this.seed);
+    if(!this.seed || Math.hypot(x-this.origin.x,y-this.origin.y)>9) {
+      for(const {tile,px,py} of this.points) {
+        if(px<left || px>left+width || py<top || py>top+height) continue;
+        const k=tile.x+','+tile.y;
+        if(!selected.has(k)) selected.set(k,tile);
+      }
+    }
+    this.tiles=[...selected.values()];
     this.status();
   }
   private status() {
     this.label.textContent='已选 '+this.tiles.length+' 格';
+    this.bar.querySelector<HTMLButtonElement>('[data-action=select-segment]')!.hidden=
+      !this.box.hidden || this.tiles.length!==1 || this.tiles[0].type!=='belt';
     this.confirm.disabled=!this.tiles.length || !this.box.hidden;
     this.bar.querySelector<HTMLButtonElement>('[data-action=move-group]')!.disabled=this.confirm.disabled;
   }
@@ -58,7 +89,9 @@ export class Demolition {
   finish(cancel:boolean) {
     this.box.hidden=true;
     this.points=[];
-    if(cancel || !this.tiles.length) this.close();
+    if(cancel) this.tiles=this.previous;
+    this.previous=[];this.seed=undefined;
+    if(!this.tiles.length) this.close();
     else this.status();
   }
   close() {

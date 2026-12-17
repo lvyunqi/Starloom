@@ -128,7 +128,7 @@ export class Gestures {
     if (this.pts.size === 0) {
       if(this.boxing) {this.boxing=false; this.h.endBox(cancelled); return;}
       if (this.painting) { this.painting = false; this.h.onPaintEnd(cancelled); return; }
-      if (!cancelled && this.start && performance.now() - this.startTime < 420 && this.moved < 10) this.h.onTap(p.x, p.y);
+      if (!cancelled && this.start && performance.now() - this.startTime < 460 && this.moved <= 7) this.h.onTap(this.start.x, this.start.y);
       this.last = null; this.start = null; this.pinchDist = 0;
     } else if (this.pts.size === 1) {
       // one finger lifted from a pinch: re-anchor the remaining pointer

@@ -19,14 +19,16 @@ export function canReturn(s:GameState,...loads:Record<string,number|undefined>[]
 }
 export const bins=(t:StorageTile)=>[t.slots,...t.upper??[]];
 export const receiving=(t:StorageTile,id:ItemId)=>bins(t).find(b=>fits(b,id,1,BOX));
-export function transfer(s:GameState,t:StorageTile,id:ItemId,deposit:boolean,layer?:number) {
+export function transfer(s:GameState,t:StorageTile,id:ItemId,deposit:boolean,layer?:number,amount=STACK,offset=0) {
+  if(!Number.isInteger(amount)||amount<1||amount>STACK||!Number.isInteger(offset)||offset<0||offset%STACK) return 0;
   let count=0;
   for(const [i,bin] of bins(t).entries()) {
-    if(!deposit && layer!==undefined && layer!==i) continue;
+    if(layer!==undefined && layer!==i) continue;
     const a=deposit?s.inv:bin,b=deposit?bin:s.inv;
-    while((a[id]??0)>0 && fits(deposit?b:bag(s),id,1,deposit?BOX:BAG)) {
+    while(count<amount && (a[id]??0)>offset && fits(deposit?b:bag(s),id,1,deposit?BOX:BAG)) {
       a[id]!--; b[id]=(b[id]??0)+1; count++;
     }
+    if(count) break;
   }
   return count;
 }
