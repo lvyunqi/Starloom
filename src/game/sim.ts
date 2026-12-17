@@ -18,7 +18,8 @@ import {
   TECHS,
   TECH_REQUIRES,
 } from './data.js';
-import { accepts, connections, invalidateLinks, lane } from './logistics.js';
+import { harvest } from './mining';
+import { detachSorter, accepts, connections, invalidateLinks, lane } from './logistics.js';
 import { machineStatus, record, startWindow } from './production.js';
 import { generateMap } from './mapgen.js';
 export { generateMap } from './mapgen.js';
@@ -165,15 +166,15 @@ export function powerStats(state: GameState): PowerStats {
 }
 
 // Placement and inventory
-export function canPlace(state: GameState, type: BuildingId, x: number, y: number): OperationResult {
+export function canPlace(state: GameState, type: BuildingId, x: number, y: number, facing: Direction = 1): OperationResult {
   const building = BUILDINGS[type];
   if (!building) return { ok: false, reason: '未知建筑' };
   if (!inBounds(x, y)) return { ok: false, reason: '超出星球边界' };
   if (state.tiles[key(x, y)]) return { ok: false, reason: '这里已经有建筑了' };
   const available = unlocked(state);
   if (!available.buildings.has(type)) return { ok: false, reason: `尚未解锁：${building.name}` };
-  if (type === 'miner' && !getMap(state).res[y * MAP_W + x]) {
-    return { ok: false, reason: '采矿机只能建在矿脉上' };
+  if (type === 'miner' && !harvest(getMap(state),{x,y,facing}).ore) {
+    return { ok: false, reason: '采集扇区内无矿脉，旋转或移近矿区' };
   }
   for (const item of Object.keys(building.cost) as ItemId[]) {
     const amount = building.cost[item] ?? 0;
@@ -188,7 +189,7 @@ export function newMachine(type: MachineType, x: number, y: number, recipe: Reci
 }
 
 export function place(state: GameState, type: BuildingId, x: number, y: number, options: PlaceOptions = {}): PlacementResult {
-  const check = canPlace(state, type, x, y);
+  const check = canPlace(state, type, x, y, options.dir);
   if (!check.ok) return check;
 
   let recipe = options.recipe ?? null;
@@ -210,6 +211,7 @@ export function place(state: GameState, type: BuildingId, x: number, y: number, 
   } else {
     tile = newMachine(type, x, y, type === 'miner' ? null : recipe);
   }
+  if(tile.type!=='belt') tile.facing=options.dir ?? 1;
   state.tiles[key(x, y)] = tile;
   state.stats.placed += 1;
   if (BUILDINGS[type].power > 0 && powerStats(state).eff < 1) state.events.push({ kind: 'power' });
@@ -240,6 +242,10 @@ export function remove(state: GameState, x: number, y: number): RemovalResult {
     for (const item of Object.keys(tile.outbuf) as ItemId[]) add(item, tile.outbuf[item] ?? 0);
   }
   refundItems(state, refund);
+  for(let i=(state.sorters?.length ?? 0)-1;i>=0;i--) {
+    const f=state.sorters![i];
+    if(f.from===tileKey||f.to===tileKey) detachSorter(state,i);
+  }
   delete state.tiles[tileKey];
   state.stats.removed += 1;
   return { ok: true, refund };
@@ -344,6 +350,10 @@ function updateBelts(state: GameState, dt: number): void {
   const belts = Object.values(state.tiles).filter((tile): tile is BeltTile => tile.type === 'belt');
   for (const t of belts) if (t.bridge) belts.push(t.bridge);
   for (const belt of belts) {
+    for(const link of connections(state).outgoing.get(belt) ?? []) {
+      const pick=belt.items.findIndex(it=>it.p>=0.5 && accepts(link.target,it.id));
+      if(pick>=0 && acceptItem(state,link.target,belt.items[pick].id)) belt.items.splice(pick,1);
+    }
     // Hand off items that reached the end of the belt.
     while (belt.items.length > 0) {
       let frontIndex = 0;
@@ -362,8 +372,7 @@ function updateBelts(state: GameState, dt: number): void {
             next.items.push({ id: front.id, p: 0, from: (belt.dir + 2) % 4 as Direction });
             accepted = true;
           }
-        } else if (next && connections(state).outgoing.get(belt)?.[0]?.target === next) {
-          accepted = acceptItem(state, next, front.id);
+        
         }
       }
       if (!accepted) break;
@@ -391,10 +400,12 @@ function pushOutputs(state: GameState, tile: MachineTile): void {
     const offset = outputCursor.get(tile) ?? 0;
     for (let i = 0; i < links.length; i++) {
       const index = (offset + i) % links.length;
-      const { target, entry } = links[index];
+      const { target, entry, sorter } = links[index];
       if (target.type === 'belt') {
-        if (target.items.some(it => it.p < BELT_GAP)) continue;
-        target.items.push({ id: item, p: 0, from: entry });
+        const p=sorter ? 0.5 : 0;
+        if (target.items.some(it => Math.abs(it.p-p)<BELT_GAP)) continue;
+        target.items.push({ id: item, p, from: entry });
+        target.items.sort((a,b)=>b.p-a.p);
       } else if (!acceptItem(state, target, item)) continue;
       tile.outbuf[item]!--;
       outputCursor.set(tile, index + 1);
@@ -411,9 +422,10 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
     return;
   }
   if (tile.type === 'miner') {
-    const ore = map.res[tile.y * MAP_W + tile.x]!;
+    const head=harvest(map,tile);
+    const ore=head.ore!;
     if (eff > 0) {
-      tile.progress += dt * eff / MINER_TIME;
+      tile.progress += dt * eff * head.rate / MINER_TIME;
       while (tile.progress >= 1) {
         tile.progress -= 1;
         tile.outbuf[ore] = (tile.outbuf[ore] ?? 0) + 1;

@@ -1,3 +1,4 @@
+import { installSorter } from '../src/game/logistics';
 import { describe, expect, it } from 'vitest';
 import {
   advance, canResearch, drainEvents, getMap, key,
@@ -28,6 +29,7 @@ describe('simulation', () => {
       const result = place(s, 'belt', x, y, { dir });
       expect(result.ok, result.reason ?? `belt ${x},${y}`).toBe(true);
     }
+    for(const [a,b] of [['19,20','20,20'],['20,20','20,21'],['24,19','24,18']]) expect(installSorter(s,a,b).ok).toBe(true);
     const initialIron = s.inv.iron_ingot ?? 0;
     const initialDelivered = s.stats.delivered;
     let sawBelt = false;
@@ -66,12 +68,21 @@ describe('simulation', () => {
     expect(result.reason).toMatch(/矿脉/);
   });
 
-  it('direct machine-to-machine feeding works', () => {
+  it('machines require explicit sorters', () => {
     const s = newGame();
     expect(place(s, 'wind', 25, 18).ok).toBe(true);
     expect(place(s, 'miner', 17, 20).ok).toBe(true);
     expect(place(s, 'smelter', 18, 20, { recipe: 'smelt_iron' }).ok).toBe(true);
     expect(place(s, 'depot', 19, 20).ok).toBe(true);
+    advance(s,3);
+    expect(s.stats.delivered).toBe(0);
+    expect(installSorter(s,'17,20','18,20').ok).toBe(false);
+    remove(s,17,20);
+    place(s,'belt',17,20,{dir:1});
+    const supply=s.tiles['17,20'];
+    if(supply.type==='belt') supply.items.push({id:'iron_ore',p:1});
+    expect(installSorter(s,'17,20','18,20').ok).toBe(true);
+    expect(installSorter(s,'18,20','19,20').ok).toBe(true);
     const ironAfterPlacements = s.inv.iron_ingot ?? 0;
     advance(s, 12, 0.05);
     expect(s.inv.iron_ingot ?? 0).toBeGreaterThan(ironAfterPlacements);
@@ -155,6 +166,7 @@ describe('simulation', () => {
     expect(place(s, 'wind', 27, 15).ok).toBe(true);
     expect(place(s, 'ejector', 25, 16).ok).toBe(true);
     expect(place(s, 'belt', 25, 17, { dir: 0 }).ok).toBe(true);
+    expect(installSorter(s,'25,17','25,16').ok).toBe(true);
     const belt = s.tiles[key(25, 17)] as BeltTile;
     for (const p of [0.9, 0.5, 0.1]) belt.items.push({ id: 'solar_sail', p });
     s.dyson.sails = SAIL_GOAL - 1;

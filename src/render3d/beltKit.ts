@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { tilePoint } from '../geo/sphere';
 import { MAP_W, DIRS } from '../game/data';
-import { entries, track, connections } from '../game/logistics';
+import { junction, entries, track, connections } from '../game/logistics';
 import type { GameState, BeltTile } from '../game/types';
 import { TILE_ALT } from './geoKit';
 
@@ -29,13 +29,19 @@ export function buildDeck(state: GameState, belts: BeltTile[]) {
     }
   };
   for (const b of belts) {
-    entries(state, b).forEach((from, layer) => {
+    const inputs=entries(state,b);
+    inputs.forEach((from, layer) => {
+      if (inputs.length>1 && layer>0) {
+        strip(2,p=>({...junction(b,from,p*0.4999),h:0}),layer);
+        return;
+      }
       strip(b.elevated ? 16 : (from + 2) % 4 === b.dir ? 3 : 10, p => ({
         ...track(b, from, p), h: elevation(b, p)
       }), layer);
     });
   }
-  for (const links of connections(state).outgoing.values()) for (const {source:a,target:b,entry} of links) {
+  for (const links of connections(state).outgoing.values()) for (const {source:a,target:b,entry,sorter} of links) {
+    if(sorter) continue;
     const d = DIRS[entry];
     let x = a.x, y = a.y, tx = b.x, ty = b.y;
     if (tx - x > MAP_W/2) tx -= MAP_W;

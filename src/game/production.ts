@@ -1,3 +1,4 @@
+import { harvest } from './mining';
 import { ITEMS, MACHINE_OUT_CAP, MAP_W, RECIPES } from './data';
 import type { GameState, GeneratedMap, Inventory, ItemId, MachineTile } from './types';
 
@@ -48,7 +49,7 @@ export function production(state: GameState) {
 export function machineStatus(t: MachineTile, map: GeneratedMap, eff: number) {
   const r = t.recipe && RECIPES[t.recipe];
   if (t.type === 'miner') {
-    if (!map.res[t.y * MAP_W + t.x]) return 'noOre';
+    if (!harvest(map,t).ore) return 'noOre';
   } else if (t.type !== 'ejector' && !r) return 'noRecipe';
   if (t.type !== 'ejector') {
     let size = t.type === 'miner' ? 1 : 0;
@@ -68,7 +69,7 @@ export function machineStatus(t: MachineTile, map: GeneratedMap, eff: number) {
 export function diagnose(t: MachineTile, map: GeneratedMap, eff: number) {
   const code = machineStatus(t, map, eff);
   switch (code) {
-    case 'noOre': return { code, label: '没有矿脉', hint: '拆除后移到矿脉上' };
+    case 'noOre': return { code, label: '没有矿脉', hint: '旋转采矿机使扇区覆盖矿脉' };
     case 'noRecipe': return { code, label: '未选配方', hint: '选择生产配方' };
     case 'full': return { code, label: '出料仓已满', hint: '收取产物，或检查下游传送带与货栈' };
     case 'power': return { code, label: '断电', hint: '建造风机恢复供电' };

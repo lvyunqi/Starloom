@@ -1,3 +1,4 @@
+import { harvest } from './mining';
 import { BELT_GAP, BELT_SPEED, DIRS, EJECTOR_CAP, MACHINE_IN_CAP, MAP_W, MAP_H, RECIPES } from './data';
 import type { BeltTile, Direction, GameState, ItemId, Tile } from './types';
 
@@ -18,7 +19,7 @@ export function accepts(t: Tile, item?: ItemId) {
 
 export function outputs(s: GameState, t: Tile): ItemId[] {
   if (t.type === 'miner') {
-    const ore = s._map?.res[t.y * MAP_W + t.x];
+    const ore = s._map && harvest(s._map,t).ore;
     return ore ? [ore] : [];
   }
   if ('recipe' in t && t.recipe && RECIPES[t.recipe]) return Object.keys(RECIPES[t.recipe].out) as ItemId[];
@@ -32,8 +33,9 @@ export function entries(s: GameState, b: BeltTile) {
   for (const i of [2, 1, 3]) {
     const d = (b.dir + i) % 4 as Direction;
     const n = adjacent(s, b, d);
-    if ((n?.type === 'belt' && n.dir === (d + 2) % 4) || feeds.some(f => f.entry === d)) dirs.push(d);
+    if ((n?.type === 'belt' && n.dir === (d + 2) % 4) || feeds.some(f => f.source.type === 'miner' && f.entry === d)) dirs.push(d);
   }
+  if (dirs.length > 1 && !dirs.includes((b.dir+2)%4 as Direction)) dirs.unshift((b.dir+2)%4 as Direction);
   return dirs.length ? dirs : [(b.dir + 2) % 4 as Direction];
 }
 
@@ -55,7 +57,38 @@ export function portBudget(t: Tile) {
   return { inputs, outputs: Math.max(lanes(r.out), t.type === 'assembler' ? inputs : 1) };
 }
 
-export interface Link { source: Tile; target: Tile; entry: Direction }
+export const sorterCost = { gear:1, iron_ingot:1 };
+export function sorterError(s:GameState, from:string, to:string) {
+  const a=s.tiles[from], b=s.tiles[to];
+  if (!a || !b || a===b) return '选择两个不同的端点';
+  const dx=Math.min(Math.abs(a.x-b.x),MAP_W-Math.abs(a.x-b.x)), dy=Math.abs(a.y-b.y);
+  if (dx*dx+dy*dy>4) return '分拣距离最多两格';
+  if (a.type==='miner' || b.type==='miner') return '采矿机只从固定出口直连传送带';
+  if (a.type==='belt' && b.type==='belt') return '至少一端需要建筑';
+  if (s.sorters?.some(f=>f.from===from && f.to===to || f.from===to && f.to===from)) return '已有分拣器';
+  if (a.type!=='belt' && (s.sorters?.filter(f=>f.from===from).length ?? 0)>=portBudget(a).outputs) return '起点无可用出口';
+  if (b.type!=='belt' && (s.sorters?.filter(f=>f.to===to).length ?? 0)>=portBudget(b).inputs) return '终点无可用入口';
+  if (a.type!=='belt' && b.type!=='belt' && !outputs(s,a).some(id=>b.type==='depot'||(b.type==='ejector'?id==='solar_sail':'recipe' in b && b.recipe && RECIPES[b.recipe].in[id]))) return '两端配方不匹配';
+  if (!s.inv.gear || !s.inv.iron_ingot) return '需要齿轮和铁锭各 1';
+  return '';
+}
+export function installSorter(s:GameState,from:string,to:string) {
+  const reason=sorterError(s,from,to);
+  if(reason) return {ok:false,reason};
+  s.inv.gear!--; s.inv.iron_ingot!--;
+  (s.sorters ??= []).push({from,to});
+  invalidateLinks(s);
+  return {ok:true};
+}
+export function detachSorter(s:GameState,index:number) {
+  if(!s.sorters?.[index]) return;
+  s.sorters.splice(index,1);
+  s.inv.gear=(s.inv.gear ?? 0)+1;
+  s.inv.iron_ingot=(s.inv.iron_ingot ?? 0)+1;
+  invalidateLinks(s);
+}
+
+export interface Link { sorter?:boolean; source: Tile; target: Tile; entry: Direction }
 interface Network {
   placed: number; removed: number;
   incoming: Map<Tile, Link[]>; outgoing: Map<Tile, Link[]>;
@@ -68,51 +101,34 @@ export function connections(s: GameState): Network {
   const cached = networks.get(s);
   if (cached && cached.placed === placed && cached.removed === removed) return cached;
   const incoming = new Map<Tile, Link[]>(), outgoing = new Map<Tile, Link[]>();
-  const machines = Object.values(s.tiles).filter(t => 'inbuf' in t || t.type === 'depot');
-  const budgets = new Map<Tile, ReturnType<typeof portBudget>>(machines.map(t => [t, portBudget(t)] as const));
-  function connect(source: Tile, target: Tile, entry: Direction) {
-    const a = outgoing.get(source) ?? [], b = incoming.get(target) ?? [];
-    if (a.length >= (budgets.get(source)?.outputs ?? 1) || b.length >= (budgets.get(target)?.inputs ?? 1)) return;
-    const link = { source, target, entry };
-    a.push(link); b.push(link);
-    outgoing.set(source, a); incoming.set(target, b);
+  function connect(link:Link) {
+    const {source,target}=link;
+    if(!outgoing.has(source)) outgoing.set(source,[]);
+    if(!incoming.has(target)) incoming.set(target,[]);
+    outgoing.get(source)!.push(link);
+    incoming.get(target)!.push(link);
   }
-  const sides = [0,1,2,3] as const;
-  // An explicitly aimed input takes precedence over adjacent direct feeding.
-  for (const t of machines) for (const d of sides) {
-    const n = adjacent(s, t, d);
-    if (n?.type === 'belt' && lane(n,d).dir === (d + 2) % 4) connect(lane(n,d), t, d);
+  for (const source of Object.values(s.tiles)) {
+    if(source.type!=='miner') continue;
+    const d=source.facing ?? 1;
+    const target=adjacent(s,source,d);
+    if(target?.type==='belt' && lane(target,d).dir===d) connect({source,target:lane(target,d),entry:(d+2)%4 as Direction});
   }
-  for (const t of machines) {
-    const ids = outputs(s, t);
-    if (!ids.length) continue;
-    for (const d of sides) {
-      const n = adjacent(s, t, d);
-      if (!n || n.type === 'belt') continue;
-      if (n.type === 'depot' || ids.some(id => n.type === 'ejector' ? id === 'solar_sail' :
-        'recipe' in n && n.recipe && RECIPES[n.recipe]?.in[id])) connect(t, n, (d + 2) % 4 as Direction);
-    }
-    for (const offset of [0, 1, 3]) for (const d of sides) {
-      const n = adjacent(s, t, d);
-      if (n?.type === 'belt' && (!n.bridge || !offset) && lane(n,d).dir === (d + offset) % 4) connect(t, lane(n,d), (d + 2) % 4 as Direction);
-    }
-  }
-  // Reserve corner chutes only for unclaimed belt starts facing away from the assembler.
-  for (const t of machines) {
-    if (t.type !== 'assembler' || portBudget(t).outputs < 2) continue;
-    for (const d of sides) for (const side of [1, 3]) {
-      const [dx, dy] = DIRS[d], [sx, sy] = DIRS[(d + side) % 4];
-      const n = s.tiles[((t.x + dx + sx + MAP_W) % MAP_W) + ',' + (t.y + dy + sy)];
-      if (n?.type !== 'belt' || n.bridge || n.dir !== d || incoming.has(n)) continue;
-      const entry = (d + 2) % 4 as Direction;
-      const behind = adjacent(s, n, entry);
-      if (behind && (behind.type !== 'belt' || behind.dir === d)) continue;
-      connect(t, n, entry);
-    }
+  for (const f of s.sorters ?? []) {
+    const source=s.tiles[f.from], target=s.tiles[f.to];
+    if(!source || !target || source.type==='miner'||target.type==='miner') continue;
+    const entry=target.type==='belt' ? (target.dir+2)%4 as Direction : 0;
+    connect({source,target,entry,sorter:true});
   }
   const network = { placed, removed, incoming, outgoing };
   networks.set(s, network);
   return network;
+}
+
+export function junction(b:BeltTile,from:Direction,p:number) {
+  const [ax,ay]=DIRS[from], [bx,by]=DIRS[b.dir];
+  const t=p-0.5;
+  return {x:b.x+(t<0 ? -ax*t : bx*t),y:b.y+(t<0 ? -ay*t : by*t),dx:t<0?-ax:bx,dy:t<0?-ay:by};
 }
 
 // Grid-space path between shared edge midpoints. Quarter turns meet the straight sections tangentially.

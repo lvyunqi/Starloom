@@ -26,7 +26,10 @@ export interface UIInfo {
   lastSavedISO: string | null;
   storageKind: string;
   showVictory: boolean;
-  autoPlace?: boolean;
+  sorting:boolean;
+  bridging:boolean;
+  pathCount:number;
+  summary:string;
   flight?: { tier: number; flying: boolean; airborne: boolean; speed: number; cap: number; boost: boolean };
   hand?: { id: string; remaining: number; total: number; queue: number } | null;
   flightUnlocked?: boolean;
@@ -73,7 +76,7 @@ export class UI {
       <div id="actions">
         <button id="btn-fly" class="act hidden" data-action="fly" title="喷气背包：起飞 / 降落 (Space)"><span class="act-ic">🚀</span><span class="act-lbl">飞行</span></button>
         <button id="btn-boost" class="act hidden" data-action="boost" title="加速 (Shift)"><span class="act-ic">⏩</span><span class="act-lbl">加速</span></button>
-        <button id="auto-place" data-action="auto-place" title="自动在机器人旁放下当前建筑">⚡<span>自动放置</span></button>
+        <button id="auto-place" data-action="sorter" title="分拣器"><b>⇥</b> 分拣器</button>
       </div>
       <div id="speed" class="hidden"></div>
       <div id="rotate-hint"><div class="rot-ic">📱</div><b>请横屏游玩</b><span>转动手机，让指挥官展开整片星空</span></div>
@@ -147,7 +150,7 @@ export class UI {
     const joy = this.root.querySelector('#joy') as HTMLElement | null;
     if (joy) joy.classList.toggle('hidden', info.dysonMode);
     const ap = this.root.querySelector('#auto-place') as HTMLElement | null;
-    if (ap) ap.classList.toggle('on', !!(info as any).autoPlace);
+    if (ap) ap.classList.toggle('on', info.sorting);
 
     // ---- flight / boost buttons + speed strip ----
     const fl = info.flight;
@@ -183,31 +186,31 @@ export class UI {
     const g = info.dysonMode ? '星茧视图 · 点击左上角 🪐 返回星球' : info.buildMode === 'belt'
       ? '按住并拖动铺传送带 · 点方向键切换朝向 · 松手结束'
       : info.guide;
-    const building = info.buildMode && !info.dysonMode;
+    const building = (info.buildMode || info.sorting) && !info.dysonMode;
     const arrows = (action: string) => DIR_NAMES.map((name, d) =>
       '<button data-action="' + action + '" data-id="' + d + '" class="' + (action === 'dir-button' && d === info.beltDir ? 'on' : '') + '">' + name + '</button>').join('');
-    const modes = ['direct', 'precise', 'batch'].map((m, i) =>
-      '<button class="mode ' + (info.mode === m ? 'on' : '') + '" data-action="place-mode" data-id="' + m + '">' + ['直接','精确','批量'][i] + '</button>').join('');
-    const batch = info.mode === 'batch';
-    const guideHtml = building ? '<span class="dirs">' + modes +
-      (batch || info.buildMode === 'belt' ? arrows('dir-button') : '') +
+    const modes = ['precise', 'batch'].map((m, i) =>
+      '<button class="mode ' + (info.mode === m ? 'on' : '') + '" data-action="place-mode" data-id="' + m + '">' + ['单格','批量'][i] + '</button>').join('');
+    const batch = info.mode === 'batch' && !info.sorting && !info.bridging;
+    const guideHtml = building ? '<span class="dirs">' + (info.sorting ? '分拣器 · 铁锭 1　齿轮 1' : info.bridging ? '跨线桥' :
+        modes + arrows('dir-button') + '<button data-action="dir-button" title="旋转" data-id="' + (info.beltDir+1)%4 + '">↻</button>') +
       '<button data-action="cancel-build" class="x" title="退出建造">✕</button></span>' : '<span class="gt">' + esc(g) + '</span>';
     if (this.guideEl.dataset.sig !== guideHtml) { this.guideEl.dataset.sig = guideHtml; this.guideEl.innerHTML = guideHtml; }
     this.guideEl.classList.toggle('hidden', info.dysonMode || !g);
     this.guideEl.classList.toggle('placing', !!building);
     const plan = this.root.querySelector<HTMLElement>('#plan')!;
-    const show = !!building && info.mode !== 'direct';
+    const show = !!building;
     plan.classList.toggle('hidden', !show);
     if (show) {
       const a = info.anchor;
       const controls = '<div class="dirs">' +
         (batch ? '<button data-action="quantity" data-id="-1">−</button><b>' + info.count + '</b><button data-action="quantity" data-id="1">+</button>' : '') +
-        (a ? arrows('nudge') + '<button class="mode" data-action="clear-plan">取消</button><button class="mode on" data-action="confirm-line"' + (info.reason ? ' disabled' : '') + '>确认</button>' : '') + '</div>';
+        (a ? (info.sorting || info.bridging || info.pathCount>1 ? '' : arrows('nudge')) + '<button class="mode" data-action="clear-plan">取消</button><button class="mode on" data-action="confirm-line"' + (info.reason ? ' disabled' : '') + '>确认</button>' : '') + '</div>';
       if (plan.dataset.sig !== controls) {
         plan.dataset.sig = controls;
         plan.innerHTML = '<span></span>' + controls;
       }
-      plan.firstElementChild!.textContent = info.reason || (a ? '起点 ' + a.x + ',' + a.y : '选择' + (batch ? '起点' : '位置'));
+      plan.firstElementChild!.textContent = info.reason || info.summary;
       plan.classList.toggle('blocked', !!info.reason);
     }
 
@@ -241,7 +244,7 @@ export class UI {
     const gtTxt = info.buildMode ? BUILDINGS[info.buildMode].hint : '选一个建筑放置 · 传送带按住拖动';
     if (gtEl && gtEl.textContent !== gtTxt) gtEl.textContent = gtTxt;
     const costEl = this.buildbar.querySelector('.bb-costline') as HTMLElement | null;
-    const total = info.buildMode ? Object.fromEntries(Object.entries(BUILDINGS[info.buildMode].cost).map(([k, n]) => [k, n * (batch ? info.count : 1)])) : {};
+    const total = info.buildMode ? Object.fromEntries(Object.entries(BUILDINGS[info.buildMode].cost).map(([k, n]) => [k, n * (batch ? info.count : info.pathCount||1)])) : {};
     const costHtml = info.buildMode ? costLine(total, inv) : '';
     if (costEl && costEl.innerHTML !== costHtml) costEl.innerHTML = costHtml;
     this.buildbar.classList.toggle('hidden', info.dysonMode);
@@ -261,7 +264,7 @@ export class UI {
   private inspectorKey = '';
   private renderInspector(state: GameState, t: Tile, info: UIInfo, ps: { supply: number; demand: number; eff: number }) {
     const b = BUILDINGS[t.type as BuildingId];
-    const key = [t.type, t.x, t.y, 'recipe' in t && t.recipe, state.done.length, info.copied, t.type === 'belt' && t.bridge?.dir].join(':');
+    const key = [t.type, t.x, t.y, 'recipe' in t && t.recipe, state.done.length, info.copied, t.type === 'belt' && t.bridge?.dir,t.facing,state.sorters?.length].join(':');
     let html = '';
     // dynamic fields are marked with data-dyn and updated in place (avoids rebuilding buttons every 0.2 s)
     if (t.type === 'belt') {
@@ -300,6 +303,11 @@ export class UI {
         (rec ? '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">等待原料</span><span data-dyn="out">产出 —</span></div><div class="ins-row sub"><span data-dyn="in">进料 —</span></div>' : '') +
         '<div class="ins-actions">' + tools + '<button class="btn" data-action="collect">👐 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     }
+    const pos=t.x+','+t.y;
+    const links=(state.sorters??[]).map((f,i)=>f.from===pos || f.to===pos ?
+      '<button class="btn" data-action="detach" data-id="'+i+'">拆 '+(f.from===pos?'出 → '+f.to:'入 ← '+f.from)+'</button>' : '').join('');
+    const turn=t.type==='belt'?'':'<button class="btn" data-action="turn">↻ '+DIR_NAMES[t.facing??1]+'</button>';
+    html=html.replace('<div class="ins-actions">','<div class="ins-actions">'+turn+links);
     const head = '<div class="ins-card"><div class="ins-head"><span class="ins-ic">' + buildingIcon(t.type as BuildingId) + '</span><span class="ins-name">' + esc(b.name) + '</span><span class="ins-pos">' + t.x + ',' + t.y + '</span></div>';
     if (this.inspectorKey !== key || !this.inspectorWrap.querySelector('.ins-card')) {
       this.inspectorKey = key;
@@ -322,7 +330,7 @@ export class UI {
       const cell = adjacent(state,t,t.dir);
       const next = cell?.type === 'belt' ? lane(cell,t.dir) : cell;
       const id = t.items[0]?.id;
-      set('hint', !next ? '末端悬空 · 接入下一格或货栈' : next.type === 'belt' ?
+      set('hint', connections(state).outgoing.has(t) ? '已接出料分拣器' : !next ? '末端悬空 · 接入下一格或货栈' : next.type === 'belt' ?
         (next.dir === (t.dir + 2) % 4 ? '相向传送带 · 旋转其中一段' : '') :
         !connections(state).outgoing.has(t) ? '未连接 · 检查入口数量和配方' :
         (!accepts(next, id) ? '下游不接收' + (id ? ITEMS[id]?.name : '来料') + ' · 检查配方与容量' : ''));
