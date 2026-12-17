@@ -21,6 +21,7 @@ import {
 } from './game/index';
 import type { GameState, BuildingId, RecipeId, ItemId, Tile } from './game/index';
 import { Stage } from './render3d/stage';
+import { StellarScene } from './render3d/launch';
 import { handcraft, cancelHandcraft } from './game/index';
 import { Gestures } from './input/gestures';
 import { Joystick } from './input/joystick';
@@ -367,9 +368,14 @@ async function boot() {
     },
     moveBox:(x,y)=>demolition.move(x,y),
     endBox:cancel=>demolition.finish(cancel),
-    onOrbit: (dx, dy) => { if (stage.mode === 'planet' && !demolition.active) stage.cam.rotate(dx, dy); },
-    onPinch: (factor) => { if (stage.mode === 'planet' && !demolition.active) stage.cam.zoomBy(1 / factor); },
-    onWheel: (deltaY) => { if (stage.mode === 'planet' && !demolition.active) stage.cam.zoomBy(1 + deltaY * 0.0012); },
+    onOrbit: (dx, dy) => {
+      if (stage.mode === 'dyson' && stellar) {
+        stellar.yaw += dx*.008;
+        stellar.pitch = Math.max(-1.55, Math.min(1.55,stellar.pitch+dy*.008));
+      } else if (!demolition.active) stage.cam.rotate(dx, dy);
+    },
+    onPinch: (factor) => zoom(factor),
+    onWheel: (deltaY) => zoom(1 / Math.max(.1,1 + deltaY * .0012)),
     onPaintStart: (x,y)=>{ beforeStroke=snapshot(); painting=true; draw(x,y,true); },
     onPaintMove: (x,y)=>{ if(painting) draw(x,y); },
     onPaintEnd: cancelled=>{
@@ -384,7 +390,7 @@ async function boot() {
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.repeat) return;
+    if (ui.startVisible || e.repeat) return;
     const tg = (e.target as HTMLElement | null)?.tagName; if (tg === 'INPUT' || tg === 'TEXTAREA') return;
     if(demolition.active) {
       if(e.code==='Escape') demolition.close();
@@ -393,6 +399,10 @@ async function boot() {
     if(e.code==='KeyR' && buildMode && !bridging && !stack) void onAction('dir-button',String((beltDir+1)%4));
     if (e.code === 'Space') { e.preventDefault(); void onAction('fly'); }
   });
+  function zoom(factor:number) {
+    if (stage.mode === 'dyson' && stellar) stellar.zoom = Math.max(.6, Math.min(3.5, stellar.zoom*factor));
+    else if (!demolition.active) stage.cam.zoomBy(1/factor);
+  }
   function setDyson(on: boolean) {
     demolition.close();
     stage.mode = on ? 'dyson' : 'planet';
@@ -697,6 +707,7 @@ async function boot() {
         break;
       }
       case 'start-new-confirm': {
+        if ((outcome.state || outcome.suspended) && !window.confirm('开始新世界将清除当前存档和备份，确定继续？')) break;
         const seed = ui.getStartSeed();
         const settings = ui.getStartSettings();
         await save.resetAll();
@@ -768,12 +779,20 @@ async function boot() {
   let lastSig = '';
   // panels that must freeze the world: destructive/save dialogs. Bag / tech / inventory keep the factory + handcraft running.
   const updater=createUpdater(async()=>{
+    if(ui.startVisible) return;
     if(save.suspended || !await save.saveNow(state,getView())) throw new Error('请先在存档管理中确认游戏进度');
   });
   function paused(): boolean { return ui.startVisible || updater.open || ui.panel === 'save' || ui.panel === 'help' || ui.panel === 'victory'; }
+  let stellar: StellarScene | undefined;
   function frame(now: number) {
     raf = requestAnimationFrame(frame);
     const dtReal = Math.min(0.1, Math.max(0, (now - lastT) / 1000)); lastT = now;
+    if (ui.startVisible) {
+      stellar ??= new StellarScene();
+      stellar.render(stage.renderer, ui.startScene, ui.previewGalaxy, ui.previewYaw, ui.previewPitch, now);
+      return;
+    }
+    if (stellar && stage.mode === 'planet') { stellar.dispose(); stellar = undefined; }
     if (!paused()) {
       acc += dtReal; let n = 0;
       while (acc >= STEP && n < 5) { tick(state, STEP); acc -= STEP; n++; }
@@ -800,7 +819,10 @@ async function boot() {
     const ghost = showGhost ? anchor ?? hoverTile : null;
     const okGhost = !!ghost && (sorting ? !sortReason() : bridging ? !bridgeReason() :
       planned ? !planned.reason : !!buildMode && canPlace(state,buildMode,ghost.x,ghost.y,beltDir as Direction).ok);
-    stage.render(state, dtReal, { stacking:!!stack,edit:stack?[stack]:moving.length?moving:selected?[inspected()!].filter(Boolean):[],delta:moving.length?delta:{x:0,y:0},valid:!moving.length||!ui.info?.reason, links:[],removing:demolition.tiles,focus,facing:beltDir as Direction, sorting, end, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !stack && !moving.length && !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
+    if (stage.mode === 'dyson') {
+      stellar ??= new StellarScene();
+      stellar.render(stage.renderer, canvas, undefined, 0, 0, now, state.dyson.sails);
+    } else stage.render(state, dtReal, { stacking:!!stack,edit:stack?[stack]:moving.length?moving:selected?[inspected()!].filter(Boolean):[],delta:moving.length?delta:{x:0,y:0},valid:!moving.length||!ui.info?.reason, links:[],removing:demolition.tiles,focus,facing:beltDir as Direction, sorting, end, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !stack && !moving.length && !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
 
     uiAcc += dtReal;
     if (uiAcc >= 0.2) { uiAcc = 0; refreshUI(); }
@@ -845,6 +867,7 @@ async function boot() {
 
   // Phone: ask the browser to lock landscape on the first user gesture (works for fullscreen/PWA; otherwise the rotate hint asks the player).
   const tryLockLandscape = () => {
+    if (ui.startVisible) return;
     try { const so: any = screen.orientation; if (so && typeof so.lock === 'function') { so.lock('landscape').catch(() => {}); } } catch { /* unsupported */ }
     window.removeEventListener('pointerdown', tryLockLandscape);
   };
@@ -855,7 +878,7 @@ async function boot() {
 
   // ---------- first-run messaging ----------
   refreshUI();
-  ui.showStartMenu(!!outcome.state, outcome.state?.seed);
+  ui.showStartMenu(outcome.state?.seed);
   if (outcome.warning) ui.toast(outcome.warning, 'warn');
   if (outcome.source === 'backup') ui.toast('已从备份恢复', 'good');
 

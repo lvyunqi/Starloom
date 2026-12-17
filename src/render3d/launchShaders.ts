@@ -1,0 +1,93 @@
+// Launch shaders work in display colors, independent of the factory's exposure.
+const noise = `
+  float hash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+  float noise2(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f*f*(3.-2.*f);
+    return mix(mix(hash(i), hash(i+vec2(1,0)), f.x),
+               mix(hash(i+vec2(0,1)), hash(i+1.), f.x), f.y);
+  }
+`;
+
+export const sky = noise + `
+  varying vec2 pos;
+  uniform float time, preview;
+  void main() {
+    float r = length(pos);
+    vec2 p = mat2(.93,-.36,.36,.93)*pos;
+    float dust = noise2(p*3.)*.52 + noise2(p*8.)*.26 + noise2(p*19.)*.13 + noise2(p*44.)*.09;
+    float cloud = pow(dust, 3.) * exp(-abs(p.y+.44-dust)*1.7);
+    vec3 night = vec3(.019,.029,.061) + vec3(.12,.29,.45)*cloud;
+    vec3 amber = vec3(.048,.028,.032) + vec3(.12,.05,.011)*exp(-r*.67)
+               + mix(vec3(.19,.32,.53),vec3(.66,.34,.13),smoothstep(-1.7,.45,p.x))*cloud;
+    amber += vec3(.16,.088,.026)*exp(-abs(r-1.)*6.);
+    gl_FragColor = vec4(mix(amber,night,preview),1.);
+  }
+`;
+
+// A turbulent limb, scattered light and a narrow anamorphic streak.
+export const corona = noise + `
+  varying vec2 pos;
+  uniform float time;
+  void main() {
+    float r = length(pos);
+    vec2 ray = pos/max(r,.001);
+    float plume = noise2(ray*12.+time*.24)*.7 + noise2(ray*45.-time*.18)*.3;
+    float pulse = 1.+.032*sin(time*1.6)+.018*cos(time*2.3);
+    float limb = .091*pulse + .012*noise2(pos*68.+time*.45);
+    vec3 light = vec3(1.,.93,.77)*(1.-smoothstep(limb-.01,limb+.004,r));
+    light += vec3(1.,.59,.09)*exp(-max(0.,r-limb)*(14.-plume*7.))*pulse;
+    light += vec3(1.,.40,.056)*exp(-r*3.8)*(.48+plume*.56);
+    light += vec3(1.,.53,.19)*exp(-abs(pos.y)*125.-abs(pos.x)*1.7)*.55;
+    light += vec3(.38,.13,.02)*exp(-abs(pos.y)*23.-r*.93)*pulse;
+    gl_FragColor = vec4(light,1.);
+  }
+`;
+
+// Sixteen latitude bands, with narrower trusses and individually etched cells.
+export const collectors = noise + `
+  varying vec2 vUv;
+  varying vec3 normalView;
+  uniform float frame, panels;
+  void main() {
+    vec3 n = normalize(normalView);
+    float rim = 1.-abs(n.z);
+    vec2 cell = vUv*vec2(32.,16.);
+    vec2 id = floor(cell);
+    vec2 f = fract(cell);
+    vec2 w = max(fwidth(cell), vec2(.0005));
+    vec2 edge = min(f,1.-f);
+    vec2 d = edge/w;
+    float bar = min(d.x,d.y);
+    float joint = length(d);
+    float support = 1.-smoothstep(.10,.94,bar);
+    float weld = exp(-joint*.55);
+    float rail = exp(-bar*.51)*.25;
+    // Eight paired collector wings leave windows between them, even at completion.
+    float latitude = abs(id.y-7.5);
+    float wing = mod(id.x+floor(latitude*.5),4.);
+    float mask = float(wing<1. || (wing<2. && latitude>1.) || latitude>6.);
+    vec2 tile = floor(f*vec2(5.,4.));
+    float variation = hash(id*11.+tile);
+    float installed = step((latitude-.5+variation)/8.,panels);
+    float plate = mask * installed * step(.08,variation);
+    vec2 seam = abs(fract(f*vec2(5.,4.))-.5);
+    float gap = smoothstep(.42,.5,max(seam.x,seam.y));
+    float foil = .5+.5*sin(125.66*f.x);
+    float glint = pow(abs(dot(n,normalize(vec3(-.52,.74,.42)))),12.)
+                + pow(abs(dot(n,normalize(vec3(.82,.16,.54)))),24.);
+    vec3 metal = mix(vec3(.11,.17,.23),vec3(.58,.35,.17),step(.56,hash(id+8.)));
+    metal += vec3(.85,.66,.44)*(glint*1.35+rim*.38);
+    metal *= (.65+.34*variation+.05*foil)*(1.-.55*gap);
+    vec3 truss = vec3(1.,.78,.53)*(.57+glint+rim*.32);
+    vec3 color = mix(metal,truss,support)+vec3(1.,.61,.26)*(weld+rail);
+    float alpha = max(plate*.95, support+rail+weld);
+    alpha *= 1.-smoothstep(frame,frame+.013,abs(vUv.y-.5)*2.);
+    if (!gl_FrontFacing) alpha *= .29;
+    gl_FragColor = vec4(color,clamp(alpha,0.,1.));
+  }
+`;
