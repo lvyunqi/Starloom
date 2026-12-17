@@ -41,6 +41,8 @@ export function validateEnvelope(raw: unknown): ValidationResult {
   if (typeof g.seed !== 'number' || !Number.isFinite(g.seed)) return { ok: false, reason: '存档的种子无效' };
   if (typeof g.time !== 'number' || !Number.isFinite(g.time) || g.time < 0) return { ok: false, reason: '存档的游戏时间无效' };
   if (!isObj(g.inv)) return { ok: false, reason: '存档缺少库存' };
+  if (g.milestones !== undefined && (!isObj(g.milestones) ||
+      Object.values(g.milestones).some(v => typeof v !== 'boolean'))) return { ok: false, reason: '产线引导进度无效' };
   for (const [k, v] of Object.entries(g.inv)) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return { ok: false, reason: '库存数据无效：' + k };
   }
@@ -57,7 +59,14 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     if (type === 'belt') {
       if (typeof t.dir !== 'number' || ![0,1,2,3].includes(t.dir)) return { ok: false, reason: '传送带方向无效：' + k };
       if (!Array.isArray(t.items)) return { ok: false, reason: '传送带缺少物品列表：' + k };
-      for (const it of t.items as unknown[]) {
+      const bridge = t.bridge;
+      if (t.elevated || (bridge !== undefined && (!isObj(bridge) || bridge.elevated !== true ||
+        bridge.type !== 'belt' || bridge.x !== t.x || bridge.y !== t.y || bridge.bridge !== undefined ||
+        typeof bridge.dir !== 'number' || ![0,1,2,3].includes(bridge.dir) || bridge.dir % 2 === t.dir % 2 ||
+        !Array.isArray(bridge.items)))) return { ok: false, reason: '跨线桥数据无效：' + k };
+      const upper = isObj(bridge) && Array.isArray(bridge.items) ? bridge.items : [];
+      for (const it of [...t.items, ...upper]) {
+        if (isObj(it) && it.from !== undefined && (typeof it.from !== 'number' || ![0,1,2,3].includes(it.from))) return { ok: false, reason: '货物入口方向无效：' + k };
         if (!isObj(it) || typeof it.id !== 'string' || typeof it.p !== 'number' || !Number.isFinite(it.p) || it.p < -0.001 || it.p > 1.001) return { ok: false, reason: '传送带物品数据无效：' + k };
       }
     }

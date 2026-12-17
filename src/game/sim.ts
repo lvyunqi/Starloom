@@ -7,7 +7,6 @@ import {
   EJECTOR_CAP,
   HAND_RECIPES,
   ITEMS,
-  MACHINE_IN_CAP,
   MACHINE_OUT_CAP,
   MAP_H,
   MAP_W,
@@ -19,6 +18,8 @@ import {
   TECHS,
   TECH_REQUIRES,
 } from './data.js';
+import { accepts, connections, invalidateLinks, lane } from './logistics.js';
+import { machineStatus, record, startWindow } from './production.js';
 import { generateMap } from './mapgen.js';
 export { generateMap } from './mapgen.js';
 import type {
@@ -86,6 +87,7 @@ export function newGame(seed = 20261216): GameState {
     dyson: { sails: 0 },
     flags: { victory: false, victoryAt: null, tutorial: true },
     stats: { placed: 0, removed: 0, delivered: 0, launched: 0 },
+    milestones: {},
     events: [],
     hand: null,
   };
@@ -231,6 +233,7 @@ export function remove(state: GameState, x: number, y: number): RemovalResult {
   };
   for (const item of Object.keys(BUILDINGS[tile.type].cost) as ItemId[]) add(item, BUILDINGS[tile.type].cost[item] ?? 0);
   if (tile.type === 'belt') {
+    if (tile.bridge) changeBridge(state, tile, 'remove');
     for (const item of tile.items) add(item.id, 1);
   } else if ('inbuf' in tile) {
     for (const item of Object.keys(tile.inbuf) as ItemId[]) add(item, tile.inbuf[item] ?? 0);
@@ -254,6 +257,7 @@ export function setRecipe(state: GameState, x: number, y: number, recipeId: Reci
   tile.outbuf = {};
   tile.progress = 0;
   tile.recipe = recipeId;
+  invalidateLinks(state);
   tile.working = false;
   return { ok: true };
 }
@@ -276,15 +280,36 @@ export function collectOutputs(state: GameState, x: number, y: number): Collecti
 export function setBeltDir(state: GameState, x: number, y: number, dir: number): OperationResult {
   const tile = state.tiles[key(x, y)];
   if (!tile || tile.type !== 'belt') return { ok: false, reason: '这里没有传送带' };
+  if (tile.bridge && dir % 2 !== tile.dir % 2) return { ok: false, reason: '先拆除上层' };
   if (!Number.isInteger(dir) || dir < 0 || dir > 3) return { ok: false, reason: '传送带方向无效' };
   tile.dir = dir as Direction;
+  invalidateLinks(state);
   return { ok: true };
 }
 
 export function rotateBelt(state: GameState, x: number, y: number): OperationResult {
   const tile = state.tiles[key(x, y)];
   if (!tile || tile.type !== 'belt') return { ok: false, reason: '这里没有传送带' };
-  return setBeltDir(state, x, y, (tile.dir + 1) % 4);
+  return setBeltDir(state, x, y, (tile.dir + (tile.bridge ? 2 : 1)) % 4);
+}
+
+export function changeBridge(s: GameState, t: BeltTile, action: 'add' | 'reverse' | 'remove'): OperationResult {
+  if (s.tiles[key(t.x,t.y)] !== t) return {ok:false};
+  const cost = BUILDINGS.belt.cost;
+  if (action === 'add' && !t.bridge) {
+    const ids = Object.keys(cost) as ItemId[];
+    if (ids.some(id => (s.inv[id] ?? 0) < cost[id]!)) return {ok:false,reason:'传送带材料不足'};
+    for (const id of ids) s.inv[id] = s.inv[id]! - cost[id]!;
+    t.bridge = { type:'belt', elevated:true, x:t.x, y:t.y, dir:(t.dir + 1) % 4 as Direction, items:[] };
+  } else if (action === 'reverse' && t.bridge) {
+    t.bridge.dir = (t.bridge.dir + 2) % 4 as Direction;
+  } else if (action === 'remove' && t.bridge) {
+    refundItems(s,cost);
+    for (const it of t.bridge.items) addItem(s,it.id);
+    delete t.bridge;
+  } else return {ok:false};
+  invalidateLinks(s);
+  return {ok:true};
 }
 
 function inbufCount(tile: MachineTile): number {
@@ -301,28 +326,23 @@ function outbufCount(tile: MachineTile): number {
 
 /** Accept one item into a tile from a belt or another machine. */
 function acceptItem(state: GameState, tile: Tile, id: ItemId): boolean {
+  if (!accepts(tile, id)) return false;
   if (tile.type === 'depot') {
     state.inv[id] = (state.inv[id] ?? 0) + 1;
     tile.count += 1;
     tile.pulse = 1;
     state.stats.delivered += 1;
+    record(state, 'stored', id);
     return true;
   }
-  if (tile.type === 'ejector') {
-    if (id !== 'solar_sail' || (tile.inbuf.solar_sail ?? 0) >= EJECTOR_CAP) return false;
-    tile.inbuf.solar_sail = (tile.inbuf.solar_sail ?? 0) + 1;
-    return true;
-  }
-  if (!('recipe' in tile)) return false;
-  const recipe = tile.recipe ? RECIPES[tile.recipe] : null;
-  if (!recipe || !(recipe.in[id] && recipe.in[id] > 0)) return false;
-  if ((tile.inbuf[id] ?? 0) >= MACHINE_IN_CAP) return false;
+  if (!('inbuf' in tile)) return false;
   tile.inbuf[id] = (tile.inbuf[id] ?? 0) + 1;
   return true;
 }
 
 function updateBelts(state: GameState, dt: number): void {
   const belts = Object.values(state.tiles).filter((tile): tile is BeltTile => tile.type === 'belt');
+  for (const t of belts) if (t.bridge) belts.push(t.bridge);
   for (const belt of belts) {
     // Hand off items that reached the end of the belt.
     while (belt.items.length > 0) {
@@ -335,19 +355,23 @@ function updateBelts(state: GameState, dt: number): void {
       const nextPosition = neighbor(belt.x, belt.y, belt.dir);
       let accepted = false;
       if (nextPosition) {
-        const next = state.tiles[key(nextPosition.x, nextPosition.y)];
+        const cell = state.tiles[key(nextPosition.x, nextPosition.y)];
+        const next = cell?.type === 'belt' ? lane(cell, belt.dir) : cell;
         if (next?.type === 'belt') {
-          if (!next.items.some((item) => item.p < BELT_GAP)) {
-            next.items.push({ id: front.id, p: 0 });
+          if (next.dir !== (belt.dir + 2) % 4 && !next.items.some((item) => item.p < BELT_GAP)) {
+            next.items.push({ id: front.id, p: 0, from: (belt.dir + 2) % 4 as Direction });
             accepted = true;
           }
-        } else if (next) {
+        } else if (next && connections(state).outgoing.get(belt)?.[0]?.target === next) {
           accepted = acceptItem(state, next, front.id);
         }
       }
       if (!accepted) break;
       belt.items.splice(frontIndex, 1);
     }
+  }
+  // Move every item exactly once, regardless of the order belts were built.
+  for (const belt of belts) {
     for (const item of belt.items) item.p = Math.min(1, item.p + BELT_SPEED * dt);
     belt.items.sort((a, b) => b.p - a.p);
     for (let i = 1; i < belt.items.length; i += 1) {
@@ -357,53 +381,43 @@ function updateBelts(state: GameState, dt: number): void {
   }
 }
 
-function tryPushTo(state: GameState, source: MachineTile, next: Tile, id: ItemId): boolean {
-  if (next.type === 'belt') {
-    const forward = neighbor(next.x, next.y, next.dir);
-    // A belt pointing back into its source machine is an input, not an output.
-    if (forward && forward.x === source.x && forward.y === source.y) return false;
-    if (next.items.some((item) => item.p < BELT_GAP)) return false;
-    next.items.push({ id, p: 0 });
-    return true;
-  }
-  if (next.type === 'depot' || next.type === 'ejector') return acceptItem(state, next, id);
-  if (next.type === 'miner' || next.type === 'smelter' || next.type === 'assembler' || next.type === 'lab') {
-    return acceptItem(state, next, id);
-  }
-  return false;
-}
+const outputCursor = new WeakMap<MachineTile, number>();
 
 function pushOutputs(state: GameState, tile: MachineTile): void {
   for (const item of Object.keys(tile.outbuf) as ItemId[]) {
-    if (!((tile.outbuf[item] ?? 0) > 0)) continue;
-    for (let dir = 0; dir < 4; dir += 1) {
-      const nextPosition = neighbor(tile.x, tile.y, dir);
-      if (!nextPosition) continue;
-      const next = state.tiles[key(nextPosition.x, nextPosition.y)];
-      if (!next) continue;
-      if (tryPushTo(state, tile, next, item)) {
-        tile.outbuf[item] = (tile.outbuf[item] ?? 0) - 1;
-        break;
-      }
+    if (!tile.outbuf[item]) continue;
+    const links = connections(state).outgoing.get(tile);
+    if (!links) continue;
+    const offset = outputCursor.get(tile) ?? 0;
+    for (let i = 0; i < links.length; i++) {
+      const index = (offset + i) % links.length;
+      const { target, entry } = links[index];
+      if (target.type === 'belt') {
+        if (target.items.some(it => it.p < BELT_GAP)) continue;
+        target.items.push({ id: item, p: 0, from: entry });
+      } else if (!acceptItem(state, target, item)) continue;
+      tile.outbuf[item]!--;
+      outputCursor.set(tile, index + 1);
+      break;
     }
   }
 }
 
 function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: number, map: GeneratedMap): void {
+  const status = machineStatus(tile, map, eff);
+  tile.working = status === 'running' || status === 'slow';
+  if (!tile.working) {
+    if (tile.type !== 'ejector') pushOutputs(state, tile);
+    return;
+  }
   if (tile.type === 'miner') {
-    const ore = map.res[tile.y * MAP_W + tile.x];
-    if (!ore) { tile.working = false; return; }
-    if (outbufCount(tile) + 1 > MACHINE_OUT_CAP) {
-      tile.working = false;
-      pushOutputs(state, tile);
-      return;
-    }
-    tile.working = eff > 0;
+    const ore = map.res[tile.y * MAP_W + tile.x]!;
     if (eff > 0) {
       tile.progress += dt * eff / MINER_TIME;
       while (tile.progress >= 1) {
         tile.progress -= 1;
         tile.outbuf[ore] = (tile.outbuf[ore] ?? 0) + 1;
+        record(state, 'made', ore);
       }
     }
     pushOutputs(state, tile);
@@ -413,18 +427,7 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
   if (tile.type === 'smelter' || tile.type === 'assembler' || tile.type === 'lab') {
     const recipe = tile.recipe ? RECIPES[tile.recipe] : null;
     if (!recipe) { tile.working = false; return; }
-    let canRun = true;
-    for (const item of Object.keys(recipe.in) as ItemId[]) {
-      if ((tile.inbuf[item] ?? 0) < (recipe.in[item] ?? 0)) { canRun = false; break; }
-    }
-    let outputAdded = 0;
-    for (const item of Object.keys(recipe.out) as ItemId[]) outputAdded += recipe.out[item] ?? 0;
-    if (!canRun || outbufCount(tile) + outputAdded > MACHINE_OUT_CAP) {
-      tile.working = false;
-      pushOutputs(state, tile);
-      return;
-    }
-    tile.working = eff > 0;
+    const outputAdded = Object.values(recipe.out).reduce((sum, n) => sum + n, 0);
     if (eff > 0) {
       tile.progress += dt * eff / recipe.time;
       while (tile.progress >= 1) {
@@ -436,9 +439,11 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
         if (!canRunNow || outbufCount(tile) + outputAdded > MACHINE_OUT_CAP) break;
         for (const item of Object.keys(recipe.in) as ItemId[]) {
           tile.inbuf[item] = (tile.inbuf[item] ?? 0) - (recipe.in[item] ?? 0);
+          record(state, 'used', item, recipe.in[item]);
         }
         for (const item of Object.keys(recipe.out) as ItemId[]) {
           tile.outbuf[item] = (tile.outbuf[item] ?? 0) + (recipe.out[item] ?? 0);
+          record(state, 'made', item, recipe.out[item]);
         }
       }
     }
@@ -458,6 +463,7 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
         tile.inbuf.solar_sail = (tile.inbuf.solar_sail ?? 0) - 1;
         state.dyson.sails += 1;
         state.stats.launched += 1;
+        record(state, 'used', 'solar_sail');
         state.events.push({ kind: 'launch', x: tile.x, y: tile.y });
         if (state.dyson.sails >= SAIL_GOAL && !state.flags.victory) {
           state.flags.victory = true;
@@ -486,6 +492,7 @@ export function loadEjector(state: GameState, x: number, y: number, count = 1): 
 export function tick(state: GameState, dt: number): void {
   if (!Array.isArray(state.events)) state.events = [];
   if (!(dt > 0) || !Number.isFinite(dt)) return;
+  startWindow(state);
   state.time += dt;
   const map = getMap(state);
   const eff = powerStats(state).eff;

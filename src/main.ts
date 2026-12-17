@@ -1,5 +1,8 @@
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
+import { factoryGuide } from './game/guide';
+import { buildLine, preview, type BuildMode, type Plan } from './game/construction';
+import { neighbor, changeBridge, type Direction } from './game/index';
 import {
   newGame, getMap, tick, place, canPlace, remove, setRecipe, collectOutputs, setBeltDir, rotateBelt, loadEjector,
   unlocked, powerStats, canResearch, startResearch, drainEvents, techById,
@@ -29,6 +32,10 @@ async function boot() {
 
   // ---------- runtime state ----------
   let buildMode: BuildingId | null = null;
+  let mode: BuildMode = 'direct';
+  let anchor: { x: number; y: number } | null = null;
+  let count = 3;
+  let copied: RecipeId | null = null;
   let beltDir = 1;                       // 0=north(up) 1=east(right) 2=south 3=west, same order as DIRS
   let selected: { x: number; y: number } | null = null;
   let hoverTile: { x: number; y: number } | null = null;
@@ -76,14 +83,9 @@ async function boot() {
 
   function guideText(): string {
     const tiles = Object.values(state.tiles);
-    const ps = powerStats(state);
     if (state.flags.victory) return '🎉 星茧完成！继续经营，或者点右上角 ☀ 看看你的戴森球';
-    if (!tiles.some(t => t.type === 'miner')) return '① 在蓝灰色的铁矿脉上放一台采矿机';
-    if (ps.supply <= 0) return '② 建一台风机给机器供电（左下角「风机」）';
-    if (!tiles.some(t => t.type === 'smelter')) return '③ 在采矿机旁边放一台熔炉，点它选「铁锭」配方';
-    if (!tiles.some(t => t.type === 'smelter' && (t as any).recipe)) return '③ 点熔炉，在面板里选一个配方（铁锭）';
-    if (!tiles.some(t => t.type === 'depot' && t.count > 0)) return '④ 用传送带把熔炉的产物送进货栈：选「传送带」按住拖动';
-    if (state.done.length === 0 && !state.active) return '⑤ 点右上角「科技」开始研究「自动装配」';
+    const task = factoryGuide(state);
+    if (task) return task;
     const u = unlocked(state);
     if (u.buildings.has('assembler') && !tiles.some(t => t.type === 'assembler')) return '⑥ 建装配机做齿轮和电路板，再用传送带送进货栈';
     if (u.buildings.has('lab') && !tiles.some(t => t.type === 'lab')) return '⑦ 建「矩阵研究站」，造蓝色电磁矩阵来研究下一步';
@@ -103,8 +105,18 @@ async function boot() {
   let cameraMode: 'third' | 'overview' = 'third';
   let botHeading = 0;
 
+  function plan(): Plan | null {
+    return anchor && buildMode && mode !== 'direct' ? {
+      type: buildMode, dir: beltDir as Direction, origin: anchor, count: mode === 'batch' ? count : 1,
+      recipe: defaultRecipeFor(buildMode)
+    } : null;
+  }
+  let planned: ReturnType<typeof preview> | null = null;
   function currentInfo(): UIInfo {
+    const p = plan();
+    planned = p && preview(state, p);
     return {
+      mode, anchor, count, copied, reason: planned?.reason || '',
       buildMode, beltDir, selected, hoverTile, ghostOk, guide: guideText(), dysonMode: stage.mode === 'dyson',
       lastSavedISO: save.lastSavedISO, storageKind: adapter.kind, showVictory: state.flags.victory, autoPlace,
       flightUnlocked: flightTierNow() >= 1,
@@ -130,7 +142,8 @@ async function boot() {
   function toggleBuild(id: BuildingId | undefined) {
     if (!id || !BUILDINGS[id]) return;
     if (stage.mode === 'dyson') setDyson(false);
-    if (buildMode === id) { buildMode = null; holdInvalid(null); }
+    anchor = null;
+    if (buildMode === id) { buildMode = null; autoPlace = false; holdInvalid(null); }
     else {
       if (!unlocked(state).buildings.has(id)) { ui.toast('尚未解锁：' + BUILDINGS[id].name, 'warn'); return; }
       buildMode = id; selected = null; holdInvalid(null);
@@ -219,6 +232,7 @@ async function boot() {
     const t = tileAt(px, py);
     if (buildMode) {
       if (!t) { if (buildMode === 'miner') ui.toast('要点在矿脉上', 'warn'); return; }
+      if (mode !== 'direct') { anchor = t; refreshUI(); return; }
       if (buildMode === 'belt') { tryBuild(t.x, t.y); }
       else tryBuild(t.x, t.y);
       return;
@@ -234,12 +248,12 @@ async function boot() {
     onOrbit: (dx, dy) => { if (stage.mode === 'planet') stage.cam.rotate(dx, dy); },
     onPinch: (factor) => { if (stage.mode === 'planet') stage.cam.zoomBy(1 / factor); },
     onWheel: (deltaY) => { if (stage.mode === 'planet') stage.cam.zoomBy(1 + deltaY * 0.0012); },
-    onPaintStart: (px, py) => { if (buildMode === 'belt' && stage.mode === 'planet') { painting = true; paintLast = null; paintLast = paintTo(px, py, null); } },
+    onPaintStart: (px, py) => { if (buildMode === 'belt' && mode === 'direct' && stage.mode === 'planet') { painting = true; paintLast = null; paintLast = paintTo(px, py, null); } },
     onPaintMove: (px, py) => { if (painting) paintLast = paintTo(px, py, paintLast); },
     onPaintEnd: () => { painting = false; paintLast = null; save.markDirty(); refreshUI(); },
     onHover: (px, py) => { if (window.matchMedia('(pointer: fine)').matches) { hoverTile = tileAt(px, py); } },
     onHoverEnd: () => { hoverTile = null; },
-    isPaintMode: () => buildMode === 'belt' && stage.mode === 'planet',
+    isPaintMode: () => buildMode === 'belt' && mode === 'direct' && stage.mode === 'planet',
   });
 
   window.addEventListener('keydown', (e) => {
@@ -249,12 +263,14 @@ async function boot() {
   });
   function setDyson(on: boolean) {
     stage.mode = on ? 'dyson' : 'planet';
-    if (on) { buildMode = null; selected = null; ui.closePanel(); }
+    if (on) { anchor = null; autoPlace = false; buildMode = null; selected = null; ui.closePanel(); }
     refreshUI();
   }
 
   function applyLoaded(newState: GameState, view?: { yaw: number; pitch: number; dist: number; bx?: number; by?: number }) {
     state = newState;
+    anchor = null; autoPlace = false; copied = null; mode = 'direct';
+    for (const k of Object.keys(lastRecipe)) delete lastRecipe[k as BuildingId];
     state.events = [];
     if (state.hand === undefined) state.hand = null;
     syncFlightTier();
@@ -307,14 +323,52 @@ async function boot() {
     if (action !== 'close-panel' && action !== 'panel') (ui as any).lastState = state;
     switch (action) {
       case 'build-button': toggleBuild(id as BuildingId); break;
-      case 'cancel-build': buildMode = null; holdInvalid(null); refreshUI(); break;
+      case 'inspect-issue': {
+        const t = id && state.tiles[id];
+        if (!t) break;
+        ui.closePanel(); anchor = null; autoPlace = false; buildMode = null;
+        selected = { x: t.x, y: t.y };
+        refreshUI(); break;
+      }
+      case 'place-mode':
+        mode = id as BuildMode; anchor = null; autoPlace = false; holdInvalid(null); refreshUI(); break;
+      case 'nudge':
+        if (anchor) anchor = neighbor(anchor.x, anchor.y, Number(id)) ?? anchor;
+        refreshUI(); break;
+      case 'quantity':
+        count = Math.max(2, Math.min(12, count + Number(id))); refreshUI(); break;
+      case 'confirm-line': {
+        const p = plan(); if (!p) break;
+        const result = buildLine(state, p);
+        if (result.reason) ui.toast(result.reason, 'warn');
+        else {
+          for (const t of result.cells) stage.placePulse(t.x, t.y, 0x6ff2ff);
+          save.markDirty(); anchor = null; ui.haptic();
+        }
+        refreshUI(); break;
+      }
+      case 'clear-plan': anchor = null; refreshUI(); break;
+      case 'copy-recipe': {
+        const t = selected && tileAtPoint(selected.x, selected.y);
+        if (t && 'recipe' in t && t.recipe) {
+          copied = t.recipe; lastRecipe[t.type] = copied;
+          ui.toast('已复制' + RECIPES[copied].name + '，新建同类机器也会沿用'); refreshUI();
+        }
+        break;
+      }
+      case 'cancel-build': anchor = null; autoPlace = false; buildMode = null; holdInvalid(null); refreshUI(); break;
       case 'dir-button': beltDir = Number(id); refreshUI(); break;
       case 'research': await doResearch(id!); break;
+      case 'paste-recipe':
       case 'recipe': {
+        if (action === 'paste-recipe') id = copied ?? undefined;
+        if (!id) break;
         if (!selected) break;
         const t = state.tiles[selected.x + ',' + selected.y]; if (!t) break;
+        if ('recipe' in t && t.recipe === id) break;
         const r = setRecipe(state, selected.x, selected.y, id as RecipeId);
         if (!r.ok) { ui.toast(r.reason || '不能生产该配方', 'warn'); break; }
+        stage.signature = '';
         if (['smelter', 'assembler', 'lab'].includes(t.type)) lastRecipe[t.type as BuildingId] = id as RecipeId;
         save.markDirty(); refreshUI();
         break;
@@ -324,6 +378,14 @@ async function boot() {
       case 'load-sail-all': if (selected) { const r = loadEjector(state, selected.x, selected.y, 40); if (r.ok) { ui.toast('装填 ' + r.loaded + ' 枚太阳帆', 'good'); save.markDirty(); refreshUI(); } else ui.toast(r.reason || '无法装填', 'warn'); } break;
       case 'remove-building': if (selected) { const r = remove(state, selected.x, selected.y); if (r.ok) { ui.toast('已拆除，材料已退回库存'); selected = null; save.markDirty(); refreshUI(); } } break;
       case 'rotate-belt': if (selected) { rotateBelt(state, selected.x, selected.y); stage.signature = ''; save.markDirty(); refreshUI(); } break;
+      case 'bridge': {
+        const t = selected && tileAtPoint(selected.x, selected.y);
+        if (!t || t.type !== 'belt') break;
+        const r = changeBridge(state, t, id as 'add'|'remove'|'reverse');
+        if (!r.ok) ui.toast(r.reason || '无法修改跨线桥', 'warn');
+        else { stage.signature = ''; save.markDirty(); refreshUI(); }
+        break;
+      }
       case 'close-inspector': selected = null; refreshUI(); break;
       case 'close-panel': ui.closePanel(); if (state.flags.tutorial) { state.flags.tutorial = false; firstRun = false; save.markDirty(); } refreshUI(); break;
       case 'save-now': save.suspended = false; await save.saveNow(state, getView()); ui.toast(save.lastError ? '保存失败：' + save.lastError : '已保存', save.lastError ? 'warn' : 'good'); refreshUI(); break;
@@ -372,7 +434,7 @@ async function boot() {
       }
       case 'handcraft-cancel': cancelHandcraft(state); save.markDirty(); refreshUI(); break;
       case 'panel-refresh': refreshUI(); break;
-      case 'auto-place': autoPlace = !autoPlace; if (autoPlace && !buildMode) { ui.toast('先选一个建筑，再开自动放置', 'warn'); autoPlace = false; } else ui.toast(autoPlace ? '自动放置已开：机器人走到哪就放到哪' : '自动放置已关'); refreshUI(); break;
+      case 'auto-place': mode = 'direct'; anchor = null; autoPlace = !autoPlace; if (autoPlace && !buildMode) { ui.toast('先选一个建筑，再开自动放置', 'warn'); autoPlace = false; } else ui.toast(autoPlace ? '自动放置已开：机器人走到哪就放到哪' : '自动放置已关'); refreshUI(); break;
       case 'view-dyson': ui.closePanel(); setDyson(true); break;
       case 'dismiss-victory': victoryShown = true; ui.closePanel(); refreshUI(); break;
     }
@@ -453,14 +515,14 @@ async function boot() {
     // ghost preview
     const showGhost = buildMode !== null && stage.mode === 'planet';
     let ghostTile: { x: number; y: number } | null = null;
-    if (showGhost && hoverTile) {
+    if (showGhost && mode === 'direct' && hoverTile) {
       const r = canPlace(state, buildMode!, hoverTile.x, hoverTile.y);
       ghostTile = hoverTile; ghostOk = r.ok || (buildMode === 'belt' && state.tiles[hoverTile.x + ',' + hoverTile.y]?.type === 'belt');
     }
-    const ghost = showGhost && hoverTile && !_invalid ? (hoverTile) : (showGhost && _invalid ? { x: _invalid.x, y: _invalid.y } : null);
-    const okGhost = ghostTile ? ghostOk : false;
+    const ghost = mode !== 'direct' ? anchor : showGhost && hoverTile && !_invalid ? (hoverTile) : (showGhost && _invalid ? { x: _invalid.x, y: _invalid.y } : null);
+    const okGhost = planned ? !planned.reason : ghostTile ? ghostOk : false;
 
-    stage.render(state, dtReal, { hoverTile: ghost, ghostOk: ghost ? (okGhost || _invalid !== null ? okGhost : true) : false, showGhost: !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
+    stage.render(state, dtReal, { line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
 
     uiAcc += dtReal;
     if (uiAcc >= 0.2) { uiAcc = 0; refreshUI(); }
@@ -485,7 +547,7 @@ async function boot() {
     App.addListener('appStateChange', ({ isActive }) => { if (!isActive) persistNow(); else { lastT = performance.now(); acc = 0; } });
     App.addListener('backButton', () => {
       if (ui.panel) { ui.closePanel(); return; }
-      if (buildMode) { buildMode = null; refreshUI(); return; }
+      if (buildMode) { void onAction(anchor ? 'clear-plan' : 'cancel-build'); return; }
       if (selected) { selected = null; refreshUI(); return; }
       try { App.minimizeApp(); } catch { /* web */ }
     });

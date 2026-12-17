@@ -1,54 +1,56 @@
-// Seamless conveyor-belt tiles: one flat textured deck per tile (full tile footprint, no gaps) + steel side rails.
-// The deck texture is a flowing chevron pattern; stage.ts animates texture.offset.y every frame toward travel direction.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { SPHERE_RADIUS } from '../geo/sphere';
-import { MAP_W } from '../game/data';
+import { tilePoint } from '../geo/sphere';
+import { MAP_W, DIRS } from '../game/data';
+import { entries, track, connections } from '../game/logistics';
+import type { GameState, BeltTile } from '../game/types';
+import { TILE_ALT } from './geoKit';
 
-/** World-space arc length of one tile along a meridian (also the equatorial east-west arc). */
-export const BELT_TILE = (Math.PI * 2 * SPHERE_RADIUS) / MAP_W;   // ≈ 20.6 units
-const HALF = BELT_TILE * 0.5 + 0.09;                                // slight overlap so neighbouring decks meet seamlessly
-
-function paint(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
-  const gg = g.index ? g.toNonIndexed() : g;
-  const c = new THREE.Color(hex); const n = gg.attributes.position.count; const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
-  gg.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  if (!gg.attributes.uv) gg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
-  return gg;
+export function elevation(b: BeltTile, p: number) {
+  return b.elevated ? 4.4 * Math.sin(Math.PI * p) ** 2 : 0;
 }
 
-/** Flat deck quad at y=0, local +Z = travel direction, UV: u across (x), v along travel (v increases with +Z). */
-export function makeBeltDeckGeometry(): THREE.BufferGeometry {
+// Project the deck and its textured rails onto the same spherical path as the cargo.
+export function buildDeck(state: GameState, belts: BeltTile[]) {
+  const pos: number[] = [], uv: number[] = [], index: number[] = [];
+  const strip = (sections: number, sample: (p: number) => {x:number; y:number; dx:number; dy:number; h:number}, layer = 0) => {
+    const profile = [[-0.11,-0.66,0],[-0.11,0.14,0.03],[-0.089,0,0.10],[0.089,0,0.90],[0.11,0.14,0.97],[0.11,-0.66,1]];
+    for (let i = 0; i <= sections; i++) {
+      const p = i / sections;
+      const {x,y,dx,dy,h} = sample(p);
+      const base = pos.length / 3;
+      for (const [offset, rise, u] of profile) {
+        pos.push(...tilePoint(MAP_W - 1 - (x - dy * offset), y + dx * offset, TILE_ALT + 0.78 + h + rise + layer * 0.06));
+        uv.push(u,p);
+      }
+      if (i) for (let j = 1; j < profile.length; j++) {
+        const k = base+j, prev = k-profile.length;
+        index.push(prev-1,prev,k-1,k-1,prev,k);
+      }
+    }
+  };
+  for (const b of belts) {
+    entries(state, b).forEach((from, layer) => {
+      strip(b.elevated ? 16 : (from + 2) % 4 === b.dir ? 3 : 10, p => ({
+        ...track(b, from, p), h: elevation(b, p)
+      }), layer);
+    });
+  }
+  for (const links of connections(state).outgoing.values()) for (const {source:a,target:b,entry} of links) {
+    const d = DIRS[entry];
+    let x = a.x, y = a.y, tx = b.x, ty = b.y;
+    if (tx - x > MAP_W/2) tx -= MAP_W;
+    if (x - tx > MAP_W/2) tx += MAP_W;
+    if (a.type === 'belt') { x -= d[0]/2; y -= d[1]/2; }
+    if (b.type === 'belt') { tx += d[0]/2; ty += d[1]/2; }
+    const len = Math.hypot(tx-x,ty-y);
+    if (!len) continue;
+    strip(4,p => ({x:x+(tx-x)*p, y:y+(ty-y)*p, dx:(tx-x)/len,dy:(ty-y)/len,h:0}));
+  }
   const g = new THREE.BufferGeometry();
-  const pos = new Float32Array([-HALF, 0, -HALF,  HALF, 0, -HALF,  HALF, 0, HALF,  -HALF, 0, -HALF,  HALF, 0, HALF,  -HALF, 0, HALF]);
-  const uv = new Float32Array([0, 0,  1, 0,  1, 1,  0, 0,  1, 1,  0, 1]);
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
   g.computeVertexNormals();
-  g.computeBoundingSphere();
-  return g;
-}
-
-/** Low side rails that visually tie adjacent belt tiles together. */
-export function makeBeltRailGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const railX = HALF - 0.55;
-  for (const s of [-1, 1]) {
-    const r = new THREE.BoxGeometry(1.0, 0.62, BELT_TILE + 0.3);
-    r.translate(s * railX, 0.3, 0);
-    parts.push(paint(r, s < 0 ? 0x5e7d9c : 0x53708d));
-    const cap = new THREE.BoxGeometry(1.25, 0.16, BELT_TILE + 0.34);
-    cap.translate(s * railX, 0.63, 0);
-    parts.push(paint(cap, 0x93b9d6));
-  }
-  // cross ties at the tile boundary (pairs across tiles make a continuous ladder)
-  for (const z of [-BELT_TILE / 2, BELT_TILE / 2]) {
-    const t = new THREE.BoxGeometry(railX * 2, 0.22, 0.75); t.translate(0, 0.05, z);
-    parts.push(paint(t, 0x36536e));
-  }
-  const g = mergeGeometries(parts, false)!;
-  g.computeVertexNormals(); g.computeBoundingSphere();
   return g;
 }
 
@@ -80,7 +82,9 @@ export function makeBeltTexture(): THREE.CanvasTexture {
     g.fillStyle = 'rgba(200, 235, 255, 0.45)';
     for (let y = 12; y < S; y += 32) { g.beginPath(); g.arc(x0 + 10, y - 1, 1.2, 0, Math.PI * 2); g.fill(); }
   }
-  // glowing chevrons (3 per tile, evenly spaced; pointing up the canvas = +V)
+  g.fillStyle = '#10161ce0'; g.fillRect(24,0,208,S);
+  g.fillStyle = '#70dbff';
+  for (const x of [2, 246]) g.fillRect(x,98,8,35);
   for (let i = 0; i < 3; i++) {
     const yc = (i + 0.5) * (S / 3);
     const drawChevron = (w: number, stroke: string, glow: number, blurColor: string) => {
@@ -89,9 +93,7 @@ export function makeBeltTexture(): THREE.CanvasTexture {
       g.beginPath(); g.moveTo(62, yc + 30); g.lineTo(128, yc - 22); g.lineTo(194, yc + 30); g.stroke();
       g.restore();
     };
-    drawChevron(20, 'rgba(40, 150, 200, 0.55)', 18, 'rgba(60,190,255,0.8)');
-    drawChevron(13, '#5fe6ff', 14, 'rgba(95,230,255,0.95)');
-    drawChevron(4, '#e9fdff', 4, 'rgba(220,250,255,0.9)');
+    drawChevron(12, '#73899b', 0, 'transparent');
     // dark under-edge to fake depth
     g.save(); g.lineWidth = 2; g.strokeStyle = 'rgba(4, 14, 24, 0.7)'; g.lineJoin = 'miter';
     g.beginPath(); g.moveTo(62, yc + 41); g.lineTo(128, yc - 11); g.lineTo(194, yc + 41); g.stroke(); g.restore();
