@@ -41,7 +41,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     });
   }
   if(includeLinks) for (const links of connections(state).outgoing.values()) for (const {source:a,target:b,entry,sorter} of links) {
-    if(sorter) continue;
+    if(sorter || !belts.includes(b as BeltTile)) continue;
     const d = DIRS[entry];
     let x = a.x, y = a.y, tx = b.x, ty = b.y;
     if (tx - x > MAP_W/2) tx -= MAP_W;

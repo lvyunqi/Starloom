@@ -110,6 +110,17 @@ export function generateMap(seed = 20261216): GeneratedMap {
     }
   }
 
+  // Keep the old ore pattern under migrated factories. Scatter smaller fields beyond it.
+  const original=res.slice(0,W*64);
+  for(let y=4;y<H-4;y+=16) for(let x=4;x<W-4;x+=18) {
+    if(x<133 && y<115) continue;
+    const cx=x+Math.floor(hash(x,y,seed)*9),cy=y+Math.floor(hash(y,x,seed)*8);
+    const type=patches[Math.floor(hash(cx,cy,seed)*patches.length)].type;
+    for(let j=-2;j<=2;j++) for(let i=-2;i<=2;i++) {
+      if(i*i+j*j<=4 && cy+j<H && cx+i<W) res[(cy+j)*W+cx+i]=type;
+    }
+  }
+  for(let y=0;y<64;y++) for(let x=0;x<128;x++) res[(y+48)*W+x]=original[y*W+x];
   const deco = new Array<number>(W * H);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) deco[y * W + x] = hash(x, y, seed + 7);

@@ -73,6 +73,7 @@ export interface BeltItem {
 }
 
 interface TileBase {
+  wide?: boolean;
   facing?: Direction;
   x: number;
   y: number;
@@ -147,6 +148,7 @@ export interface HandcraftState {
 }
 
 export interface GameState {
+  gridWidth?: number;
   version: 1;
   seed: number;
   time: number;

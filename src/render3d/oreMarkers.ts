@@ -3,8 +3,8 @@ import { MAP_W, MAP_H, type MachineTile, type GameState } from '../game';
 import { harvest } from '../game/mining';
 import { tilePoint, tileQuat } from '../geo/sphere';
 
-const band = new THREE.TorusGeometry(6.65,0.5,6,32).rotateX(Math.PI/2);
-const arc = new THREE.TorusGeometry(6.65,0.28,5,9,Math.PI*0.62).rotateX(Math.PI/2);
+const band = new THREE.TorusGeometry(3.8,0.5,6,32).rotateX(Math.PI/2);
+const arc = new THREE.TorusGeometry(3.8,0.28,5,9,Math.PI*0.62).rotateX(Math.PI/2);
 const chip = new THREE.OctahedronGeometry(0.52);
 const steel = new THREE.MeshStandardMaterial({color:0xb7ccdd,metalness:0.62,roughness:0.32,emissive:0x233347});
 const amber = new THREE.MeshBasicMaterial({color:0xffc358});

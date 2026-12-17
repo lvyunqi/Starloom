@@ -14,6 +14,7 @@ import { buildingIcon, itemIcon, tinyItemIcon } from './iconKit';
 export interface UIInfo {
   mode: BuildMode;
   anchor: { x: number; y: number } | null;
+  sorterCount:number;
   focus: number | null;
   reason: string;
   copied: RecipeId | null;
@@ -267,6 +268,7 @@ export class UI {
     if (gtEl && gtEl.textContent !== gtTxt) gtEl.textContent = gtTxt;
     const costEl = this.buildbar.querySelector('.bb-costline') as HTMLElement | null;
     const total = info.buildMode ? Object.fromEntries(Object.entries(BUILDINGS[info.buildMode].cost).map(([k, n]) => [k, n * (info.pathCount||1)])) : {};
+    if(info.sorterCount) for(const k of ['gear','iron_ingot']) total[k]=(total[k]??0)+info.sorterCount;
     const costHtml = info.buildMode ? costLine(total, inv) : '';
     if (costEl && costEl.innerHTML !== costHtml) costEl.innerHTML = costHtml;
     this.buildbar.classList.toggle('hidden', info.dysonMode);

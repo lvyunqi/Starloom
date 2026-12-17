@@ -1,4 +1,5 @@
 // Three.js stage (v2): a whole-sphere planet with a third-person engineer robot, PBR materials, bloom lighting.
+import { socket as socketPoint, radius } from '../game/layout';
 import { Blueprint, RemovalPreview, arm } from './planning';
 import { OreMarkers } from './oreMarkers';
 import { junction, accepts, connections, entries, outputs, track } from '../game/logistics';
@@ -46,7 +47,7 @@ export interface BotState { x: number; y: number }
 
 const ORE_COLORS: Record<string, number> = { iron_ore: 0x8aa2c4, copper_ore: 0xe0874a, coal: 0x3a4250, stone: 0xb9a98a };
 const ITEM_ALT = TILE_ALT + 1.64;
-const machineScale = (type: string) => type === 'miner' ? 1.78 : 1.18;
+const machineScale = (type: string) => type === 'miner' ? 1.15 : radius(type as Tile['type']) ? 2 : 1;
 /** Third-person camera that orbits the engineer robot. */
 export class BotCamera {
   yaw: number;        // heading around the local up axis (0 = looking north/-y)
@@ -74,6 +75,7 @@ export class BotCamera {
 }
 
 export interface RenderHints {
+  links:{from:string;to:string}[];
   removing: Tile[]; focus: number|null;
   line?: { x: number; y: number; dir:Direction }[];
   facing:Direction; sorting:boolean; bridging:boolean; end: {x:number;y:number}|null;
@@ -308,7 +310,7 @@ export class Stage {
   private placeFx: { mesh: THREE.Mesh; age: number; life: number; scale: number }[] = [];
   private portMeshes: THREE.InstancedMesh[] = [];
   private baseFovKick = 0;
-  private gridOverlay: THREE.LineSegments | null = null;
+  private gridOverlay: THREE.Mesh | null = null;
 
   /** Natural (seamless) ground sphere + ore patch quads; the build grid is a separate overlay shown only in build mode. */
   buildTerrain(res: (string | null)[], seed = 1) {
@@ -398,24 +400,28 @@ export class Stage {
     this.lodClock = -1;
 
     // ---------- 3) build grid overlay (lat/lon lines), hidden unless placing a building ----------
-    const pt = (gx: number, gyv: number, r: number): number[] => {
-      const lon = (gx / MAP_W) * Math.PI * 2; const la = Math.PI * 0.5 - (gyv / MAP_H) * Math.PI;
-      return [r * Math.cos(la) * Math.cos(lon), r * Math.sin(la), r * Math.cos(la) * Math.sin(lon)];
-    };
-    const Rg = R + 0.32; const gp: number[] = [];
-    for (let gx = 0; gx < MAP_W; gx++) {
-      for (let y = 0; y < MAP_H; y++) {
-        const a = pt(gx, y, Rg), b = pt(gx, y + 1, Rg); gp.push(a[0], a[1], a[2], b[0], b[1], b[2]);
-      }
-    }
-    for (let gy = 1; gy < MAP_H; gy++) {
-      for (let gx = 0; gx < MAP_W; gx++) {
-        const a = pt(gx, gy, Rg), b = pt(gx + 1, gy, Rg); gp.push(a[0], a[1], a[2], b[0], b[1], b[2]);
-      }
-    }
-    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3));
-    const gm = new THREE.LineBasicMaterial({ color: 0x8fd2ff, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending });
-    this.gridOverlay = new THREE.LineSegments(gg, gm); this.gridOverlay.visible = false; this.gridOverlay.renderOrder = 2;
+    // Pixel-width grid on the spherical surface, antialiased at each zoom level.
+    const gg=new THREE.SphereGeometry(R+0.36,192,128);
+    const gm=new THREE.ShaderMaterial({
+      transparent:true,depthWrite:false,
+      vertexShader:`varying vec3 v;
+        void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader:`varying vec3 v;
+        float line(vec2 p,vec2 fw,float stride,float width) {
+          vec2 d=abs(fract(p/stride+.5)-.5)*stride/fw;
+          return 1.-smoothstep(width-.48,width+.48,min(d.x,d.y));
+        }
+        void main(){
+          vec3 n=normalize(v);
+          vec2 p=vec2(atan(n.z,n.x)*${MAP_W}.0/6.2831853,acos(clamp(n.y,-1.,1.))*${MAP_H}.0/3.14159265);
+          vec2 fw=max(fwidth(p),vec2(.0001));
+          float a=line(p,fw,1.,.43)*.28*(1.-smoothstep(.14,.45,max(fw.x,fw.y)));
+          float b=line(p,fw,5.,.68)*.52;
+          float c=line(p,fw,10.,1.12)*.72;
+          gl_FragColor=vec4(mix(vec3(.55,.83,.94),vec3(.84,1.,.95),c),max(a,max(b,c)));
+        }`
+    });
+    this.gridOverlay = new THREE.Mesh(gg, gm); this.gridOverlay.visible = false; this.gridOverlay.renderOrder = 2;
     this.scene.add(this.gridOverlay);
   }
 
@@ -516,15 +522,15 @@ export class Stage {
     }
 
 
-    const sockets: { t:Tile; toward: THREE.Vector3 }[] = [];
+    const sockets: { t:Tile; origin:{x:number;y:number}; toward: THREE.Vector3 }[] = [];
     for (const links of connections(state).outgoing.values()) for (const {source, target, entry, sorter} of links) {
-      if(sorter) arm(this.arms,source,target);
+      if(sorter) arm(this.arms,socketPoint(source,target),socketPoint(target,source));
       const socket = (t:Tile, n:Tile, output:boolean) => {
         if (t.type === 'belt') return;
         const offset = !sorter && n.type === 'belt' ? (output ? 0.5 : -0.5) : 0;
         const [dx,dy] = DIRS[entry];
         const toward = new THREE.Vector3(...tilePoint(n.x + dx*offset,n.y + dy*offset,TILE_ALT));
-        sockets.push({t,toward});
+        sockets.push({t,origin:socketPoint(t,n),toward});
         this.ports.push({source,target,output});
       };
       if(source.type!=='miner') socket(source,target,true);
@@ -535,11 +541,11 @@ export class Stage {
       mesh.frustumCulled = false;
       sockets.forEach((p, i) => {
         const { t, toward } = p;
-        dummy.position.fromArray(tilePoint(t.x,t.y,TILE_ALT));
+        dummy.position.fromArray(tilePoint(p.origin.x,p.origin.y,TILE_ALT));
         dummy.up.copy(dummy.position).normalize();
         const distance = Math.min(dummy.position.distanceTo(toward)*0.89,4.65*machineScale(t.type));
         dummy.lookAt(toward);
-        dummy.translateZ(distance);
+        dummy.translateZ(t.wide?0:distance);
         dummy.scale.setScalar(1);
         dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix);
       });
@@ -1021,7 +1027,7 @@ export class Stage {
     if(view) {
       const type=view.sorting?'sorter':view.bridging?'bridge':view.ghostType??'';
       const cells=view.showGhost && view.hoverTile ? view.line ?? [{...view.hoverTile,dir:view.facing}] : [];
-      this.preview.update(state,cells,type,this.kit.bodies[type],machineScale(type),!!view.ghostOk,view.focus,view.end);
+      this.preview.update(state,cells,type,this.kit.bodies[type],machineScale(type),!!view.ghostOk,view.focus,view.links,view.end);
       this.removal.update(state,view.removing,this.kit.bodies,machineScale);
       this.setSelected(view.selected??null);
     }

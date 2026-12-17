@@ -7,7 +7,7 @@ it('mines a fan across the longitude boundary while the output faces outward',()
   const s=newGame();
   const map=getMap(s);
   map.res.fill(null);
-  for(const [x,y] of [[127,20],[126,19],[126,21]]) map.res[y*MAP_W+x]='iron_ore';
+  for(const [x,y] of [[MAP_W-1,20],[MAP_W-2,19],[MAP_W-2,21]]) map.res[y*MAP_W+x]='iron_ore';
   expect(harvest(map,{x:0,y:20,facing:1}).rate).toBe(3);
   expect(harvest(map,{x:0,y:20,facing:3}).rate).toBe(0);
   expect(place(s,'miner',0,20,{dir:1}).ok).toBe(true);
