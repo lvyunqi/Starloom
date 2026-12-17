@@ -18,6 +18,8 @@ function slots(inv:Record<string,number|undefined>,capacity:number,action='',suf
   return '<div class="slots">'+cells.join('')+'<span class="slot"></span>'.repeat(Math.max(0,capacity-cells.length))+'</div>';
 }
 import { getMap } from './game/sim';
+import { generateGalaxy, type Galaxy } from './game/galaxy';
+import { dysonBuild } from './game/dyson';
 import { StoragePanel } from './input/storage';
 import { harvest } from './game/mining';
 import { accepts, adjacent, connections, portBudget, downstream,paths } from './game/logistics';
@@ -88,7 +90,8 @@ export class UI {
       <div id="inspector"></div>
       <div id="buildbar"></div>
       <div id="toast"></div>
-      <button id="dyson-exit" class="hidden" data-action="toggle-dyson">🪐 返回星球</button>
+      <button id="dyson-exit" class="hidden" data-action="toggle-dyson">返回星球</button>
+      <output id="dyson-build" class="hidden"></output>
       <div id="joy" aria-label="移动摇杆"><div id="joy-base"><div id="joy-knob"></div><span class="joy-dir">▲</span></div></div>
       <div id="actions">
         <button id="btn-fly" class="act hidden" data-action="fly" title="喷气背包：起飞 / 降落 (Space)"><span class="act-ic">🚀</span><span class="act-lbl">飞行</span></button>
@@ -126,14 +129,14 @@ export class UI {
       const action = el.dataset.action!;
       if (action === 'panel') { this.openPanel(el.dataset.panel as Panel); }
       else if (action === 'start-new') this.renderStartNew();
-      else if (action === 'start-settings') this.renderStartSettings();
-      else if (action === 'start-back') this.renderStartMenu(this.startHasSave);
+      else if (action === 'start-settings') this.renderStartNew(true);
+      else if (action === 'start-back') this.renderStartMenu();
       else if (action === 'start-random') this.randomStartSeed();
-      else if (action === 'start-load') this.startFileInput.click();
+      else if (action === 'start-load') this.startScreen.querySelector<HTMLInputElement>('#start-import-file')?.click();
       else this.handler(action, el.dataset.id, el.dataset.value);
     });
     window.addEventListener('keydown', (ev) => {
-      if (root.classList.contains('removing') || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (this.startVisible || root.classList.contains('removing') || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       const tag = (ev.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (ev.code === 'KeyF' || ev.code === 'KeyE') { if (this.panel) this.closePanel(); else this.openPanel('bag'); this.handler('panel-refresh'); }
@@ -145,72 +148,118 @@ export class UI {
     });
   }
 
-  private startHasSave = false;
-  private startFileInput!: HTMLInputElement;
-  /** Show the launch screen while leaving the 3D scene available as its backdrop. */
-  showStartMenu(hasSave: boolean, seed?: number) {
-    this.startHasSave = hasSave;
+  private startSave?: number;
+  startScene!: HTMLElement;
+  previewGalaxy?: Galaxy;
+  previewYaw = 0;
+  previewPitch = 0.55;
+
+  get startVisible() { return !this.startScreen.classList.contains('hidden'); }
+  showStartMenu(seed?: number) {
+    this.startSave = seed;
+    this.root.classList.add('launching');
     this.startScreen.classList.remove('hidden');
-    this.renderStartMenu(hasSave, seed);
+    this.renderStartMenu();
   }
-  hideStartMenu() { this.startScreen.classList.add('hidden'); this.startScreen.innerHTML = ''; }
-  getStartSettings(): WorldSettings {
-    const input = this.startScreen.querySelector<HTMLInputElement>('#start-seed');
-    const size = this.startScreen.querySelector<HTMLSelectElement>('#start-size')?.value as WorldSettings['galaxySize'] | undefined;
-    const ecology = this.startScreen.querySelector<HTMLSelectElement>('#start-ecology')?.value as WorldSettings['ecology'] | undefined;
-    const multiplier = Number(this.startScreen.querySelector<HTMLSelectElement>('#start-resources')?.value ?? 1);
-    return { galaxySize: size || 'standard', ecology: ecology || 'varied', resourceMultiplier: Number.isFinite(multiplier) ? multiplier : 1 };
+  hideStartMenu() {
+    this.root.classList.remove('launching');
+    this.startScreen.classList.add('hidden');
+    this.startScreen.replaceChildren();
+    this.previewGalaxy = undefined;
   }
-  getStartSeed(): number {
-    const parsed = Number(this.startScreen.querySelector<HTMLInputElement>('#start-seed')?.value);
-    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 20261216;
+  private renderStartMenu() {
+    this.previewGalaxy = undefined;
+    this.startScreen.innerHTML = `
+      <section class="start-layout" aria-label="星茧主菜单">
+        <div class="start-brand">
+          <svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4">
+            <circle cx="32" cy="32" r="21" stroke-dasharray="48 18" />
+            <ellipse cx="32" cy="32" rx="10" ry="31" transform="rotate(42 32 32)" stroke="#ffbf68" />
+            <path d="M32 16 Q33 31 45 32 Q33 33 32 48 Q31 33 19 32 Q31 31 32 16" fill="currentColor"/>
+          </svg>
+          <strong>星茧</strong><span>STARLOOM</span>
+        </div>
+        <nav class="start-actions">
+          <button data-action="start-new">新游戏</button>
+          <button data-action="start-continue" ${this.startSave === undefined ? 'disabled' : ''}>继续游戏</button>
+          <button data-action="start-load">载入存档</button>
+          <button data-action="start-settings">世界设定</button>
+        </nav>
+        <div class="start-scene" aria-hidden="true"></div>
+        <input id="start-import-file" type="file" accept=".json,application/json,text/plain" hidden>
+      </section>`;
+    this.startScene = this.startScreen.querySelector('.start-scene')!;
   }
-  get startVisible(): boolean { return !this.startScreen.classList.contains('hidden'); }
-  private renderStartMenu(hasSave: boolean, seed = 20261216) {
-    this.startScreen.innerHTML = '<div class="start-backdrop"><div class="start-layout" aria-label="星茧主菜单">' +
-      '<section class="start-panel"><div class="start-brand"><strong>星茧</strong><span>STARLOOM</span><i>深空自动化纪元</i></div>' +
-      '<div class="start-kicker">DEEP SPACE INDUSTRY</div><div class="start-title">织造你的星系</div>' +
-      '<div class="start-actions"><button class="start-primary" data-action="start-new">新游戏</button>' +
-      '<button data-action="start-continue" ' + (hasSave ? '' : 'disabled') + '>继续游戏<small>' + (hasSave ? '从最近的星球继续' : '暂无本地存档') + '</small></button>' +
-      '<button data-action="start-load">载入存档</button><button data-action="start-settings">世界设定</button></div>' +
-      '<div class="start-foot">种子驱动的星系 · 生产 · 探索 · 戴森工程</div></section>' +
-      '<section class="start-scene" aria-label="星系预览"><div class="scene-caption"><b>STARLOOM</b><span>THE FIRST THREAD</span></div><div class="start-orbit"><span class="start-star"></span><span class="start-orbit-line"></span><span class="start-planet"></span><span class="start-planet small"></span><span class="start-planet far"></span></div><div class="scene-status"><span>启明星系</span><span>恒星 · 3 行星</span></div></section>' +
-      '<input id="start-import-file" type="file" accept=".json,application/json,text/plain" hidden /></div></div>';
-    this.startFileInput = this.startScreen.querySelector('#start-import-file') as HTMLInputElement;
-  }
-  private renderStartNew() {
-    this.startScreen.innerHTML = '<div class="start-backdrop"><section class="start-shell start-settings"><button class="start-back" data-action="start-back">‹ 返回</button>' +
-      '<div class="start-heading"><span>NEW EXPEDITION</span><h1>建立新世界</h1><p>拖动中央星球查看初始星系。每个种子拥有一套确定的星系结构，启明星系的恒星、熔岩星、初始生命星球与气态行星保持稳定。</p></div>' +
-      '<div class="seed-preview-stage" data-seed-preview><div class="seed-orbit orbit-a"></div><div class="seed-orbit orbit-b"></div><div class="seed-globe"><span></span></div><i class="seed-moon moon-a"></i><i class="seed-moon moon-b"></i><b class="seed-drag-hint">拖动旋转</b></div>' +
-      '<label>世界种子<div class="seed-row"><input id="start-seed" inputmode="numeric" value="20261216" /><button data-action="start-random" title="随机种子">↻</button></div></label>' +
-      '<label>星系规模<select id="start-size"><option value="compact">紧凑 · 5 个星系</option><option value="standard" selected>标准 · 8 个星系</option><option value="vast">辽阔 · 12 个星系</option></select></label>' +
-      '<label>资源丰度<select id="start-resources"><option value="0.75">稀缺 · 75%</option><option value="1" selected>标准 · 100%</option><option value="1.5">丰饶 · 150%</option><option value="2">富集 · 200%</option></select></label>' +
-      '<label>生态分布<select id="start-ecology"><option value="varied" selected>多样 · 温带、冰原、海洋与荒漠</option><option value="frontier">边疆 · 更少宜居星球</option><option value="abundant">繁茂 · 更多生命星球</option></select></label>' +
-      '<div class="start-preview"><b>初始星系已锁定</b><span>启明星 · 启明生命星球 · 烬海熔岩星 · 穹气气态行星</span><span>远端星系将出现蓝巨星、射电行星与一个黑洞</span></div>' +
-      '<button class="start-primary start-confirm" data-action="start-new-confirm">生成并进入星球</button></section></div>';
-    this.startScreen.querySelector<HTMLInputElement>('#start-seed')?.focus();
+  private renderStartNew(settings = false) {
+    this.startScreen.innerHTML = `
+      <section class="start-settings">
+        <h1>${settings ? '世界设定' : '建立新世界'}</h1>
+        <div class="world-fields">
+          <label>世界种子<input id="start-seed" inputmode="numeric" maxlength="10" value="20261216" enterkeyhint="done"></label>
+          <label>星系规模<select id="start-size">
+            <option value="compact">紧凑 · 5</option><option value="standard" selected>标准 · 8</option><option value="vast">辽阔 · 12</option>
+          </select></label>
+          <label>资源丰度<select id="start-resources">
+            <option value="0.75">75%</option><option value="1" selected>100%</option><option value="1.5">150%</option><option value="2">200%</option>
+          </select></label>
+          <label>生态分布<select id="start-ecology">
+            <option value="varied">多样</option><option value="frontier">边疆</option><option value="abundant">繁茂</option>
+          </select></label>
+        </div>
+        <div class="seed-preview-stage" data-seed-preview role="img" aria-label="三维星图"></div>
+        <output class="world-info"></output>
+        <footer>
+          <button data-action="start-back">返回</button>
+          <button class="start-confirm" data-action="start-new-confirm">开始游戏</button>
+          <button data-action="start-random">随机种子</button>
+        </footer>
+      </section>`;
+    this.startScene = this.startScreen.querySelector('[data-seed-preview]')!;
+    this.startScreen.querySelector('.world-fields')!.addEventListener('input', () => this.updatePreview());
+    this.seedInput.onkeydown = e => { if (e.key === 'Enter') this.seedInput.blur(); };
     this.bindSeedPreview();
+    this.updatePreview();
   }
-  private bindSeedPreview() {
-    const preview = this.startScreen.querySelector<HTMLElement>('[data-seed-preview]');
-    if (!preview) return;
-    let dragging = false, lastX = 0, lastY = 0, yaw = -22, pitch = 8;
-    const apply = () => { preview.style.setProperty('--seed-yaw', yaw + 'deg'); preview.style.setProperty('--seed-pitch', pitch + 'deg'); };
-    preview.addEventListener('pointerdown', (event) => { dragging = true; lastX = event.clientX; lastY = event.clientY; preview.setPointerCapture(event.pointerId); });
-    preview.addEventListener('pointermove', (event) => { if (!dragging) return; yaw += (event.clientX - lastX) * .55; pitch = Math.max(-28, Math.min(28, pitch + (event.clientY - lastY) * .35)); lastX = event.clientX; lastY = event.clientY; apply(); });
-    const stop = () => { dragging = false; };
-    preview.addEventListener('pointerup', stop); preview.addEventListener('pointercancel', stop);
-    apply();
-  }
-  private renderStartSettings() {
-    this.startScreen.innerHTML = '<div class="start-backdrop"><section class="start-shell start-settings"><button class="start-back" data-action="start-back">‹ 返回</button>' +
-      '<div class="start-heading"><span>WORLD SETTINGS</span><h1>世界设定</h1><p>星系由种子确定生成。初始星系的轨道顺序固定，其他系统、生态与资源会随种子变化。</p></div>' +
-      '<div class="setting-list"><div><b>星系骨架</b><span>恒星、行星与黑洞按轨道关系组成环绕系统</span></div><div><b>资源生成</b><span>矿物、煤炭、水与生态采用独立的确定性采样</span></div><div><b>探索目标</b><span>从初始生命星球出发，建立跨星系的自动生产网络</span></div></div>' +
-      '<button class="start-primary" data-action="start-new">使用这些设定开始</button></section></div>';
+
+  private get seedInput() { return this.startScreen.querySelector<HTMLInputElement>('#start-seed')!; }
+  getStartSeed() { return Number(this.seedInput.value); }
+  getStartSettings(): WorldSettings {
+    const value = (id: string) => this.startScreen.querySelector<HTMLSelectElement>(id)!.value;
+    return { galaxySize: value('#start-size') as WorldSettings['galaxySize'],
+      ecology: value('#start-ecology') as WorldSettings['ecology'], resourceMultiplier: Number(value('#start-resources')) };
   }
   private randomStartSeed() {
-    const input = this.startScreen.querySelector<HTMLInputElement>('#start-seed');
-    if (input) input.value = String(Math.floor(Math.random() * 2147483646) + 1);
+    this.seedInput.value = String(Math.floor(Math.random() * 2147483646) + 1);
+    this.updatePreview();
+  }
+  private updatePreview() {
+    const seed = this.getStartSeed();
+    const valid = /^\d+$/.test(this.seedInput.value) && seed > 0 && seed <= 2147483647;
+    this.startScreen.querySelector<HTMLButtonElement>('.start-confirm')!.disabled = !valid;
+    this.seedInput.setAttribute('aria-invalid', String(!valid));
+    const info = this.startScreen.querySelector('output')!;
+    if (!valid) { info.textContent = '种子范围 1 至 2147483647'; return; }
+    const galaxy = this.previewGalaxy = generateGalaxy(seed, this.getStartSettings());
+    const planets = galaxy.systems.flatMap(s => s.planets);
+    info.textContent = `${galaxy.systems.length} 个星系　${planets.length} 颗行星　${planets.filter(p => p.hasLife).length} 颗生命星球`;
+  }
+
+  private bindSeedPreview() {
+    const el = this.startScene;
+    let drag: { id: number; x: number; y: number } | undefined;
+    el.onpointerdown = e => {
+      if (drag) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      el.setPointerCapture(e.pointerId);
+    };
+    el.onpointermove = e => {
+      if (drag?.id !== e.pointerId) return;
+      this.previewYaw += (e.clientX - drag.x) * 0.01;
+      this.previewPitch = Math.max(-1.5, Math.min(1.5, this.previewPitch + (e.clientY - drag.y) * 0.01));
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+    };
+    el.onlostpointercapture = e => { if (drag?.id === e.pointerId) drag = undefined; };
   }
 
   toast(msg: string, kind: 'info' | 'warn' | 'good' = 'info') {
@@ -253,6 +302,13 @@ export class UI {
     this.top.classList.toggle('hidden', info.dysonMode);
     const de = this.root.querySelector('#dyson-exit') as HTMLElement;
     de.classList.toggle('hidden', !info.dysonMode);
+    const status = this.root.querySelector<HTMLElement>('#dyson-build')!;
+    status.classList.toggle('hidden', !info.dysonMode);
+    if (info.dysonMode) {
+      const build = dysonBuild(sails);
+      status.textContent = build.phase + '　' + Math.min(sails,SAIL_GOAL) + ' / ' + SAIL_GOAL;
+      status.style.setProperty('--built', (build.progress*100)+'%');
+    }
     const joy = this.root.querySelector('#joy') as HTMLElement | null;
     if (joy) joy.classList.toggle('hidden', info.dysonMode);
     const ap = this.root.querySelector('#auto-place') as HTMLElement | null;

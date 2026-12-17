@@ -162,13 +162,6 @@ export class Stage {
   private botAnchor = new THREE.Object3D();
   private botGroundRing: THREE.Mesh | null = null;
   private quality: 'low' | 'high' = 'high';
-  private dysonScene = new THREE.Scene();
-  private dysonCamera!: THREE.PerspectiveCamera;
-  private dysonSails!: THREE.InstancedMesh;
-  private dysonShell!: THREE.Mesh;
-  private dysonSun!: THREE.Mesh;
-  private dysonGlow!: THREE.Sprite;
-  private dysonCount = -1;
   private time = 0;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -212,7 +205,6 @@ export class Stage {
     this.buildAtmosphere();
     this.buildMarkers();
     this.buildEffects();
-    this.buildDyson();
     this.buildRobotModel();
 
     this.resize(canvas.clientWidth || 1, canvas.clientHeight || 1);
@@ -1016,7 +1008,6 @@ export class Stage {
     // portrait phones get a wider vertical FOV so the horizontal field stays usable
     this.camera.fov = this.width < this.height ? 56 : 46;
     this.camera.updateProjectionMatrix();
-    this.dysonCamera.aspect = this.width / this.height; this.dysonCamera.fov = this.width < this.height ? 60 : 45; this.dysonCamera.updateProjectionMatrix();
     if (this.composer) { this.composer.setSize(this.width, this.height); }
   }
   private setupComposer() {
@@ -1148,64 +1139,9 @@ export class Stage {
       } else {
         this.renderer.render(this.scene, this.camera);
       }
-    } else {
-      this.renderDyson(state, dt);
     }
   }
   private updateBotVisualOnly(_dt: number) { /* reserved for future walk dust */ }
-  // ===================================================================== Dyson star view
-  private buildDyson() {
-    this.dysonCamera = new THREE.PerspectiveCamera(45, 1, 1, 6000);
-    this.dysonScene.background = new THREE.Color(0x02040a);
-    this.dysonScene.add(new THREE.HemisphereLight(0x88aaff, 0x000000, 1.0));
-    this.dysonScene.add(new THREE.AmbientLight(0x334466, 0.6));
-    this.dysonSun = new THREE.Mesh(new THREE.SphereGeometry(16, 32, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, 2.4, 1.1), toneMapped: false }));
-    this.dysonScene.add(this.dysonSun);
-    const gc = document.createElement('canvas'); gc.width = gc.height = 128; const g = gc.getContext('2d')!;
-    const grad = g.createRadialGradient(64, 64, 4, 64, 64, 64);
-    grad.addColorStop(0, 'rgba(255,244,205,1)'); grad.addColorStop(0.25, 'rgba(255,196,100,0.55)'); grad.addColorStop(1, 'rgba(255,150,50,0)');
-    g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-    const glowTex = new THREE.CanvasTexture(gc);
-    this.dysonGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-    this.dysonGlow.scale.set(170, 170, 1); this.dysonScene.add(this.dysonGlow);
-    const sailGeo = new THREE.PlaneGeometry(3.6, 3.6);
-    const sailMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.0, 1.0), side: THREE.DoubleSide, transparent: true, opacity: 0.95, toneMapped: false });
-    this.dysonSails = new THREE.InstancedMesh(sailGeo, sailMat, 100); this.dysonSails.count = 0; this.dysonSails.frustumCulled = false;
-    this.dysonScene.add(this.dysonSails);
-    this.dysonShell = new THREE.Mesh(new THREE.IcosahedronGeometry(66, 2), new THREE.MeshBasicMaterial({ color: 0x7fd4ff, wireframe: true, transparent: true, opacity: 0.0 }));
-    this.dysonScene.add(this.dysonShell);
-    // starfield for the dyson scene
-    const N = 900; const pos = new Float32Array(N * 3); let s = 4242;
-    for (let i = 0; i < N; i++) { const u = (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296 * 2 - 1; const th = (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296 * Math.PI * 2; const cp = Math.sqrt(1 - u * u); pos[i * 3] = 1300 * cp * Math.cos(th); pos[i * 3 + 1] = 1300 * u; pos[i * 3 + 2] = 1300 * cp * Math.sin(th); }
-    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xbfd6ff, size: 2, sizeAttenuation: false })); this.dysonScene.add(stars);
-  }
-  private renderDyson(state: any, dt: number) {
-    const sails = Math.min(100, state.dyson?.sails || 0);
-    if (sails !== this.dysonCount) {
-      this.dysonCount = sails; const dummy = new THREE.Object3D(); const golden = Math.PI * (3 - Math.sqrt(5));
-      for (let i = 0; i < sails; i++) {
-        const t = i + 0.5; const yy = 1 - (2 * t) / 101; const r = Math.sqrt(Math.max(0, 1 - yy * yy)); const th = golden * i; const R = 66;
-        dummy.position.set(R * r * Math.cos(th), R * yy * 0.72, R * r * Math.sin(th));
-        dummy.lookAt(0, 0, 0); dummy.rotateZ(th * 0.3); dummy.scale.setScalar(1 + (i % 3) * 0.1); dummy.updateMatrix();
-        this.dysonSails.setMatrixAt(i, dummy.matrix);
-      }
-      this.dysonSails.count = sails; this.dysonSails.instanceMatrix.needsUpdate = true;
-      (this.dysonShell.material as THREE.MeshBasicMaterial).opacity = sails >= 100 ? 0.42 : Math.min(0.2, sails / 100 * 0.2);
-    }
-    this.clock += dt;
-    const t = this.clock;
-    this.dysonSails.rotation.y = t * 0.12; this.dysonShell.rotation.y = t * 0.08; this.dysonSun.scale.setScalar(1 + 0.03 * Math.sin(t * 2));
-    const cd = 300;
-    this.dysonCamera.position.set(Math.sin(t * 0.12) * cd * 0.5, 60 + Math.sin(t * 0.2) * 20, Math.cos(t * 0.12) * cd);
-    this.dysonCamera.lookAt(0, 0, 0);
-    if (this.quality === 'high' && this.composer && this.bloomPass) {
-      const oldScene = this.composer.passes[0] as any;
-      if (oldScene && oldScene.scene) oldScene.scene = this.dysonScene;
-      this.composer.render(dt);
-      if (oldScene && oldScene.scene) oldScene.scene = this.scene;
-    } else this.renderer.render(this.dysonScene, this.dysonCamera);
-  }
 }
 
 // ===================================================================== belt geometry
