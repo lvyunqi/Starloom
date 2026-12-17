@@ -5,6 +5,19 @@
   --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px);
 }
+#guide .belt-label { align-self:center; padding:0 8px; color:#a8ecff; }
+#plan .shift .mode { font-size:14px; min-width:54px; }
+#ui.removing > :is(#buildbar,#guide,#joy,#speed,#actions,#topbar,#inspector,#plan) { visibility:hidden; }
+#ui #marquee { position:absolute; z-index:14; pointer-events:none; border:2px solid #ff5868; background:#ff30421f; box-shadow:0 0 0 1px #4206168c inset; }
+#demolish:not([hidden]) {
+  display:flex; position:absolute; z-index:15; left:50%; bottom:calc(var(--sab) + 14px); transform:translateX(-50%);
+  align-items:center; gap:8px; padding:6px; border-radius:8px; border:1px solid #ad4855; background:#160f19f5;
+  color:#ffb5bc; font-size:14px; white-space:nowrap;
+}
+#demolish span { min-width:88px; text-align:center; font-variant-numeric:tabular-nums; }
+#demolish button { height:44px; min-width:68px; padding:0 14px; border:1px solid #526277; border-radius:6px; background:#273547; color:white; font-size:15px; }
+#demolish button:last-child { background:#c4283c; border-color:#f66172; font-weight:600; }
+#demolish button:disabled { opacity:.45; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #04070f; color: var(--text);
   font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, 'Segoe UI', sans-serif;

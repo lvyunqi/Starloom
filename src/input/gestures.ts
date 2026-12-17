@@ -5,11 +5,14 @@ export interface GestureHandlers {
   onPinch(factor: number): void;
   onPaintStart(x: number, y: number): void;
   onPaintMove(x: number, y: number): void;
-  onPaintEnd(): void;
+  onPaintEnd(cancelled:boolean): void;
   onWheel(deltaY: number): void;
   onHover(x: number, y: number): void;
   onHoverEnd(): void;
   isPaintMode(): boolean;
+  startBox(x:number,y:number):boolean;
+  moveBox(x:number,y:number):void;
+  endBox(cancel:boolean):void;
 }
 
 interface Pt { x: number; y: number }
@@ -23,6 +26,8 @@ export class Gestures {
   private startTime = 0;
   private moved = 0;
   private painting = false;
+  private holding = 0;
+  private boxing = false;
   private pinchDist = 0;
   private bound: Record<string, (e: any) => void> = {};
 
@@ -33,6 +38,14 @@ export class Gestures {
     this.bind('pointermove', (e: PointerEvent) => this.move(e));
     this.bind('pointerup', (e: PointerEvent) => this.up(e));
     this.bind('pointercancel', (e: PointerEvent) => this.cancel(e));
+    this.bind('lostpointercapture', (e: PointerEvent) => this.cancel(e));
+    window.addEventListener('blur', () => {
+      clearTimeout(this.holding);
+      if (this.boxing) this.h.endBox(true);
+      if (this.painting) this.h.onPaintEnd(true);
+      this.painting=this.boxing=false;
+      this.pts.clear();
+    });
     this.bind('wheel', (e: WheelEvent) => { e.preventDefault(); this.h.onWheel(e.deltaY); }, { passive: false } as any);
     this.bind('pointerleave', () => { if (this.pts.size === 0) this.h.onHoverEnd(); });
     this.bind('contextmenu', (e: Event) => e.preventDefault());
@@ -51,9 +64,14 @@ export class Gestures {
     if (this.pts.size === 1) {
       this.start = p; this.startTime = performance.now(); this.moved = 0;
       if (this.h.isPaintMode()) { this.painting = true; this.h.onPaintStart(p.x, p.y); }
+      else this.holding=window.setTimeout(()=>{
+        if(this.pts.size===1 && this.moved<=7) this.boxing=this.h.startBox(p.x,p.y);
+      },460);
     } else if (this.pts.size === 2) {
+      clearTimeout(this.holding);
+      if(this.boxing) { this.h.endBox(true); this.boxing=false; }
       // second finger: cancel painting, start pinch
-      if (this.painting) { this.painting = false; this.h.onPaintEnd(); }
+      if (this.painting) { this.painting = false; this.h.onPaintEnd(true); }
       const [a, b] = [...this.pts.values()];
       this.pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
     }
@@ -77,21 +95,39 @@ export class Gestures {
     }
     const dx = p.x - prev.x, dy = p.y - prev.y;
     this.last = p;
-    this.moved += Math.abs(dx) + Math.abs(dy);
-    if (this.painting) { this.h.onPaintMove(p.x, p.y); }
+    if(this.boxing) { this.h.moveBox(p.x,p.y); return; }
+    if(this.start) this.moved=Math.max(this.moved,Math.hypot(p.x-this.start.x,p.y-this.start.y));
+    if(this.moved>7) clearTimeout(this.holding);
+    if (this.painting) {
+      // Browsers may coalesce an entire corner into a single move on slow frames.
+      const samples=e.getCoalescedEvents?.() ?? [];
+      for(const sample of samples) {
+        if(sample.clientX===e.clientX && sample.clientY===e.clientY) continue;
+        const v=this.local(sample);
+        this.h.onPaintMove(v.x,v.y);
+      }
+      this.h.onPaintMove(p.x, p.y);
+    }
     else if (!this.h.isPaintMode() || this.pts.size === 1) {
       // In build mode (non-belt) a one-finger drag also orbits the camera.
-      if (this.moved > 6) this.h.onOrbit(dx, dy);
+      if (this.moved > 7) this.h.onOrbit(dx, dy);
     }
   }
 
   private finish(e: PointerEvent, cancelled: boolean) {
     const p = this.pts.get(e.pointerId);
     if (!p) return;
+    clearTimeout(this.holding);
+    if(!cancelled && (this.painting || this.boxing)) {
+      const up=this.local(e);
+      if(this.boxing) this.h.moveBox(up.x,up.y);
+      else if(up.x!==p.x || up.y!==p.y) this.h.onPaintMove(up.x,up.y);
+    }
     this.pts.delete(e.pointerId);
     try { this.el.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     if (this.pts.size === 0) {
-      if (this.painting) { this.painting = false; this.h.onPaintEnd(); return; }
+      if(this.boxing) {this.boxing=false; this.h.endBox(cancelled); return;}
+      if (this.painting) { this.painting = false; this.h.onPaintEnd(cancelled); return; }
       if (!cancelled && this.start && performance.now() - this.startTime < 420 && this.moved < 10) this.h.onTap(p.x, p.y);
       this.last = null; this.start = null; this.pinchDist = 0;
     } else if (this.pts.size === 1) {

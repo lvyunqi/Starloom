@@ -1,5 +1,5 @@
 // Three.js stage (v2): a whole-sphere planet with a third-person engineer robot, PBR materials, bloom lighting.
-import { Blueprint, arm } from './planning';
+import { Blueprint, RemovalPreview, arm } from './planning';
 import { OreMarkers } from './oreMarkers';
 import { junction, accepts, connections, entries, outputs, track } from '../game/logistics';
 import { BELT_SPEED } from '../game/data';
@@ -74,6 +74,7 @@ export class BotCamera {
 }
 
 export interface RenderHints {
+  removing: Tile[]; focus: number|null;
   line?: { x: number; y: number; dir:Direction }[];
   facing:Direction; sorting:boolean; bridging:boolean; end: {x:number;y:number}|null;
   hoverTile?: { x: number; y: number } | null; ghostOk?: boolean; showGhost?: boolean;
@@ -118,6 +119,7 @@ export class Stage {
   private itemDummy = new THREE.Object3D();
   private itemColor = new THREE.Color();
   private preview = new Blueprint();
+  private removal = new RemovalPreview();
   private markers=new OreMarkers();
   private arms=new THREE.Group();
   private merges=new Set<BeltTile>();
@@ -459,7 +461,7 @@ export class Stage {
     this.portMeshes = [];
     this.arms.clear();
     this.merges.clear();
-    if(!this.arms.parent) this.scene.add(this.arms,this.preview.group,this.markers);
+    if(!this.arms.parent) this.scene.add(this.arms,this.preview.group,this.removal.group,this.markers);
     this.markers.rebuild(state);
     this.ports = [];
     this.defaultEntry.clear();
@@ -1019,7 +1021,8 @@ export class Stage {
     if(view) {
       const type=view.sorting?'sorter':view.bridging?'bridge':view.ghostType??'';
       const cells=view.showGhost && view.hoverTile ? view.line ?? [{...view.hoverTile,dir:view.facing}] : [];
-      this.preview.update(state,cells,type,this.kit.bodies[type],machineScale(type),!!view.ghostOk,view.end);
+      this.preview.update(state,cells,type,this.kit.bodies[type],machineScale(type),!!view.ghostOk,view.focus,view.end);
+      this.removal.update(state,view.removing,this.kit.bodies,machineScale);
       this.setSelected(view.selected??null);
     }
     this.updateWeather(state, dt);

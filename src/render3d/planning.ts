@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { buildDeck } from './beltKit';
+import { entries, track } from '../game/logistics';
+import type { BeltTile, Tile } from '../game/types';
+import { TILE_ALT } from './geoKit';
 import { MAP_W, DIRS, type Direction, type GameState } from '../game';
 import { harvest } from '../game/mining';
 import { tilePoint, beltQuat } from '../geo/sphere';
@@ -17,6 +21,54 @@ function mesh(parent:THREE.Object3D,geo:THREE.BufferGeometry,material:THREE.Mate
   parent.add(m);
   if(material.transparent) m.renderOrder=12;
   return m;
+}
+
+export class RemovalPreview {
+  group=new THREE.Group();
+  private previous:Tile[]=[];
+  private deck?:THREE.BufferGeometry;
+  private red=new THREE.MeshBasicMaterial({color:0xff152c,transparent:true,opacity:.56,depthTest:false,depthWrite:false});
+  private cross:THREE.SpriteMaterial;
+  constructor() {
+    const cv=document.createElement('canvas');
+    cv.width=cv.height=64;
+    const ctx=cv.getContext('2d')!;
+    ctx.lineCap='round';
+    ctx.beginPath();
+    ctx.moveTo(14,14); ctx.lineTo(50,50);
+    ctx.moveTo(50,14); ctx.lineTo(14,50);
+    ctx.strokeStyle='#360411'; ctx.lineWidth=18; ctx.stroke();
+    ctx.strokeStyle='#ff3646'; ctx.lineWidth=11; ctx.stroke();
+    this.cross=new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),depthTest:false,depthWrite:false,transparent:true});
+  }
+  update(s:GameState,tiles:Tile[],bodies:Record<string,THREE.BufferGeometry>,scale:(type:string)=>number) {
+    if(tiles.length===this.previous.length && tiles.every((t,i)=>this.previous[i]===t)) return;
+    this.previous=tiles.slice();
+    this.group.clear();
+    this.deck?.dispose();
+    this.deck=undefined;
+    const belts:BeltTile[]=[];
+    for(const t of tiles) {
+      if(t.type==='belt') {
+        belts.push(t);
+        if(t.bridge) belts.push(t.bridge);
+      } else if(bodies[t.type]) {
+        const body=mesh(this.group,bodies[t.type],this.red);
+        body.position.copy(point(t,TILE_ALT));
+        body.quaternion.copy(turn(t,t.facing??1));
+        body.scale.setScalar(t.type==='wind'?1:scale(t.type));
+      }
+      const mark=new THREE.Sprite(this.cross);
+      mark.position.copy(point(t,t.type==='belt'?2:5));
+      mark.scale.setScalar(6);
+      mark.renderOrder=16;
+      this.group.add(mark);
+    }
+    if(belts.length) {
+      this.deck=buildDeck(s,belts,false);
+      mesh(this.group,this.deck,this.red);
+    }
+  }
 }
 export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material) {
   const start=point(a,3.6), end=point(b,3.6);
@@ -40,19 +92,43 @@ export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material) {
 
 export class Blueprint {
   group=new THREE.Group();
+  private deck?:THREE.BufferGeometry;
+  private gold=new THREE.MeshBasicMaterial({color:0xffcf54,transparent:true,depthTest:false,depthWrite:false,side:THREE.DoubleSide});
+  private belt=this.gold.clone();
   private key='';
   private mat=new THREE.MeshBasicMaterial({transparent:true,depthTest:false,depthWrite:false,opacity:0.43,side:THREE.DoubleSide});
   private edge=this.mat.clone();
   private fill=this.mat.clone();
   constructor(){ this.edge.opacity=0.92; this.fill.opacity=0.14; this.mat.side=THREE.FrontSide; this.mat.opacity=0.24; }
-  update(s:GameState,cells:(Cell & {dir:Direction})[],type:string,geo:THREE.BufferGeometry|undefined,scale:number,ok:boolean,end?:Cell|null) {
-    const key=JSON.stringify([s.seed,cells,type,ok,end]);
+  update(s:GameState,cells:(Cell & {dir:Direction})[],type:string,geo:THREE.BufferGeometry|undefined,scale:number,ok:boolean,focus:number|null,end?:Cell|null) {
+    const key=JSON.stringify([s.seed,cells,type,ok,end,focus]);
     if(key===this.key) return;
     this.key=key;
     this.group.clear();
+    this.deck?.dispose();
+    this.deck=undefined;
+    if(!cells.length) return;
     const color=ok?0x299cff:0xff3042;
     this.mat.color.setHex(color); this.fill.color.setHex(color); this.edge.color.setHex(ok?0x74eaff:0xff5151);
-    for(const a of cells) {
+    if(type==='belt') {
+      const temp={...s,tiles:{...s.tiles}};
+      const belts:BeltTile[]=cells.map(c=>({...c,type:'belt',items:[]}));
+      for(const b of belts) temp.tiles[b.x+','+b.y]=b;
+      this.deck=buildDeck(temp,belts,false);
+      this.belt.color.setHex(color);
+      this.belt.opacity=0.68;
+      mesh(this.group,this.deck,this.belt);
+      for(const b of belts) {
+        const mid=track(b,entries(temp,b)[0],0.5);
+        const arrow=mesh(this.group,triangle,this.edge);
+        arrow.position.copy(point(mid,2));
+        arrow.up.copy(arrow.position).normalize();
+        arrow.lookAt(point({x:mid.x+mid.dx*.1,y:mid.y+mid.dy*.1},2));
+        arrow.renderOrder=13;
+      }
+      return;
+    }
+    for(const [i,a] of cells.entries()) {
       const base=new THREE.Group();
       this.group.add(base);
       base.position.copy(point(a,0.45));
@@ -62,8 +138,8 @@ export class Blueprint {
         if(end && (a.x!==end.x||a.y!==end.y)) arm(this.group,a,end,this.mat);
         continue;
       }
-      if(type==='belt'||type==='bridge') {
-        const h=type==='bridge'?4:0.7;
+      if(type==='bridge') {
+        const h=4;
         const deck=mesh(base,block,this.mat);
         deck.scale.set(4.5,1,20); deck.position.y=h;
         mesh(base,triangle,this.edge).position.y=h+1;
@@ -71,7 +147,8 @@ export class Blueprint {
       }
       if(geo) mesh(base,geo,this.mat).scale.setScalar(scale);
       mesh(base,rim,this.edge);
-      mesh(base,triangle,this.edge).position.set(0,1,9.2);
+      if(i===focus) mesh(base,rim,this.gold).scale.setScalar(1.18);
+      mesh(base,triangle,i===focus?this.gold:this.edge).position.set(0,1,9.2);
       if(type==='miner') {
         const fan=mesh(base,sector,this.fill);
         fan.scale.setScalar(65);

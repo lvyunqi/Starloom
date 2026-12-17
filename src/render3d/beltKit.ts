@@ -10,7 +10,7 @@ export function elevation(b: BeltTile, p: number) {
 }
 
 // Project the deck and its textured rails onto the same spherical path as the cargo.
-export function buildDeck(state: GameState, belts: BeltTile[]) {
+export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true) {
   const pos: number[] = [], uv: number[] = [], index: number[] = [];
   const strip = (sections: number, sample: (p: number) => {x:number; y:number; dx:number; dy:number; h:number}, layer = 0) => {
     const profile = [[-0.11,-0.66,0],[-0.11,0.14,0.03],[-0.089,0,0.10],[0.089,0,0.90],[0.11,0.14,0.97],[0.11,-0.66,1]];
@@ -40,7 +40,7 @@ export function buildDeck(state: GameState, belts: BeltTile[]) {
       }), layer);
     });
   }
-  for (const links of connections(state).outgoing.values()) for (const {source:a,target:b,entry,sorter} of links) {
+  if(includeLinks) for (const links of connections(state).outgoing.values()) for (const {source:a,target:b,entry,sorter} of links) {
     if(sorter) continue;
     const d = DIRS[entry];
     let x = a.x, y = a.y, tx = b.x, ty = b.y;
