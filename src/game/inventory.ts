@@ -11,11 +11,18 @@ export function fits(inv:Record<string,number|undefined>,id:string,n:number,max:
   return used(inv)+Math.ceil(((inv[id]||0)+n)/STACK)-Math.ceil((inv[id]||0)/STACK)<=max;
 }
 export const bag=(s:GameState)=>({...s.inv,...s.kits});
+export function canReturn(s:GameState,...loads:Record<string,number|undefined>[]) {
+  if(!s.kits) return true;
+  const total:Record<string,number|undefined>=bag(s);
+  for(const load of loads) for(const [id,n] of Object.entries(load)) total[id]=(total[id]??0)+(n??0);
+  return used(total)<=BAG;
+}
 export const bins=(t:StorageTile)=>[t.slots,...t.upper??[]];
 export const receiving=(t:StorageTile,id:ItemId)=>bins(t).find(b=>fits(b,id,1,BOX));
-export function transfer(s:GameState,t:StorageTile,id:ItemId,deposit:boolean) {
+export function transfer(s:GameState,t:StorageTile,id:ItemId,deposit:boolean,layer?:number) {
   let count=0;
-  for(const bin of bins(t)) {
+  for(const [i,bin] of bins(t).entries()) {
+    if(!deposit && layer!==undefined && layer!==i) continue;
     const a=deposit?s.inv:bin,b=deposit?bin:s.inv;
     while((a[id]??0)>0 && fits(deposit?b:bag(s),id,1,deposit?BOX:BAG)) {
       a[id]!--; b[id]=(b[id]??0)+1; count++;
@@ -35,7 +42,7 @@ export function workshop(s:GameState) {
 function formula(id:Kit|ItemId) {
   if(isKit(id)) {
     const tech=TECHS.find(t=>id!=='sorter' && t.unlocks.buildings?.includes(id));
-    return {in:equipment[id].cost as Inventory,time:id==='belt'||id==='sorter'?.45:1.5,need:tech?[tech.id]:[]};
+    return {in:equipment[id].cost as Inventory,time:(id==='belt'||id==='sorter') ? 0.45 : 1.5,need:tech?[tech.id]:[]};
   }
   return HAND_RECIPES.find(r=>r.id===id);
 }
@@ -50,10 +57,13 @@ export function enqueue(s:GameState,id:Kit|ItemId) {
   return '';
 }
 export function cancelJob(s:GameState,index:number) {
-  const job=s.jobs?.splice(index,1)[0];
-  if(!job) return;
+  const job=s.jobs?.[index];
+  if(!job) return false;
   const f=formula(job.id)!;
+  if(!canReturn(s,f.in)) return false;
+  s.jobs!.splice(index,1);
   for(const k of Object.keys(f.in) as ItemId[]) s.inv[k]=(s.inv[k]??0)+f.in[k]!;
+  return true;
 }
 export function work(s:GameState,dt:number) {
   const j=s.jobs?.[0];

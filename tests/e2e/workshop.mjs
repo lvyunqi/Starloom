@@ -32,6 +32,9 @@ try {
   await tap('cancel-build');
   await aim(22,70);
   await tap('stack-storage');
+  assert.equal(await p.evaluate(()=>window.__starloom.state.kits.storage),1);
+  await shot('stack');
+  await tap('confirm-line');
   await tap('store','iron_ingot');
   await shot('store');
   await tap('move-building');

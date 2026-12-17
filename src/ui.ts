@@ -7,12 +7,12 @@ import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary } from 
 import { BAG,BOX,STACK,bag,bins,equipment,isKit,used } from './game/inventory';
 import type {Kit,Inventory} from './game/types';
 const glyph=(id:string)=>id==='sorter'?'<svg class="ico" viewBox="0 0 32 32"><path fill="#68ddc5" d="M3 24h7v4H3zm19-20h7v4h-7zM5 20l17-13 4 5L9 25z"/><circle cx="16" cy="16" r="5" fill="#ffbe63" stroke="#172b39" stroke-width="2"/></svg>':isKit(id)?buildingIcon(id as BuildingId):itemIcon(id as ItemId);
-function slots(inv:Record<string,number|undefined>,capacity:number,action='') {
+function slots(inv:Record<string,number|undefined>,capacity:number,action='',suffix='') {
   const cells:string[]=[];
   for(const [id,n] of Object.entries(inv)) for(let left=n??0;left>0 && cells.length<256;left-=STACK) {
     const name=isKit(id)?equipment[id].name:ITEMS[id as ItemId]?.name;
     if(!name) continue;
-    cells.push('<button class="slot" title="'+name+'" '+(action?'data-action="'+action+'" data-id="'+id+'"':'disabled')+'>'+glyph(id)+'<b>'+Math.min(STACK,left)+'</b></button>');
+    cells.push('<button class="slot" title="'+name+'" '+(action?'data-action="'+action+'" data-id="'+id+suffix+'"':'disabled')+'>'+glyph(id)+'<b>'+Math.min(STACK,left)+'</b></button>');
   }
   return '<div class="slots">'+cells.join('')+'<span class="slot"></span>'.repeat(Math.max(0,capacity-cells.length))+'</div>';
 }
@@ -27,7 +27,7 @@ export interface UIInfo {
   mode: BuildMode;
   anchor: { x: number; y: number } | null;
   height:number;moving:number;
-  sorterCount:number;
+  stacking:boolean;
   focus: number | null;
   reason: string;
   copied: RecipeId | null;
@@ -220,8 +220,8 @@ export class UI {
     const modes = ['precise', 'batch'].map((m, i) =>
       '<button class="mode ' + (info.mode === m ? 'on' : '') + '" data-action="place-mode" data-id="' + m + '">' + ['单格','批量'][i] + '</button>').join('');
     const batch = info.buildMode !== 'belt' && info.mode === 'batch' && !info.sorting && !info.bridging;
-    const guideHtml = building ? '<span class="dirs">' + (info.moving?'移动 ×'+info.moving:info.sorting?'分拣器':info.bridging?'跨线桥':
-        info.buildMode==='belt'?'<button data-action="height" data-id="-1" title="下降">−</button><span class="belt-label">'+(info.height?'高架 '+info.height:'地面')+'</span><button data-action="height" data-id="1" title="上升">+</button>':modes) +
+    const guideHtml = building ? '<span class="dirs">' + (info.stacking?'叠加储存箱':info.moving?'移动 ×'+info.moving:info.sorting?'分拣器':info.bridging?'跨线桥':
+        info.buildMode==='belt'?'<button data-action="height" data-id="-1" title="下降">下降</button><span class="belt-label">'+(info.height?'高架 '+info.height:'地面')+'</span><button data-action="height" data-id="1" title="上升">上升</button>':modes) +
       '<button data-action="cancel-build" class="x" title="退出建造">✕</button></span>' : '<span class="gt">' + esc(g) + '</span>';
     if (this.guideEl.dataset.sig !== guideHtml) { this.guideEl.dataset.sig = guideHtml; this.guideEl.innerHTML = guideHtml; }
     this.guideEl.classList.toggle('hidden', info.dysonMode || !g);
@@ -235,7 +235,7 @@ export class UI {
         '<button data-action="undo-cell" title="撤回最后一格" aria-label="撤回最后一格">↶</button>' +
         (batch ? '<button data-action="all-drafts" class="mode '+(info.focus===null?'on':'')+'">全部</button>' : '') :
         '';
-      const rotate=info.bridging||info.moving?'':info.sorting?'<button data-action="reverse-sorter" title="交换起点和终点">⇄</button>':
+      const rotate=info.stacking||info.bridging||info.moving?'':info.sorting?'<button data-action="reverse-sorter" title="交换起点和终点">⇄</button>':
         '<button data-action="dir-button" title="旋转" data-id="' + (info.beltDir+1)%4 + '">↻</button>';
       const controls='<div class="dirs shift">'+left+'</div><div class="dirs commit">'+rotate+
         (a?'<button class="mode" data-action="clear-plan">取消</button><button class="mode on" data-action="confirm-line"' + (info.reason ? ' disabled' : '') + '>确认</button>':'')+'</div>';
@@ -295,9 +295,9 @@ export class UI {
     if (t.type === 'belt') {
       html = '<div class="ins-row"><span>方向 <b class="amber">' + DIR_NAMES[t.dir as number] + '</b></span><span><span data-dyn="b0">' + t.items.length + '</span> 件物品</span></div>' +
         (t.bridge ? '<div class="ins-row">上层 ' + DIR_NAMES[t.bridge.dir] + '<span data-dyn="upper"></span></div>' : '') +
-        '<div class="ins-actions"><button class="btn" data-action="rotate-belt">' + (t.bridge ? '下层反向' : '旋转') + '</button>' +
-        (t.bridge ? '<button class="btn" data-action="bridge" data-id="reverse">旋转上层</button><button class="btn" data-action="bridge" data-id="remove">下降</button>' :
-          '<button class="btn" data-action="bridge" data-id="add">上升</button>') + '<button class="btn danger" data-action="remove-building">删除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
+        '<div class="ins-actions"><button class="btn" data-action="rotate-belt">' + (t.bridge ? '下层反向' : '↻') + '</button>' +
+        (t.bridge ? '<button class="btn" data-action="bridge" data-id="reverse">旋转上层</button><button class="btn" data-action="bridge" data-id="remove">拆上层</button>' : t.level||t.rise||t.decks?.length?'':
+          '<button class="btn" data-action="bridge" data-id="add">架桥</button>') + '<button class="btn danger" data-action="remove-building">删除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'miner') {
       html = '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">开采中 · 0%</span><span data-dyn="out">出货 —</span></div>' +
         '<div class="ins-actions"><button class="btn" data-action="collect">👐 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
@@ -374,7 +374,7 @@ export class UI {
       const sig=JSON.stringify([t.slots,t.upper,state.inv]);
       if(pane.dataset.sig!==sig){
         pane.dataset.sig=sig;
-        pane.innerHTML=bins(t).map((b,i)=>'<div class="bay">第 '+(i+1)+' 层　'+used(b)+' / '+BOX+'</div>'+slots(b,BOX,'withdraw')).join('')+'<div class="bay">背包材料</div>'+slots(state.inv,0,'store');
+        pane.innerHTML=bins(t).map((b,i)=>'<div class="bay">第 '+(i+1)+' 层　'+used(b)+' / '+BOX+'</div>'+slots(b,BOX,'withdraw',':'+i)).join('')+'<div class="bay">背包材料</div>'+slots(state.inv,0,'store');
       }
     }
     if (t.type === 'miner') {

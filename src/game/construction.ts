@@ -24,13 +24,25 @@ export function preview(s: GameState, plan: Plan) {
   if (!Number.isInteger(count) || count < 1 || count > (plan.path ? 128 : 12)) return { cells, reason: '数量应为 1 至 12' };
   if (recipe && RECIPES[recipe]?.building !== type) reason = '建筑与配方不匹配';
   else if (recipe && !unlocked(s).recipes.has(recipe)) reason = '配方尚未解锁';
+  if(plan.path && plan.path.length!==count) return {cells,reason:'蓝图数量不匹配'};
   for (let i = 0; i < count; i++) {
     if(plan.path) cells[i]=plan.path[i];
     const t = cells[i];
+    if(type==='belt') {
+      const level=t.level??0,exit=t.rise??level,prev=cells[i-1];
+      if(![level,exit].every(h=>Number.isInteger(h)&&h>=0&&h<=3)||Math.abs(exit-level)>1 ||
+         (prev && (prev.rise??prev.level??0)!==level)) reason='坡道高度不连续';
+      if(cells.slice(0,i).some(c=>address(c)===address(t))) reason='传送带蓝图重叠';
+    }
     const existing=s.tiles[address(t)];
     if(type==='belt' && existing?.type==='belt' && s.kits && !existing.bridge) {
       const lo=Math.min(t.level??0,t.rise??t.level??0),hi=Math.max(t.level??0,t.rise??t.level??0);
       if([existing,...existing.decks??[]].some(b=>Math.min(b.level??0,b.rise??b.level??0)<=hi && Math.max(b.level??0,b.rise??b.level??0)>=lo)) reason='该高度已有传送带';
+      if(!plan.path && i<count-1) {
+        const next=neighbor(t.x,t.y,dir);
+        if(!next) return {cells,reason:'超出极区边界'};
+        cells.push({...next,dir});
+      }
       continue;
     }
     if(!reason && (blocked(s,t,size)||cells.slice(0,i).some(c=>overlaps(t,size,c,size)))) reason='占地冲突 · '+address(t);

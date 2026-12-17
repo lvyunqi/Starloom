@@ -524,6 +524,7 @@ button.slot { background:linear-gradient(145deg,#244352,#142c36);opacity:1; }
 #plan .commit button.on {background:#76f4bb;color:#0e342c;}
 #guide.placing .dirs {align-items:center;min-height:32px;}
 #guide.placing .dirs button {min-height:34px;}
+#guide.placing button[data-action=height] {width:48px;font-size:13px;}
 #inspector .ins-actions .btn {min-height:34px;}
 @media(max-height:420px) {
  .bag-sheet .sheet-head {padding:4px 12px;}

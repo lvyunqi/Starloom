@@ -1,4 +1,5 @@
 import {address,blocked,wrap} from './layout';
+import {canReturn} from './inventory';
 import {harvest} from './mining';
 import {invalidateLinks} from './logistics';
 import type {GameState,Tile} from './types';
@@ -22,6 +23,8 @@ export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=fal
     moved.set(address(t),address(p));
     grid.tiles[address(p)]=copy;
   }
+  const returned=s.sorters?.filter(f=>moved.has(f.from)!==moved.has(f.to)).length??0;
+  if(returned && !canReturn(s,{sorter:returned})) return '背包空间不足，无法回收分拣器';
   if(!commit) return '';
   if(!dx&&!dy) return '请选择新位置';
   s.sorters=(s.sorters??[]).flatMap(f=>{

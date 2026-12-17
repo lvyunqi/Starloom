@@ -33,7 +33,8 @@ export function extendStroke(path:Draft[], target:Cell, belt:boolean, facing:Dir
     const existing=owner(state,next);
     if(existing && !(belt && existing.type==='belt' && !existing.bridge &&
       ![existing,...existing.decks??[]].some(t=>(t.level??0)===height || (t.rise??t.level??0)===height))) {
-      if(belt && existing.type==='belt' && existing.dir!==(dir+2)%4) {
+      if(belt && existing.type==='belt' && [existing,...existing.decks??[],...existing.bridge?[existing.bridge]:[]]
+        .some(b=>(b.level??0)===height && b.dir!==(dir+2)%4)) {
         tail.dir=dir;
         return '已接入';
       }
@@ -52,7 +53,7 @@ export function extendRow(path:Draft[],t:Cell,facing:Direction,s:GameState,size:
     const tail=path[path.length-1],dx=offset(tail.x,t.x),dy=t.y-tail.y;
     if(Math.max(Math.abs(dx),Math.abs(dy))<pitch) return '';
     const horizontal=Math.abs(dx)>=Math.abs(dy);
-    const next={x:wrap(tail.x+(horizontal?pitch*Math.sign(dx):0)),y:tail.y+(horizontal?0:size*Math.sign(dy))};
+    const next={x:wrap(tail.x+(horizontal?pitch*Math.sign(dx):0)),y:tail.y+(horizontal?0:pitch*Math.sign(dy))};
     if(path.length>1 && equal(next,path[path.length-2])) {path.pop();continue;}
     if(path.some(c=>equal(c,next))||blocked(s,next,size)) return '前方占用';
     path.push({...next,dir:facing});

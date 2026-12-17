@@ -1,7 +1,10 @@
 import {expect,it} from 'vitest';
 import {newGame,advance,remove,tick,type BeltTile,type StorageTile} from '../src/game';
 import {workshop,enqueue,cancelJob,transfer,used} from '../src/game/inventory';
-import {expandWorld,blocked} from '../src/game/layout';
+import {canRemove,changeBridge} from '../src/game/sim';
+import {extendRow} from '../src/game/stroke';
+import {downstream} from '../src/game/logistics';
+import {expandWorld,blocked,snap} from '../src/game/layout';
 import {buildLine,preview} from '../src/game/construction';
 import {relocate} from '../src/game/relocate';
 import {installSorter} from '../src/game/logistics';
@@ -51,6 +54,41 @@ it('carries cargo up a ramp, across an occupied cell and back down',()=>{
   expect((s.tiles['6,40'] as BeltTile).items[0].id).toBe('iron_ore');
   expect((s.tiles['4,40'] as BeltTile).items[0].id).toBe('coal');
   expect(validateEnvelope(makeEnvelope(s)).ok).toBe(true);
+});
+it('keeps full-bag refunds atomic, including cargo in upper boxes',()=>{
+  const s=game();
+  enqueue(s,'belt');
+  s.inv={coal:4000};
+  const box:StorageTile={x:5,y:40,type:'storage',capacity:48,stacked:1,slots:{},upper:[{iron_ore:1}],pulse:0};
+  s.tiles['5,40']=box;
+  const before=JSON.stringify(s);
+  expect(cancelJob(s,0)).toBe(false);
+  expect(remove(s,5,40).ok).toBe(false);
+  expect(JSON.stringify(s)).toBe(before);
+  s.inv.coal=3800;
+  expect(canRemove(s,[box])).toBe(true);
+  expect(canRemove(s,[box,{type:'wind',x:9,y:40}])).toBe(false);
+});
+it('keeps each elevated lane isolated from single-cell bridges',()=>{
+  const s=game();s.kits!.belt=4;
+  const ground:BeltTile={type:'belt',dir:1,x:4,y:40,items:[]};
+  s.tiles['4,40']=ground;
+  const elevated={...ground,level:1,x:3};
+  s.tiles['3,40']=elevated;
+  expect(changeBridge(s,elevated,'add').ok).toBe(false);
+  expect(changeBridge(s,ground,'add').ok).toBe(true);
+  expect(downstream(elevated,ground)).toBeUndefined();
+  const path=[{x:2,y:20,dir:1 as const},{x:3,y:20,dir:1 as const,level:1}];
+  expect(preview(s,{type:'belt',origin:path[0],dir:1,count:2,path}).reason).toContain('高度');
+});
+it('snaps beside belts and preserves one service lane on both row axes',()=>{
+  const s=game();
+  s.tiles['5,40']={type:'belt',dir:1,x:5,y:40,items:[]};
+  expect(snap(s,{x:5,y:41},'storage')).toEqual({x:5,y:42});
+  const row=[{x:5,y:42,dir:1 as const}];
+  extendRow(row,{x:5,y:46},1,s,2);
+  extendRow(row,{x:9,y:46},1,s,2);
+  expect(row.map(p=>[p.x,p.y])).toEqual([[5,42],[5,46],[9,46]]);
 });
 it('moves a complete line atomically and keeps internal sorters',()=>{
   const s=game();s.kits={assembler:1,sorter:1,belt:1};s.done.push('assembly');

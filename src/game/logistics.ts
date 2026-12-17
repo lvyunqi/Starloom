@@ -1,5 +1,5 @@
 import { socket,offset } from './layout';
-import { bins,receiving,used,BOX } from './inventory';
+import { canReturn,bins,receiving,used,BOX } from './inventory';
 import { harvest } from './mining';
 import { BELT_GAP, BELT_SPEED, DIRS, EJECTOR_CAP, MACHINE_IN_CAP, MAP_W, MAP_H, RECIPES } from './data';
 import type { BeltTile, Direction, GameState, ItemId, Tile } from './types';
@@ -32,7 +32,7 @@ export function outputs(s: GameState, t: Tile): ItemId[] {
 
 export function paths(b:BeltTile) {return [b,...b.decks??[],...b.bridge?[b.bridge]:[]];}
 export function downstream(b:BeltTile,cell:BeltTile) {
-  if(cell.bridge && !b.rise) return lane(cell,b.dir);
+  if(cell.bridge) return (b.rise??b.level??0)===0 ? lane(cell,b.dir) : undefined;
   return paths(cell).find(t=>(t.level??0)===(b.rise??b.level??0));
 }
 export function entries(s: GameState, b: BeltTile) {
@@ -103,12 +103,13 @@ export function installSorter(s:GameState,from:string,to:string) {
   return {ok:true};
 }
 export function detachSorter(s:GameState,index:number) {
-  if(!s.sorters?.[index]) return;
+  if(!s.sorters?.[index] || !canReturn(s,{sorter:1})) return false;
   s.sorters.splice(index,1);
-  if(s.kits) {s.kits.sorter=(s.kits.sorter??0)+1;invalidateLinks(s);return;}
+  if(s.kits) {s.kits.sorter=(s.kits.sorter??0)+1;invalidateLinks(s);return true;}
   s.inv.gear=(s.inv.gear ?? 0)+1;
   s.inv.iron_ingot=(s.inv.iron_ingot ?? 0)+1;
   invalidateLinks(s);
+  return true;
 }
 
 export interface Link { sorter?:boolean; source: Tile; target: Tile; entry: Direction }

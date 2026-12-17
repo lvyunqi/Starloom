@@ -21,7 +21,7 @@ import {
 import { harvest } from './mining';
 import { detachSorter, accepts, connections, invalidateLinks, lane } from './logistics.js';
 import { downstream,paths } from './logistics';
-import { BAG,bag,bins,fits,receiving,work } from './inventory';
+import { BAG,bag,bins,canReturn,fits,receiving,work } from './inventory';
 import { machineStatus, record, startWindow } from './production.js';
 import { generateMap } from './mapgen.js';
 export { generateMap } from './mapgen.js';
@@ -232,10 +232,32 @@ function refundItems(state: GameState, items: Inventory): void {
   }
 }
 
+function beltReturns(belts:BeltTile[]) {
+  const load:Record<string,number>={belt:belts.length};
+  for(const b of belts) for(const it of b.items) load[it.id]=(load[it.id]??0)+1;
+  return load;
+}
+export function canRemove(s:GameState,tiles:Tile[]) {
+  if(!s.kits) return true;
+  const keys=new Set(tiles.map(t=>key(t.x,t.y)));
+  const load:Record<string,number>={sorter:s.sorters?.filter(f=>keys.has(f.from)||keys.has(f.to)).length??0};
+  function add(items:Inventory|Record<string,number>) {
+    for(const [id,n] of Object.entries(items)) load[id]=(load[id]??0)+(n??0);
+  }
+  for(const t of tiles) {
+    if(t.type==='belt') {add(beltReturns(paths(t)));continue;}
+    load[t.type]=(load[t.type]??0)+(t.type==='storage'?bins(t).length:1);
+    if(t.type==='storage') bins(t).forEach(add);
+    if('inbuf' in t) {add(t.inbuf);add(t.outbuf);}
+  }
+  return canReturn(s,load);
+}
+
 export function remove(state: GameState, x: number, y: number): RemovalResult {
   const tileKey = key(x, y);
   const tile = state.tiles[tileKey];
   if (!tile) return { ok: false, reason: '这里没有建筑' };
+  if(!canRemove(state,[tile])) return {ok:false,reason:'背包空间不足，无法回收'};
   const refund: Inventory = {};
   const add = (item: ItemId, amount: number): void => {
     if (amount > 0) refund[item] = (refund[item] ?? 0) + amount;
@@ -268,6 +290,7 @@ export function setRecipe(state: GameState, x: number, y: number, recipeId: Reci
   const recipe = RECIPES[recipeId];
   if (!recipe || recipe.building !== tile.type) return { ok: false, reason: '该建筑不能生产这个配方' };
   if (!unlocked(state).recipes.has(recipeId)) return { ok: false, reason: '配方尚未解锁' };
+  if(!canReturn(state,tile.inbuf,tile.outbuf)) return {ok:false,reason:'请先腾出背包空间'};
   refundItems(state, tile.inbuf);
   refundItems(state, tile.outbuf);
   tile.inbuf = {};
@@ -315,6 +338,7 @@ export function changeBridge(s: GameState, t: BeltTile, action: 'add' | 'reverse
   if (s.tiles[key(t.x,t.y)] !== t) return {ok:false};
   const cost = BUILDINGS.belt.cost;
   if (action === 'add' && !t.bridge) {
+    if(t.level || t.rise || t.decks?.length) return {ok:false,reason:'仅独立地面带可架桥'};
     const ids = Object.keys(cost) as ItemId[];
     if(s.kits) {
       if(!s.kits.belt) return {ok:false,reason:'请先制造传送带'};
@@ -325,6 +349,7 @@ export function changeBridge(s: GameState, t: BeltTile, action: 'add' | 'reverse
   } else if (action === 'reverse' && t.bridge) {
     t.bridge.dir = (t.bridge.dir + 2) % 4 as Direction;
   } else if (action === 'remove' && t.bridge) {
+    if(!canReturn(s,beltReturns([t.bridge]))) return {ok:false,reason:'请先腾出背包空间'};
     if(s.kits) s.kits.belt=(s.kits.belt??0)+1; else refundItems(s,cost);
     for (const it of t.bridge.items) addItem(s,it.id);
     delete t.bridge;

@@ -110,6 +110,7 @@ export class Stage {
   private beltMesh: THREE.Mesh | null = null;
   private covered = new Set<string>();
   private lanes: BeltTile[] = [];
+  private readonly supportPost=new THREE.BoxGeometry(.65,1,.65);
   private defaultEntry = new Map<BeltTile, Direction>();
   private ports: { target: Tile; source: Tile; output: boolean }[] = [];
   private portTimer = 0;
@@ -488,7 +489,7 @@ export class Stage {
       if (t.type === 'belt') { belts.push(t); if (t.bridge) belts.push(t.bridge); if(t.decks) belts.push(...t.decks); }
       else if (t.type === 'wind') this.windTiles.push({ x: t.x, y: t.y });
       else if(t.type==='storage') {
-        for(let i=0;i<=t.stacked;i++) (groups.storage??=[]).push({x:t.x,y:t.y,alt:i*10.3} as {x:number;y:number});
+        for(let i=0;i<=(t.stacked??0);i++) (groups.storage??=[]).push({x:t.x,y:t.y,alt:i*10.3} as {x:number;y:number});
       }
       else (groups[t.type] = groups[t.type] || []).push({ x: t.x, y: t.y });
     }
@@ -563,11 +564,10 @@ export class Stage {
         this.beltDeckTex = makeBeltTexture();
         this.beltDeckMat = new THREE.MeshStandardMaterial({ map: this.beltDeckTex, emissiveMap: this.beltDeckTex, emissive: new THREE.Color(0x3f7f9e), emissiveIntensity: 0.32, roughness: 0.62, metalness: 0.25, envMapIntensity: 0.4, side: THREE.DoubleSide });
       }
-      const post=new THREE.BoxGeometry(.65,1,.65);
       for (const b of belts) {
         const height=elevation(b,.5);
         if(height>0) {
-          const strut=new THREE.Mesh(post,this.matBody);
+          const strut=new THREE.Mesh(this.supportPost,this.matBody);
           strut.position.fromArray(tilePoint(b.x,b.y,height/2));
           strut.quaternion.fromArray(tileQuat(b.x,b.y));
           strut.scale.y=height+1;
