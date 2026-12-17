@@ -25,6 +25,7 @@ export class Joystick {
     zone.addEventListener('pointermove', move);
     zone.addEventListener('pointerup', up);
     zone.addEventListener('pointercancel', up);
+    zone.addEventListener('lostpointercapture', up);
     window.addEventListener('keydown', (e) => {
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.boostHeld = true;
       if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) { this.keys.add(e.code); this.syncKeys(); }
@@ -33,7 +34,9 @@ export class Joystick {
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.boostHeld = false;
       if (this.keys.delete(e.code)) this.syncKeys();
     }, { passive: true });
-    window.addEventListener('blur', () => { this.keys.clear(); this.syncKeys(); this.boostHeld = false; });
+    const cancel = () => { this.keys.clear(); this.reset(); this.boostHeld = false; };
+    window.addEventListener('blur', cancel);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); });
     this.park();
   }
 
@@ -50,7 +53,10 @@ export class Joystick {
     this.base.classList.add('idle');
   }
   private reset() {
+    const owner = this.pointerId;
     this.pointerId = null; this.value.x = 0; this.value.y = 0; this.value.active = false;
+    this.zone.classList.remove('held');
+    if (owner !== null && this.zone.hasPointerCapture(owner)) this.zone.releasePointerCapture(owner);
     this.knob.style.transform = 'translate(-50%,-50%)';
     this.park();
   }
@@ -71,6 +77,7 @@ export class Joystick {
     if (this.pointerId !== null) return;
     e.preventDefault(); e.stopPropagation();
     this.pointerId = e.pointerId; this.value.active = true;
+    this.zone.classList.toggle('compact', !!this.zone.closest('.planning'));
     const r = this.zone.getBoundingClientRect();
     const b = this.base.getBoundingClientRect();
     const w = b.width || 120, h = b.height || 120;
@@ -85,7 +92,9 @@ export class Joystick {
     this.cx = r.left + left + w / 2;
     this.cy = r.top + top + h / 2;
     this.radius = Math.max(38, Math.min(w, h) * 0.36);
-    try { this.zone.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    // Capture one pointer first, then let every other contact hit the canvas underneath.
+    try { this.zone.setPointerCapture(e.pointerId); } catch { this.reset(); return; }
+    this.zone.classList.add('held');
     this.move(e);
   }
   private move(e: PointerEvent) {
@@ -100,10 +109,7 @@ export class Joystick {
   }
   private up(e: PointerEvent) {
     if (e.pointerId !== this.pointerId) return;
-    this.pointerId = null;
-    this.value.x = 0; this.value.y = 0; this.value.active = false;
-    this.knob.style.transform = 'translate(-50%,-50%)';
-    this.park();
+    this.reset();
     this.syncKeys();
   }
 }
