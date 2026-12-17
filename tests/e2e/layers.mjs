@@ -24,6 +24,12 @@ try {
     g.refreshUI();
   });
   await p.waitForTimeout(700);
+  await shot('floating');
+  const mobile=p.locator('#gl');
+  const pixels=await mobile.screenshot();
+  assert.ok(pixels.length>10000);
+  await p.waitForTimeout(450);
+  assert.notDeepEqual(pixels,await mobile.screenshot());
   const pos=async()=>p.evaluate(()=>window.__starloom.stage.projectDir(26,70,7.13));
   const a=await pos();
   await p.touchscreen.tap(a.px,a.py);

@@ -60,6 +60,8 @@ try {
   assert.equal(await p.evaluate(()=>window.__starloom.state.stats.placed),3);
   await tap('cancel-build');
   const group=async()=>{
+    // Placement can push the robot and its camera clear of the new row.
+    const begin=await pos(21,70),last=await pos(29,70);
     await p.mouse.move(last.px+12,last.py-8);
     await p.mouse.down();
     await p.waitForSelector('#marquee:visible');
@@ -71,7 +73,8 @@ try {
   const inventory=()=>p.evaluate(()=>window.__starloom.state.inv);
   const stock=await inventory();
   await group();
-  await p.touchscreen.tap(mid.px,mid.py);
+  const placedMiddle=await pos(25,70);
+  await p.touchscreen.tap(placedMiddle.px,placedMiddle.py);
   assert.equal(await p.locator('#demolish span').innerText(),'已选 2 格');
   await tap('cancel-remove');
   assert.equal(await p.evaluate(()=>window.__starloom.state.stats.removed),0);

@@ -114,7 +114,6 @@ export class Stage {
   private beltFaces:{start:number;lane:BeltTile}[]=[];
   private covered = new Set<string>();
   private lanes: BeltTile[] = [];
-  private readonly supportPost=new THREE.BoxGeometry(.65,1,.65);
   private defaultEntry = new Map<BeltTile, Direction>();
   private ports: { target: Tile; source: Tile; output: boolean }[] = [];
   private portTimer = 0;
@@ -575,14 +574,6 @@ export class Stage {
         this.beltDeckMat = new THREE.MeshStandardMaterial({ map: this.beltDeckTex, emissiveMap: this.beltDeckTex, emissive: new THREE.Color(0x3f7f9e), emissiveIntensity: 0.32, roughness: 0.62, metalness: 0.25, envMapIntensity: 0.4, side: THREE.DoubleSide });
       }
       for (const b of belts) {
-        const height=elevation(b,.5);
-        if(height>0) {
-          const strut=new THREE.Mesh(this.supportPost,this.matBody);
-          strut.position.fromArray(tilePoint(b.x,b.y,height/2));
-          strut.quaternion.fromArray(tileQuat(b.x,b.y));
-          strut.scale.y=height+1;
-          this.arms.add(strut);
-        }
         const from=entries(state,b);
         if(endsAtMachine(state,b,b.dir)) this.stops.add(b);
         if(endsAtMachine(state,b,from[0])) this.starts.add(b);
