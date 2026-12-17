@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { tilePoint } from '../geo/sphere';
 import { MAP_W, DIRS } from '../game/data';
-import { junction, entries, track, connections } from '../game/logistics';
+import { endsAtMachine, junction, entries, track, connections } from '../game/logistics';
 import type { GameState, BeltTile } from '../game/types';
 import { TILE_ALT } from './geoKit';
 
@@ -31,7 +31,15 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
   };
   for (const b of belts) {
     const inputs=entries(state,b);
+    const stop=endsAtMachine(state,b,b.dir);
     inputs.forEach((from, layer) => {
+      const start=endsAtMachine(state,b,from);
+      if(stop || start) {
+        const lo=start ? .5 : 0, hi=stop ? .5 : 1;
+        if(hi>lo) strip(3,p=>({...junction(b,from,lo+p*(hi-lo)),h:0}),layer);
+        else strip(2,p=>({...junction(b,from,.46+p*.08),h:0}),layer);
+        return;
+      }
       if (inputs.length>1 && layer>0) {
         strip(6,p=>({...junction(b,from,p*0.4999),h:elevation(b,p*0.4999)}),layer);
         return;
@@ -49,6 +57,11 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     if (x - tx > MAP_W/2) tx += MAP_W;
     if (a.type === 'belt') { x -= d[0]/2; y -= d[1]/2; }
     if (b.type === 'belt') { tx += d[0]/2; ty += d[1]/2; }
+    if(a.type==='storage'||a.type==='miner') {
+      const reach=a.type==='storage'?.8:.43;
+      x-=d[0]*reach; y-=d[1]*reach;
+    }
+    if(b.type==='storage') {tx+=d[0]*.8;ty+=d[1]*.8;}
     const len = Math.hypot(tx-x,ty-y);
     if (!len) continue;
     strip(4,p => ({x:x+(tx-x)*p, y:y+(ty-y)*p, dx:(tx-x)/len,dy:(ty-y)/len,h:0}));

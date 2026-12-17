@@ -1,4 +1,4 @@
-import { socket,offset } from './layout';
+import { owner,wrap,socket,offset } from './layout';
 import { canReturn,bins,receiving,used,BOX } from './inventory';
 import { harvest } from './mining';
 import { BELT_GAP, BELT_SPEED, DIRS, EJECTOR_CAP, MACHINE_IN_CAP, MAP_W, MAP_H, RECIPES } from './data';
@@ -42,7 +42,7 @@ export function entries(s: GameState, b: BeltTile) {
   for (const i of [2, 1, 3]) {
     const d = (b.dir + i) % 4 as Direction;
     const n = adjacent(s, b, d);
-    if ((n?.type === 'belt' && paths(n).some(t=>t.dir===(d+2)%4 && (t.rise??t.level??0)===(b.level??0))) || feeds.some(f => f.source.type === 'miner' && f.entry === d)) dirs.push(d);
+    if ((n?.type === 'belt' && paths(n).some(t=>t.dir===(d+2)%4 && (t.rise??t.level??0)===(b.level??0))) || feeds.some(f => !f.sorter && f.entry === d)) dirs.push(d);
   }
   if (dirs.length > 1 && !dirs.includes((b.dir+2)%4 as Direction)) dirs.unshift((b.dir+2)%4 as Direction);
   return dirs.length ? dirs : [(b.dir + 2) % 4 as Direction];
@@ -137,13 +137,16 @@ export function connections(s: GameState): Network {
       const [dx,dy]=DIRS[d];
       const b=s.tiles[((source.x+dx*2+MAP_W)%MAP_W)+','+(source.y+dy*2)];
       if(b?.type!=='belt'||b.level||b.rise) continue;
-      if(b.dir===d) connect({source,target:b,entry:(d+2)%4 as Direction});
+      if(b.dir===d || (b.feed===d && b.dir%2!==d%2)) connect({source,target:b,entry:(d+2)%4 as Direction});
       if(b.dir===(d+2)%4) connect({source:b,target:source,entry:d});
     }
     if(source.type!=='miner') continue;
     const d=source.facing ?? 1;
     const target=adjacent(s,source,d);
-    if(target?.type==='belt' && !target.level && !target.rise && lane(target,d).dir===d) connect({source,target:lane(target,d),entry:(d+2)%4 as Direction});
+    if(target?.type==='belt' && !target.level && !target.rise) {
+      const out=lane(target,d);
+      if(out.dir===d || (out.feed===d && out.dir%2!==d%2)) connect({source,target:out,entry:(d+2)%4 as Direction});
+    }
   }
   for (const f of s.sorters ?? []) {
     const source=s.tiles[f.from], target=s.tiles[f.to];
@@ -154,6 +157,27 @@ export function connections(s: GameState): Network {
   const network = { placed, removed, incoming, outgoing };
   networks.set(s, network);
   return network;
+}
+
+// A machine without a direct connector leaves the last half-cell clear for the sorter.
+export function endsAtMachine(s:GameState,b:BeltTile,side:number) {
+  if(b.level || b.rise || b.elevated) return false;
+  const [dx,dy]=DIRS[side];
+  const t=owner(s,{x:wrap(b.x+dx),y:b.y+dy},b);
+  if(!t || t.type==='belt') return false;
+  const net=connections(s);
+  const direct=side===b.dir?net.outgoing.get(b):net.incoming.get(b);
+  return !direct?.some(l=>!l.sorter && (l.source===t || l.target===t));
+}
+
+export function outlet(s:GameState,p:{x:number;y:number}) {
+  const b=s.tiles[p.x+','+p.y];
+  if(b?.type!=='belt'||b.level||b.rise||b.bridge) return;
+  const link=connections(s).incoming.get(b)?.find(l=>!l.sorter);
+  if(!link || connections(s).outgoing.has(b)) return;
+  const next=adjacent(s,b,b.dir);
+  if(next?.type==='belt' && downstream(b,next)) return;
+  return {b,source:link.source,dir:(link.entry+2)%4 as Direction};
 }
 
 export function junction(b:BeltTile,from:Direction,p:number) {

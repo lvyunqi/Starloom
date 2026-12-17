@@ -8,7 +8,7 @@ import { snap, owner, offset, socket, wrap, span, radius, expandWorld, LAT_SHIFT
 import { extendRow, extendStroke, orient, type Draft } from './game/stroke';
 import { Demolition } from './input/demolition';
 import { harvest } from './game/mining';
-import { detachSorter, installSorter, sorterError, invalidateLinks } from './game/logistics';
+import { outlet, detachSorter, installSorter, sorterError, invalidateLinks } from './game/logistics';
 import { factoryGuide } from './game/guide';
 import { buildLine, preview, type BuildMode, type Plan } from './game/construction';
 import { neighbor, changeBridge, type Direction } from './game/index';
@@ -132,6 +132,7 @@ async function boot() {
 
   function plan(): Plan | null {
     return anchor && buildMode && !bridging && !stack ? {
+      reuse:buildMode==='belt' && path[0]?.feed!==undefined && !!outlet(state,path[0]),
       type: buildMode, dir: beltDir as Direction, origin: anchor, count: path.length || 1, path:path.length?path:undefined,
       recipe: defaultRecipeFor(buildMode)
     } : null;
@@ -198,7 +199,7 @@ async function boot() {
     if(path.length && buildMode==='belt') {
       const a=fromMachine ? portName(fromMachine,path[0])+'出料' : '';
       const b=toMachine ? portName(toMachine,path[path.length-1])+'进料' : '';
-      if(a || b) return [a,'带 ×'+path.length,b].filter(Boolean).join(' · ');
+      if(a || b) return [a,'带 ×'+(path.length-Number(!!outlet(state,path[0]))),b,stopped].filter(Boolean).join(' · ');
     }
     if(!anchor) return buildMode==='belt'?'传送带蓝图':mode==='batch'?'批量蓝图':'选择位置';
     if(bridging) return '上层 '+DIR_NAMES[beltDir];
@@ -215,8 +216,14 @@ async function boot() {
   const snapshot=()=>({anchor,end,fromMachine,toMachine,path:path.map(c=>({...c})),focus,beltDir,height,stopped});
   let beforeStroke:ReturnType<typeof snapshot>|null=null;
   function draw(px:number,py:number,start=false) {
-    const t=tileAt(px,py);
+    let t=tileAt(px,py);
     if(!t) return;
+    const first=path[0];
+    if(!start && !dragOrigin && buildMode==='belt' && first?.feed!==undefined && path.length===1) {
+      const dx=offset(first.x,t.x),dy=t.y-first.y;
+      const [fx,fy]=[[0,-1],[1,0],[0,1],[-1,0]][first.feed];
+      if(dx*fx+dy*fy<0 && (dx*fy || dy*fx)) t=fx?{x:first.x,y:t.y}:{x:t.x,y:first.y};
+    }
     const hit=owner(state,t,start?undefined:path.at(-1));
     const belt=buildMode==='belt';
     const r=buildMode?radius(buildMode):0;
@@ -241,14 +248,15 @@ async function boot() {
           const n=neighbor(p.x,p.y,d);
           const target=n && owner(state,n,p);
           if(p.level || p.rise || !target) return null;
-          if(target.type==='miner') return (target.facing??1)===p.dir && d!==p.dir?target:null;
+          if(target.type==='miner') return (target.facing??1)===(d+2)%4 && d!==p.dir?target:null;
           if(target.type!=='storage') return null;
           const port=socket(target,p);
           return n && coord(port)===coord(n)?target:null;
         };
         const first=path[0],last=path[path.length-1];
-        fromMachine=belt?machineAt(first,(first.dir+2)%4):null;
+        fromMachine=belt?machineAt(first,((first.feed??first.dir)+2)%4):null;
         toMachine=belt?machineAt(last,last.dir):null;
+        if(!fromMachine) delete first.feed;
       } else {
         fromMachine=beforeStroke.fromMachine;
         toMachine=beforeStroke.toMachine;
@@ -262,33 +270,44 @@ async function boot() {
       } else {
         focus=null; stopped=''; fromMachine=toMachine=null;
         anchor=buildMode?snap(state,t,buildMode):t;
-        if(belt && !height && hit && (hit.type==='miner'||hit.type==='storage')) {
+        const head=belt && !height && outlet(state,t);
+        if(head) {
+          fromMachine=head.source;
+          beltDir=head.dir;
+        } else if(belt && !height && hit && (hit.type==='miner'||hit.type==='storage')) {
           fromMachine=hit;
           const dir=hit.type==='miner'?hit.facing??1:socket(hit,t).side;
           const p=socket(hit,t);
           anchor=neighbor(p.x,p.y,dir)??t;
           beltDir=dir;
-        } else if(belt) {
+        } else if(belt && !height && hit && hit.type!=='belt' && hit.type!=='solar' && hit.type!=='wind') {
+          const p=socket(hit,t);
+          anchor=neighbor(p.x,p.y,p.side)??t;
+          beltDir=p.side;
+          stopped='需分拣器';
+        } else if(belt && !height) {
           for(let d=0;d<4;d++) {
             const p=neighbor(t.x,t.y,(d+2)%4);
             const m=p && owner(state,p);
-            if(m?.type==='miner' && (m.facing??1)===d) {fromMachine=m; beltDir=d;break;}
+            if((m?.type==='miner' && (m.facing??1)===d) || (m?.type==='storage' && p && coord(socket(m,t))===coord(p) && socket(m,t).side===d)) {fromMachine=m; beltDir=d;break;}
           }
         }
-        path=[{...anchor,dir:beltDir as Direction,level:height}];
+        path=[{...anchor,dir:beltDir as Direction,level:height,...fromMachine?{feed:beltDir as Direction}:{}}];
       }
     } else {
       const tail=path[path.length-1];
       if(belt && hit && hit.type!=='belt') {
         if(hit===fromMachine) return;
-        if(hit.type!=='storage'||height) {stopped=hit.type==='wind'||hit.type==='solar'?'无物流口':'需分拣器';strokeDirty=true;return;}
+        if(hit.type==='miner') {stopped='采矿机仅出料';strokeDirty=true;return;}
+        if(hit.type==='wind'||hit.type==='solar'||height) {stopped=hit.type==='wind'||hit.type==='solar'?'无物流口':'需分拣器';strokeDirty=true;return;}
         const p=socket(hit,tail);
         const outer=neighbor(p.x,p.y,p.side);
         if(outer) {
           stopped=extendStroke(path,outer,true,beltDir as Direction,state);
           const last=path[path.length-1];
           if(coord(last)===coord(outer)) {
-            toMachine=hit;
+            if(hit.type==='storage') toMachine=hit;
+            else stopped='需分拣器';
             beltDir=last.dir=(p.side+2)%4 as Direction;
           }
         }
@@ -522,6 +541,7 @@ async function boot() {
         const result = buildLine(state, p);
         if (result.reason) ui.toast(result.reason, 'warn');
         else {
+          stage.signature='';
           for (const t of new Set([result.cells[0],result.cells.at(-1)!])) stage.placePulse(t.x,t.y,0x66f3ac);
           save.markDirty(); clearPlan(); ui.haptic();
         }

@@ -68,6 +68,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
       const heights=new Set<number>();
       for(const d of [t,...decks]) {
         if(!isObj(d)||d.type!=='belt'||d.x!==t.x||d.y!==t.y||!Array.isArray(d.items)||typeof d.dir!=='number'||![0,1,2,3].includes(d.dir)) return {ok:false,reason:'高架带无效'};
+        if(d.feed!==undefined && (typeof d.feed!=='number'||![0,1,2,3].includes(d.feed))) return {ok:false,reason:'出口方向无效'};
         const h=d.level??0,exit=d.rise??h;
         if(typeof h!=='number'||typeof exit!=='number'||![0,1,2,3].includes(h)||![0,1,2,3].includes(exit)||Math.abs(h-exit)>1||heights.has(h)||heights.has(exit)) return {ok:false,reason:'带层重叠'};
         heights.add(h);heights.add(exit);

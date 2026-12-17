@@ -1,5 +1,5 @@
 import { blocked,overlaps,span,address,radius } from './layout';
-import { installSorter } from './logistics';
+import { installSorter, invalidateLinks, outlet } from './logistics';
 import { BUILDINGS, ITEMS, RECIPES } from './data';
 import { canPlace, neighbor, place, unlocked } from './sim';
 import type { BuildingId, Direction, GameState, ItemId, RecipeId } from './types';
@@ -11,6 +11,7 @@ export interface Plan {
   dir: Direction;
   count: number;
   recipe?: RecipeId;
+  reuse?:boolean;
   links?:{from:string;to:string}[];
 
   path?: import('./stroke').Draft[];
@@ -35,6 +36,13 @@ export function preview(s: GameState, plan: Plan) {
       if(cells.slice(0,i).some(c=>address(c)===address(t))) reason='传送带蓝图重叠';
     }
     const existing=s.tiles[address(t)];
+    if(type==='belt' && t.feed!==undefined && (t.dir===(t.feed+2)%4 || t.level || t.rise)) reason='出口需接地面带，不能回头';
+    if(i===0 && plan.reuse) {
+      const head=outlet(s,t);
+      if(type!=='belt'||!head||head.dir!==t.feed||!plan.path) reason='出口已变化';
+      else if(count===1 && t.dir===head.b.dir) reason='从出口继续拖动';
+      continue;
+    }
     if(type==='belt' && existing?.type==='belt' && s.kits && !existing.bridge) {
       const lo=Math.min(t.level??0,t.rise??t.level??0),hi=Math.max(t.level??0,t.rise??t.level??0);
       if([existing,...existing.decks??[]].some(b=>Math.min(b.level??0,b.rise??b.level??0)<=hi && Math.max(b.level??0,b.rise??b.level??0)>=lo)) reason='该高度已有传送带';
@@ -56,7 +64,7 @@ export function preview(s: GameState, plan: Plan) {
   }
   const cost = BUILDINGS[type].cost;
   if(s.kits) {
-    const missing=count-(s.kits[type]??0);
+    const missing=count-Number(!!plan.reuse)-(s.kits[type]??0);
     if(missing>0) reason='还缺'+BUILDINGS[type].short+' ×'+missing;
     return {cells,reason};
   }
@@ -80,6 +88,12 @@ export function buildLine(s: GameState, plan: Plan) {
   const result = preview(s, plan);
   if (!result.reason) for (const t of result.cells) {
     const existing=s.tiles[address(t)];
+    if(plan.reuse && t===result.cells[0] && existing?.type==='belt') {
+      existing.dir=t.dir;
+      existing.feed=t.feed;
+      invalidateLinks(s);
+      continue;
+    }
     if(s.kits && plan.type==='belt' && existing?.type==='belt') {
       const layers=[existing,...existing.decks??[],{...t,type:'belt' as const,items:[]}];
       delete existing.decks;
@@ -89,7 +103,7 @@ export function buildLine(s: GameState, plan: Plan) {
       s.kits.belt!--; s.stats.placed++;continue;
     }
     const placed=place(s, plan.type, t.x, t.y, { dir: t.dir, recipe: plan.recipe,wide:!!s.gridWidth && !!radius(plan.type) });
-    if(placed.tile?.type==='belt') {placed.tile.level=t.level;placed.tile.rise=t.rise;}
+    if(placed.tile?.type==='belt') {placed.tile.feed=t.feed;placed.tile.level=t.level;placed.tile.rise=t.rise;}
     if(placed.tile?.wide) placed.tile.size=span(placed.tile.type);
   }
   if(!result.reason && !s.kits && plan.type==='belt') for(const f of plan.links??[]) installSorter(s,f.from,f.to);

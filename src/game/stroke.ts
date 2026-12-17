@@ -4,7 +4,7 @@ import { neighbor } from './sim';
 import type { Direction, GameState } from './types';
 
 export type Cell = { x:number; y:number };
-export type Draft = Cell & { dir:Direction; level?:number; rise?:number };
+export type Draft = Cell & { dir:Direction; level?:number; rise?:number; feed?:Direction };
 const delta = (a:number,b:number) => ((b-a+MAP_W*1.5)%MAP_W)-MAP_W/2;
 const equal = (a:Cell,b:Cell) => a.x===b.x && a.y===b.y;
 
