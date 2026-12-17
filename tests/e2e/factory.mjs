@@ -74,7 +74,7 @@ try {
     const g=window.__starloom, s=structuredClone(g.state);
     s.tiles['17,20']={type:'miner',x:17,y:20,recipe:null,inbuf:{},outbuf:{},progress:0,working:false};
     for(let x=18;x<=22;x++) s.tiles[x+',20']={type:'belt',x,y:20,dir:1,items:[]};
-    for(const y of [18,19,21,22]) s.tiles['20,'+y]={type:'belt',x:20,y,dir:2,items:[{id:'copper_ore',p:0.5}]};
+    for(const y of [18,19,21,22]) s.tiles['20,'+y]={type:'belt',x:20,y,dir:2,items:[]};
     s.tiles['23,20']={type:'smelter',x:23,y:20,recipe:'smelt_iron',inbuf:{},outbuf:{},progress:0,working:false};
     g.applyLoaded(s);
     g.stage.setBot(20.5,22);
@@ -84,7 +84,17 @@ try {
   });
   await tap('bridge','add');
   await tap('close-inspector');
-  await p.waitForFunction(()=>window.__starloom.state.tiles['23,20'].inbuf.iron_ore>0);
+  await p.evaluate(()=>window.__starloom.state.tiles['20,18'].items.push({id:'copper_ore',p:0.5}));
+  const inspect = () => p.evaluate(()=>{
+    const s = window.__starloom.state;
+    return [s.time, s.tiles['17,20'].working, ...[18,19,20,21,22].map(x=>s.tiles[x+',20'].items.length), s.tiles['23,20'].inbuf];
+  });
+  console.log('In transit',await inspect());
+  await p.waitForFunction(()=>{
+    const t=window.__starloom.state.tiles;
+    return t['23,20'].inbuf.iron_ore>0 && t['20,22'].items[0]?.id==='copper_ore';
+  },null,{timeout:60000});
+  console.log('Delivery',await inspect());
   await shot('crossing');
   await p.setViewportSize({width:844,height:390});
   await p.waitForTimeout(600);
