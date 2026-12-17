@@ -1,6 +1,6 @@
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
-import { owner, offset, socket, wrap, radius, expandWorld, LAT_SHIFT, portName } from './game/layout';
+import { owner, offset, socket, wrap, span, radius, expandWorld, LAT_SHIFT, portName } from './game/layout';
 import { extendRow, extendStroke, orient, type Draft } from './game/stroke';
 import { Demolition } from './input/demolition';
 import { harvest } from './game/mining';
@@ -217,7 +217,7 @@ async function boot() {
   function draw(px:number,py:number,start=false) {
     const t=tileAt(px,py);
     if(!t) return;
-    const hit=owner(state,t);
+    const hit=owner(state,t,start?undefined:path.at(-1));
     const belt=buildMode==='belt';
     const r=buildMode?radius(buildMode):0;
     if(start) dragOrigin=null;
@@ -277,7 +277,7 @@ async function boot() {
         return;
       }
       focus=null; toMachine=null;
-      stopped=r?extendRow(path,t,beltDir as Direction,state):extendStroke(path,t,belt,beltDir as Direction,state);
+      stopped=r?extendRow(path,t,beltDir as Direction,state,span(buildMode!)):extendStroke(path,t,belt,beltDir as Direction,state);
       if(belt) beltDir=path[path.length-1].dir;
       if(stopped==='已接入') painting=false;
     }

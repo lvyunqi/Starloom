@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { address,socket } from '../game/layout';
+import { address,mounting as socket } from '../game/layout';
 import { buildDeck } from './beltKit';
 import { adjacent, entries, track, connections } from '../game/logistics';
 import type { BeltTile, Tile } from '../game/types';
@@ -181,9 +181,17 @@ export class Blueprint {
         const socket=mesh(base,block,this.edge);
         socket.position.set(0,2.2,5); socket.scale.set(5,0.55,0.65);
       } else if(type!=='wind' && type!=='solar') {
+        if(type==='smelter') {
+          for(const [x,z] of DIRS) {
+            const border=mesh(base,block,this.edge);
+            border.position.set(x*10,.1,z*10);
+            border.scale.set(x?.26:20,.15,z?.26:20);
+          }
+        }
         for(const [x,z] of DIRS) for(const lane of [-1,0,1]) {
           const slot=mesh(base,block,this.edge);
-          slot.position.set(12*x+10*lane*z,1,-12*z+10*lane*x);
+          const w=type==='smelter'?8:10;
+          slot.position.set(w*(x+lane*z),1,w*(-z+lane*x));
           slot.scale.set(x?1:3,1,z?1:3);
         }
       }

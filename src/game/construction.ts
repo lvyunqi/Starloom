@@ -1,6 +1,6 @@
-import { footprint,owner,address,radius } from './layout';
+import { blocked,overlaps,span,address,radius } from './layout';
 import { installSorter } from './logistics';
-import { BUILDINGS, MAP_H, ITEMS, RECIPES } from './data';
+import { BUILDINGS, ITEMS, RECIPES } from './data';
 import { canPlace, neighbor, place, unlocked } from './sim';
 import type { BuildingId, Direction, GameState, ItemId, RecipeId } from './types';
 
@@ -18,8 +18,7 @@ export interface Plan {
 export function preview(s: GameState, plan: Plan) {
   const { type, origin, dir, count, recipe } = plan;
   const cells = [{...origin,dir}];
-  const reserved=new Set<string>();
-  const r=s.gridWidth?radius(type):0;
+  const size=s.gridWidth?span(type):1;
   let reason = '';
   if (!Number.isInteger(count) || count < 1 || count > (plan.path ? 128 : 12)) return { cells, reason: '数量应为 1 至 12' };
   if (recipe && RECIPES[recipe]?.building !== type) reason = '建筑与配方不匹配';
@@ -27,10 +26,7 @@ export function preview(s: GameState, plan: Plan) {
   for (let i = 0; i < count; i++) {
     if(plan.path) cells[i]=plan.path[i];
     const t = cells[i];
-    for(const p of footprint(t,r)) {
-      if(!reason && (reserved.has(address(p)) || owner(s,p) || p.y<0 || p.y>=MAP_H)) reason='占地冲突 · '+address(p);
-      reserved.add(address(p));
-    }
+    if(!reason && (blocked(s,t,size)||cells.slice(0,i).some(c=>overlaps(t,size,c,size)))) reason='占地冲突 · '+address(t);
     const check = canPlace(s, type, t.x, t.y,t.dir);
     if (!check.ok && !reason) reason = check.reason + ' · ' + t.x + ',' + t.y;
     if (!plan.path && i < count - 1) {

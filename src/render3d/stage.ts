@@ -1,5 +1,5 @@
 // Three.js stage (v2): a whole-sphere planet with a third-person engineer robot, PBR materials, bloom lighting.
-import { socket as socketPoint, radius } from '../game/layout';
+import { mounting as socketPoint, radius } from '../game/layout';
 import { Blueprint, RemovalPreview, arm } from './planning';
 import { OreMarkers } from './oreMarkers';
 import { junction, accepts, connections, entries, outputs, track } from '../game/logistics';
@@ -386,7 +386,7 @@ export class Stage {
         dummyOre.position.set(p[0], p[1], p[2]);
         dummyOre.quaternion.set(q[0], q[1], q[2], q[3]);
         dummyOre.rotateY(((hsh * 4) | 0) * (Math.PI / 2) + (hsh - 0.5) * 0.3);
-        const sc = 1.14 + hsh * 0.14;
+        const sc = 0.57 + hsh * 0.08;
         dummyOre.scale.set(sx * sc, sc, sc);
         dummyOre.updateMatrix();
         mats.push(dummyOre.matrix.clone());
@@ -414,6 +414,7 @@ export class Stage {
         void main(){
           vec3 n=normalize(v);
           vec2 p=vec2(atan(n.z,n.x)*${MAP_W}.0/6.2831853,acos(clamp(n.y,-1.,1.))*${MAP_H}.0/3.14159265);
+          p-=vec2(.5);
           vec2 fw=max(fwidth(p),vec2(.0001));
           float a=line(p,fw,1.,.43)*.28*(1.-smoothstep(.14,.45,max(fw.x,fw.y)));
           float b=line(p,fw,5.,.68)*.52;

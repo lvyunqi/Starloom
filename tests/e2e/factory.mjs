@@ -20,21 +20,25 @@ try {
   await tap('build-button','smelter');
   await tap('place-mode','batch');
   const pos = (x,y) => p.evaluate(([x,y])=>window.__starloom.stage.projectDir(x,y),[x,y]);
-  const center=await p.evaluate(()=>window.__starloom.stage.pickTile(421,170));
-  await p.mouse.move(372,170);
-  await p.mouse.down();
-  await p.mouse.move(439,170);
-  await p.mouse.up();
-  assert.equal(await p.evaluate(()=>window.__starloom.ui.info.pathCount),1);
-  await tap('clear-plan');
-  center.x+=3;
-  const begin=await pos(center.x-1,center.y), mid=await pos(center.x,center.y), last=await pos(center.x+1,center.y);
+  await p.evaluate(()=>{
+    const g=window.__starloom;
+    g.stage.cam.dist=120; g.stage.cam.pitch=1.14; g.stage.setBot(25,70);
+  });
+  await p.waitForTimeout(500);
+  const center={x:25,y:70};
+  const begin=await pos(23,70), mid=await pos(25,70), last=await pos(27,70);
   console.log('Projected',center,begin,mid,last);
   await p.mouse.move(begin.px,begin.py);
   await p.mouse.down();
   await p.mouse.move(last.px,last.py,{steps:5});
   await p.mouse.up();
+  await shot('grid');
   assert.equal(await p.evaluate(()=>window.__starloom.ui.info.pathCount),3);
+  const shift=await pos(26,70);
+  await p.mouse.move(mid.px,mid.py); await p.mouse.down(); await p.mouse.move(shift.px,shift.py); await p.mouse.up();
+  assert.equal(await p.evaluate(()=>window.__starloom.ui.info.anchor.x),24);
+  await p.mouse.down(); await p.mouse.move(mid.px,mid.py); await p.mouse.up();
+  assert.equal(await p.evaluate(()=>window.__starloom.ui.info.anchor.x),23);
   await tap('dir-button','2');
   await p.touchscreen.tap(mid.px,mid.py);
   assert.equal(await p.evaluate(()=>window.__starloom.ui.info.focus),1);
@@ -55,10 +59,10 @@ try {
   assert.equal(await p.evaluate(()=>window.__starloom.state.stats.placed),3);
   await tap('cancel-build');
   const group=async()=>{
-    await p.mouse.move(begin.px-10,begin.py-8);
+    await p.mouse.move(last.px+12,last.py-8);
     await p.mouse.down();
     await p.waitForSelector('#marquee:visible');
-    await p.mouse.move(last.px+12,last.py+6,{steps:3});
+    await p.mouse.move(begin.px-10,begin.py+6,{steps:3});
     await shot('remove');
     await p.mouse.up();
     assert.equal(await p.locator('#demolish span').innerText(),'已选 3 格');
@@ -72,14 +76,28 @@ try {
   assert.equal(await p.evaluate(()=>window.__starloom.state.stats.removed),0);
   assert.deepEqual(await inventory(),stock);
 
-  const select = offset => p.evaluate(([a,i]) => window.__starloom.select((a.x+i)%128,a.y),[anchor,offset]);
+  await tap('build-button','belt');
+  const trace=async(points)=>{
+    const [first,...rest]=points;
+    const a=await pos(...first);
+    await p.mouse.move(a.px,a.py);await p.mouse.down();
+    for(const pt of rest) { const b=await pos(...pt); await p.mouse.move(b.px,b.py,{steps:4}); }
+    await p.mouse.up();
+  };
+  await trace([[24,72],[25,72],[25,71]]);
+  await shot('live-port');
+  assert.match(await p.locator('#plan').innerText(),/南2口进料/);
+  assert.deepEqual(await inventory(),stock);
+  await tap('clear-plan');
+  await tap('cancel-build');
+  const select = offset => p.evaluate(([a,i]) => window.__starloom.select((a.x+2*i)%320,a.y),[anchor,offset]);
   await select(0);
   await tap('recipe','smelt_copper');
   await tap('copy-recipe');
   await select(1);
   await shot('paste');
   await tap('paste-recipe');
-  assert.equal(await p.evaluate(a=>window.__starloom.state.tiles[((a.x+1)%128)+','+a.y].recipe,anchor),'smelt_copper');
+  assert.equal(await p.evaluate(a=>window.__starloom.state.tiles[((a.x+2)%320)+','+a.y].recipe,anchor),'smelt_copper');
   await tap('close-inspector');
   const saved=await p.evaluate(()=>structuredClone(window.__starloom.state));
   await group();
@@ -93,8 +111,8 @@ try {
     s.tiles['1,1'] = {type:'wind',x:1,y:1};
     s.tiles['1,2'] = {type:'wind',x:1,y:2};
     s.tiles[a.x+','+a.y].outbuf = {copper_ingot:16};
-    s.tiles[((a.x+1)%128)+','+a.y].inbuf = {copper_ore:8};
-    s.tiles[((a.x+1)%128)+','+a.y].progress = 0.99;
+    s.tiles[((a.x+2)%320)+','+a.y].inbuf = {copper_ore:8};
+    s.tiles[((a.x+2)%320)+','+a.y].progress = 0.99;
     for (const [x,y,dir] of [[22,20,2],[22,21,1],[23,21,1],[24,21,1],[25,21,2],[25,22,2]]) {
       s.tiles[x+','+y]={type:'belt',x,y,dir,items:x===22?[{id:'copper_ingot',p:0.2}]:[]};
     }

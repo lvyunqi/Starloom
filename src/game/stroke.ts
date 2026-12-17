@@ -44,14 +44,14 @@ export function extendStroke(path:Draft[], target:Cell, belt:boolean, facing:Dir
   return '';
 }
 
-export function extendRow(path:Draft[],t:Cell,facing:Direction,s:GameState) {
+export function extendRow(path:Draft[],t:Cell,facing:Direction,s:GameState,size:number) {
   while(path.length<128) {
     const tail=path[path.length-1],dx=offset(tail.x,t.x),dy=t.y-tail.y;
-    if(Math.max(Math.abs(dx),Math.abs(dy))<2) return '';
+    if(Math.max(Math.abs(dx),Math.abs(dy))<size) return '';
     const horizontal=Math.abs(dx)>=Math.abs(dy);
-    const next={x:wrap(tail.x+(horizontal?3*Math.sign(dx):0)),y:tail.y+(horizontal?0:3*Math.sign(dy))};
+    const next={x:wrap(tail.x+(horizontal?size*Math.sign(dx):0)),y:tail.y+(horizontal?0:size*Math.sign(dy))};
     if(path.length>1 && equal(next,path[path.length-2])) {path.pop();continue;}
-    if(path.some(c=>equal(c,next))||blocked(s,next,1)) return '前方占用';
+    if(path.some(c=>equal(c,next))||blocked(s,next,size)) return '前方占用';
     path.push({...next,dir:facing});
   }
   return '已达 128 格';

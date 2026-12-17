@@ -1,6 +1,6 @@
 import { it,expect } from 'vitest';
 import {newGame,MAP_W,getMap} from '../src/game';
-import {expandWorld,owner,socket} from '../src/game/layout';
+import {expandWorld,owner,socket,footprint} from '../src/game/layout';
 import {preview,buildLine,type Plan} from '../src/game/construction';
 import {harvest} from '../src/game/mining';
 
@@ -11,14 +11,16 @@ it('migrates once, preserving ore and view',()=>{
   expect(s.tiles['24,66'].type).toBe('depot');
   expect(getMap(s).res[68*MAP_W+17]).toBe('iron_ore');
 });
-it('reserves 3x3 including corners, previews and charges one sorter on confirmation',()=>{
+it('reserves four squares across longitude, previews and charges one sorter on confirmation',()=>{
   const s=newGame();
   expandWorld(s);
   const m:Plan={type:'smelter',origin:{x:0,y:70},count:1,dir:1,recipe:'smelt_iron'};
   expect(buildLine(s,m).reason).toBe('');
   const t=s.tiles['0,70'];
   expect(owner(s,{x:MAP_W-1,y:69})).toBe(t);
-  expect(preview(s,{...m,origin:{x:2,y:72}}).reason).toBeTruthy();
+  expect(footprint(t,2)).toHaveLength(4);
+  expect(preview(s,{...m,origin:{x:1,y:71}}).reason).toBeTruthy();
+  expect(preview(s,{...m,origin:{x:2,y:70}}).reason).toBe('');
   expect([69,70,71].map(y=>socket(t,{x:2,y}).id)).toEqual(['1_-1','1_0','1_1']);
   const p:Plan={type:'belt',origin:{x:2,y:69},count:1,dir:1,links:[{from:'0,70',to:'2,69'}]};
   const inv={...s.inv};
