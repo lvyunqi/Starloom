@@ -7,8 +7,8 @@ export const reserves = {
 };
 export type Resource = keyof typeof reserves;
 export type Site = { x:number; y:number; type:Resource; amount:number };
-/** Number of finite sites on the starter world at the default richness. */
-export const STARTER_SITE_TARGET = 96;
+/** Approximate finite-site budget on the starter world at default richness. */
+export const STARTER_SITE_TARGET = 420;
 export function randomAt(seed:number,k:number) {
   let n = Math.imul(seed ^ Math.imul(k+1,0x9e3779b9),0x21f0aaad);
   n = Math.imul(n^(n>>>16),0x735a2d97);
@@ -33,36 +33,40 @@ export function deposits(seed:number, factor=1) {
   // This keeps mineral regions visually clustered while preserving exact
   // depletion and deterministic preview values.
   const anchors:[Resource,number,number][]=[
+    // Home belt: authored fields stay close enough to form readable mining
+    // regions around the landing site.
     ['iron_ore',17,68],['iron_ore',29,69],['copper_ore',18,60],['coal',31,60],
     ['stone',31,73],['water',14,75],['oil',39,65],['titanium_ore',10,53],
-    ['iron_ore',52,8],['copper_ore',58,29],['coal',47,31],['stone',60,15],
-    ['iron_ore',70,20],['coal',78,10],['copper_ore',82,31],['stone',75,39],
-    ['iron_ore',88,15],['copper_ore',90,39],['coal',40,42],['stone',22,39],
-    ['iron_ore',30,44],['copper_ore',65,43],['iron_ore',100,10],['copper_ore',104,26],
-    ['coal',110,40],['stone',98,44],['iron_ore',116,18],['copper_ore',122,48],
-    ['coal',120,34],['stone',126,12],['iron_ore',108,54],['copper_ore',30,56],
   ];
-  // Keep neighbouring finite cells a couple of tiles apart. A miner still
-  // reads a coherent field, while one machine does not instantly consume an
-  // entire cluster in a single extraction tick.
-  const offsets=[[0,0],[2,0],[-2,0],[0,2],[0,-2],[2,2],[-2,2],[2,-2],[-2,-2]];
+  const kinds:Resource[]=['iron_ore','copper_ore','stone','coal','water','oil','titanium_ore'];
+  // Remote fields cover the whole 320x160 sphere. Their centres are separated
+  // into broad sectors, so the map reads as mineral provinces instead of a
+  // handful of unrelated dots.
+  for(let i=0;i<40;i++) {
+    const sectorX=i%8, sectorY=Math.floor(i/8);
+    const x=52+sectorX*32+Math.floor(randomAt(seed,3000+i*2)*18);
+    const y=10+sectorY*29+Math.floor(randomAt(seed,3001+i*2)*16);
+    anchors.push([kinds[Math.floor(randomAt(seed,3100+i)*kinds.length)],x,y]);
+  }
+  // Keep the centre clear inside a miner's seven-cell fan. The surrounding
+  // annulus still reads as one dense vein on the map, while a miner at the
+  // centre has a deterministic one-site head and does not skip unpredictably.
+  const offsets:{x:number;y:number}[]=[];
+  for(let y=-6;y<=6;y++) for(let x=-6;x<=6;x++) {
+    const radius=x*x+y*y;
+    if(radius>=16 && radius<=52) offsets.push({x,y});
+  }
   for(let i=0;i<anchors.length;i++) {
     const [type,cx,cy]=anchors[i];
-    // Small fields get 2-4 sites and major fields get 5-9 sites.
-    const count=2+Math.floor(randomAt(seed,700+i)*4);
-    const order=offsets.map((_,k)=>k).filter(k=>k!==0).sort((a,b)=>randomAt(seed,900+i*13+a)-randomAt(seed,900+i*13+b));
+    const count=6+Math.floor(randomAt(seed,700+i)*7);
+    const order=offsets.map((_,k)=>k).sort((a,b)=>{
+      const da=offsets[a].x*offsets[a].x+offsets[a].y*offsets[a].y;
+      const db=offsets[b].x*offsets[b].x+offsets[b].y*offsets[b].y;
+      return da-db || randomAt(seed,900+i*31+a)-randomAt(seed,900+i*31+b);
+    });
+    const centre=offsets.findIndex(p=>p.x===0&&p.y===0);
     add(type,cx,cy);
-    for(const k of order.slice(0,count-1)) add(type,cx+offsets[k][0],cy+offsets[k][1]);
-  }
-  const kinds:Resource[]=['iron_ore','copper_ore','stone','coal','water','oil','titanium_ore'];
-  for(let i=0;sites.length<STARTER_SITE_TARGET && i<80;i++) {
-    const x=42+Math.floor(randomAt(seed,2000+i*2)*(MAP_W-42));
-    const y=10+Math.floor(randomAt(seed,2001+i*2)*(MAP_H-20));
-    const type=kinds[Math.floor(randomAt(seed,2100+i)*kinds.length)];
-    // Two nearby cells are preferred so the fallback never creates a new
-    // scattered one-tile field just to hit the target count.
-    add(type,x,y);
-    if(sites.length<STARTER_SITE_TARGET && randomAt(seed,2200+i)>.35) add(type,x+1,y);
+    for(const k of order.filter(k=>k!==centre).slice(0,count-1)) add(type,cx+offsets[k].x,cy+offsets[k].y);
   }
   return sites;
 }

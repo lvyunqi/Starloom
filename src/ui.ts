@@ -165,10 +165,12 @@ export class UI {
   startScene!: HTMLElement;
   previewGalaxy?: Galaxy;
   readonly previewRotation = new Quaternion();
-  previewZoom = 1;
+  // Start over the home planet. Pinch or wheel out to reveal the home system
+  // and then the full three-dimensional galaxy.
+  previewZoom = 2.4;
   private resetPreview() {
     this.previewRotation.identity();
-    this.previewZoom = 1;
+    this.previewZoom = 2.4;
   }
 
   get startVisible() { return !this.startScreen.classList.contains('hidden'); }
@@ -330,7 +332,7 @@ export class UI {
   private bindSeedPreview() {
     const el = this.startScene;
     const pointers = new Map<number, PointerEvent>();
-    const zoom = (factor:number) => this.previewZoom = Math.max(.62,Math.min(2.8,this.previewZoom*factor));
+    const zoom = (factor:number) => this.previewZoom = Math.max(.58,Math.min(5.6,this.previewZoom*factor));
     el.onwheel = e => { e.preventDefault(); zoom(Math.exp(-e.deltaY*.001)); };
     let tap:PointerEvent|undefined;
     el.onpointerdown = e => {
