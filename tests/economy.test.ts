@@ -3,7 +3,7 @@ import {newGame,getMap,newMachine,tick,unlocked,loadFromJSON,serialize} from '..
 import {expandWorld} from '../src/game/layout';
 import {legacyMap} from '../src/game/mapgen';
 import {harvest,extract} from '../src/game/mining';
-import {reserves,initialStock} from '../src/game/deposits';
+import {reserves,initialStock,deposits} from '../src/game/deposits';
 import {ITEMS,MAP_W,TECHS,RECIPES,TECH_REQUIRES,SAIL_GOAL} from '../src/game/data';
 import {deliver,requirements,refuel,burn,advanceVoyage,dispatch,cargoLimit} from '../src/game/expedition';
 import {makeEnvelope,validateEnvelope} from '../src/save/envelope';
@@ -15,7 +15,28 @@ function world(factor=1) {
   return s;
 }
 describe('finite deposits',()=>{
-  it('matches seed preview for sparse planets at every richness',()=>{
+  it('grows connected seams across both hemispheres without isolated cells',()=>{
+    for(const seed of [1,24680,20261216,2147483647]) {
+      const sites=deposits(seed);
+      const keys=new Map(sites.map(s=>[s.y*MAP_W+s.x,s.type]));
+      expect(keys.size).toBeGreaterThan(900);
+      for(const {x,y,type} of sites) {
+        const k=y*MAP_W+x;
+        expect([1,-1,MAP_W,-MAP_W].some(d=>keys.get(k+d)===type)).toBe(true);
+      }
+    }
+  });
+  it('keeps the remaining balance of an old outer-ring deposit',()=>{
+    const s=world(),old=deposits(s.seed,1,true)[1],key=old.y*MAP_W+old.x;
+    s.geology={spent:{[key]:old.amount-3}};
+    delete s._map;
+    const saved=loadFromJSON(serialize(s));
+    if(!saved.ok||!saved.state) throw Error(saved.reason);
+    const map=getMap(saved.state);
+    expect(map.res[key]).toBe(old.type);
+    expect(map.amounts![key]).toBe(3);
+  });
+  it('matches seed preview at every richness',()=>{
     for(const f of [.5,1,1.5,3]){
       const s=world(f),stock={...s.galaxy!.systems[0].planets[0].resources},m=getMap(s);
       expect(m.res.filter(Boolean).length).toBeGreaterThan(80);

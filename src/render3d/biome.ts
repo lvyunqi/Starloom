@@ -18,6 +18,7 @@ export function landscape(seed:number,mode:EcologyMode, sites:GeneratedMap['patc
     return T.MathUtils.lerp(T.MathUtils.lerp(v(0,0),v(1,0),a),T.MathUtils.lerp(v(0,1),v(1,1),a),b);
   }
   const ocean={frontier:.34,varied:.43,abundant:.49}[mode];
+  const nearby=Array.from({length:MAP_H+1},(_,row)=>sites.filter(s=>Math.abs(s.y-row)<=5));
   return (x:number,y:number)=>{
     const noise=(w:number)=>field(x*w/MAP_W,y*w/MAP_W,w);
     const n=noise(16)*.55+noise(32)*.25+noise(64)*.14+noise(128)*.06;
@@ -29,7 +30,7 @@ export function landscape(seed:number,mode:EcologyMode, sites:GeneratedMap['patc
     let h=T.MathUtils.lerp(Math.max(local,.12*(1-smooth(d,4,8))-.02),n-ocean,blend);
     // Keep wells on the water and mineral seams on dry ground even on remote islands.
     const u=T.MathUtils.euclideanModulo(x,MAP_W);
-    for(const site of sites) {
+    for(const site of nearby[Math.round(y)] ?? []) {
       if(Math.abs(site.y-y)>4) continue;
       const delta=Math.abs(u-site.x),r=Math.hypot(Math.min(delta,MAP_W-delta),site.y-y);
       if(r>4) continue;

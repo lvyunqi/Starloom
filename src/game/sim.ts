@@ -107,7 +107,7 @@ export function newGame(seed = 20261216, world: Partial<WorldSettings> = {}): Ga
   };
   const state: GameState = {
     version: 1,
-    geology:{spent:{}}, charge:60,
+    geology:{spent:{},veins:true}, charge:60,
     seed,
     world: settings,
     galaxy: generateGalaxy(seed, settings),

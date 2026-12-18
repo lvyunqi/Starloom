@@ -7,8 +7,6 @@ export const reserves = {
 };
 export type Resource = keyof typeof reserves;
 export type Site = { x:number; y:number; type:Resource; amount:number };
-/** Approximate finite-site budget on the starter world at default richness. */
-export const STARTER_SITE_TARGET = 420;
 export function randomAt(seed:number,k:number) {
   let n = Math.imul(seed ^ Math.imul(k+1,0x9e3779b9),0x21f0aaad);
   n = Math.imul(n^(n>>>16),0x735a2d97);
@@ -16,7 +14,7 @@ export function randomAt(seed:number,k:number) {
 }
 
 // Use canonical expanded coordinates for both the catalog and the simulation.
-export function deposits(seed:number, factor=1) {
+export function deposits(seed:number, factor=1, previous=false) {
   const sites:Site[]=[];
   const occupied=new Set<string>();
   function add(type:Resource,x:number,y:number) {
@@ -48,9 +46,33 @@ export function deposits(seed:number, factor=1) {
     const y=10+sectorY*29+Math.floor(randomAt(seed,3001+i*2)*16);
     anchors.push([kinds[Math.floor(randomAt(seed,3100+i)*kinds.length)],x,y]);
   }
-  // Keep the centre clear inside a miner's seven-cell fan. The surrounding
-  // annulus still reads as one dense vein on the map, while a miner at the
-  // centre has a deterministic one-site head and does not skip unpredictably.
+  if (!previous) {
+    // Fill the strip either side of the longitude seam and the gaps between rows.
+    for(let i=0;i<32;i++) {
+      const x=i<12? 7+(i%3)*16 : 77+((i-12)%7)*32;
+      const y=i<12? [17,39,98,136][Math.floor(i/3)]+(i%3===1?12:0) : 31+Math.floor((i-12)/7)*42;
+      anchors.push([kinds[Math.floor(randomAt(seed,4100+i)*kinds.length)],x,y]);
+    }
+    anchors.forEach(([type,x,y],i)=>{
+      // Keep the landing iron's western edge accessible to the tutorial miner.
+      const cx=i===1?x+2:x;
+      const count=12+Math.floor(randomAt(seed,700+i)*8);
+      // All lower Manhattan shells are filled first so every cell has a path
+      // back to the centre, even for a partially filled outer shell.
+      const offsets=[];
+      for(let dy=-3;dy<=3;dy++) for(let dx=-3;dx<=3;dx++) {
+        const shell=Math.abs(dx)+Math.abs(dy);
+        if(shell>3 || (i===1 && dx < -2)) continue;
+        const noise=randomAt(seed,5000+i*49+(dy+3)*7+dx+3);
+        offsets.push({dx,dy,order:shell+noise});
+      }
+      offsets.sort((a,b)=>a.order-b.order);
+      add(type,x,y);
+      for(const {dx,dy} of offsets.slice(0,count)) add(type,cx+dx,y+dy);
+    });
+    return sites;
+  }
+  // Reconstruct 1.16 fields for spent cells and working miners on old saves.
   const offsets:{x:number;y:number}[]=[];
   for(let y=-6;y<=6;y++) for(let x=-6;x<=6;x++) {
     const radius=x*x+y*y;
@@ -79,7 +101,8 @@ export function initialStock(seed:number,factor:number):Inventory {
 export function validGeology(g:unknown) {
   if(g===undefined) return true;
   if(!g || typeof g!=='object') return false;
-  const {spent,retained={}}=g as Record<string,unknown>;
+  const {spent,retained={},veins}=g as Record<string,unknown>;
+  if(veins!==undefined && typeof veins!=='boolean') return false;
   const valid=(v:unknown,old:boolean)=>!!v && typeof v==='object' && !Array.isArray(v) &&
     Object.entries(v).every(([k,n])=>String(Number(k))===k && Number.isInteger(+k) && +k>=0 && +k<MAP_W*MAP_H &&
       (old?typeof n==='string' && Object.hasOwn(reserves,n):Number.isSafeInteger(n) && n>=0));

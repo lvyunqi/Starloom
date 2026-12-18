@@ -164,6 +164,7 @@ export class UI {
   private startSave?: number;
   startScene!: HTMLElement;
   previewGalaxy?: Galaxy;
+  previewEcology:WorldSettings['ecology']='varied';
   readonly previewRotation = new Quaternion();
   // Start over the home planet. Pinch or wheel out to reveal the home system
   // and then the full three-dimensional galaxy.
@@ -299,7 +300,9 @@ export class UI {
     this.seedInput.setAttribute('aria-invalid', String(!valid));
     const info = this.startScreen.querySelector('output')!;
     if (!valid) { info.textContent = '种子范围 1 至 2147483647'; return; }
-    const galaxy = this.previewGalaxy = generateGalaxy(seed, this.getStartSettings());
+    const settings=this.getStartSettings();
+    this.previewEcology=settings.ecology;
+    const galaxy = this.previewGalaxy = generateGalaxy(seed, settings);
     this.startScreen.querySelector('.survey-info')?.remove();
     this.mapLabels(galaxy);
     const planets = galaxy.systems.flatMap(s => s.planets);
@@ -314,11 +317,13 @@ export class UI {
     pane.scrollTop=0;
     const select=pane.querySelector('select')!;
     select.onchange=()=>this.showSurvey(+select.value,0);
-    this.startScene.querySelectorAll('.map-label').forEach((node,k)=>node.classList.toggle('chosen',i===k));
+    this.startScene.querySelectorAll<HTMLElement>('.map-label').forEach(node=>node.classList.toggle('chosen',
+      Number(node.dataset.index)===i && (node.dataset.planet===undefined || Number(node.dataset.planet)===j)));
   }
 
   private mapLabels(galaxy:Galaxy) {
-    this.startScene.replaceChildren(...galaxy.systems.map((system,i) => {
+    const home=galaxy.systems.findIndex(s=>s.id===galaxy.homeSystemId);
+    const labels=galaxy.systems.map((system,i) => {
       const name = document.createElement('span');
       name.className = 'map-label ' + (system.id === galaxy.homeSystemId ? 'home' : system.starType);
       name.textContent = system.name;
@@ -326,14 +331,22 @@ export class UI {
       name.tabIndex=0; name.setAttribute('role','button');
       name.onkeydown=e=>{if(e.key==='Enter'||e.key===' ') this.showSurvey(i,0);};
       return name;
-    }));
+    });
+    galaxy.systems[home].planets.forEach((planet,j)=>{
+      const name=labels[home].cloneNode(false) as HTMLElement;
+      name.textContent=planet.name;
+      name.dataset.planet=String(j);
+      name.onkeydown=e=>{if(e.key==='Enter'||e.key===' ') this.showSurvey(home,j);};
+      labels.push(name);
+    });
+    this.startScene.replaceChildren(...labels);
   }
 
   private bindSeedPreview() {
     const el = this.startScene;
     const pointers = new Map<number, PointerEvent>();
-    const zoom = (factor:number) => this.previewZoom = Math.max(.58,Math.min(5.6,this.previewZoom*factor));
-    el.onwheel = e => { e.preventDefault(); zoom(Math.exp(-e.deltaY*.001)); };
+    const zoom = (factor:number) => this.previewZoom = Math.max(.62,Math.min(3,this.previewZoom*factor));
+    el.onwheel = e => { e.preventDefault(); zoom(Math.exp(-Math.max(-180,Math.min(180,e.deltaY))*.001)); };
     let tap:PointerEvent|undefined;
     el.onpointerdown = e => {
       tap=pointers.size?undefined:e;
@@ -365,14 +378,16 @@ export class UI {
       if(tap?.pointerId!==e.pointerId) return;
       const label=(tap.target as Element).closest<HTMLElement>('.map-label');
       tap=undefined;
-      if(label) return this.showSurvey(Number(label.dataset.index),0);
+      const inspect=(node:HTMLElement)=>this.showSurvey(Number(node.dataset.index),Number(node.dataset.planet??0));
+      if(label) return inspect(label);
       const b=el.getBoundingClientRect();
-      let d=20,nearest=-1;
+      let d=Infinity,nearest:HTMLElement|undefined;
       for(const node of el.querySelectorAll<HTMLElement>('.map-label')) {
+        if(node.hidden) continue;
         const delta=Math.hypot(e.clientX-b.left-b.width/2-Number(node.dataset.mx),e.clientY-b.top-b.height/2-Number(node.dataset.my));
-        if(delta<d) {d=delta;nearest=Number(node.dataset.index);}
+        if(delta<d && delta<=Math.max(20,Number(node.dataset.radius))) {d=delta;nearest=node;}
       }
-      if(nearest>=0) this.showSurvey(nearest,0);
+      if(nearest) inspect(nearest);
     };
   }
 
