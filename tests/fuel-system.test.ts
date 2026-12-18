@@ -7,10 +7,23 @@ describe('shared mech fuel chambers and solar recharge',()=>{
     const s=newGame();s.inv.coal=140;
     expect(loadFuelChamber(s,'coal',99)).toMatchObject({ok:true,loaded:99});
     expect(s.chambers![0]).toEqual({id:'coal',count:99});
-    expect(loadFuelChamber(s,'coal',20)).toMatchObject({ok:false,loaded:0});
-    expect(s.inv.coal).toBe(41);
+    expect(loadFuelChamber(s,'coal',20)).toMatchObject({ok:true,loaded:20});
+    expect(s.chambers![1]).toEqual({id:'coal',count:20});
+    expect(s.inv.coal).toBe(21);
     expect(unloadFuelChamber(s,0,10)).toEqual({ok:true,unloaded:10});
     expect(s.chambers![0]).toEqual({id:'coal',count:89});
+  });
+
+  it('loads a selected empty square fuel slot and keeps same-fuel stacks together',()=>{
+    const s=newGame();s.inv.coal=120;s.inv.graphite=3;
+    expect(loadFuelChamber(s,'coal',99,4)).toMatchObject({ok:true,loaded:99});
+    expect(s.chambers![4]).toEqual({id:'coal',count:99});
+    expect(loadFuelChamber(s,'graphite',99,1)).toMatchObject({ok:true,loaded:3});
+    expect(s.chambers![1]).toEqual({id:'graphite',count:3});
+    s.inv.coal=2;
+    expect(loadFuelChamber(s,'coal',99,2)).toMatchObject({ok:true,loaded:2});
+    expect(s.chambers![4]).toEqual({id:'coal',count:99});
+    expect(s.chambers![2]).toEqual({id:'coal',count:2});
   });
 
   it('burns catalog fuel energy from the mech core before becoming stranded',()=>{

@@ -1,3 +1,4 @@
+import {fits,bag,BAG} from './inventory';
 import {PAYLOAD,ROCKET_AU_PER_SECOND} from './rates';
 import {type Galaxy} from './galaxy';
 import { flightTier, FLIGHT_TIERS, ITEMS, RECIPES, SAIL_GOAL } from './data';
@@ -34,13 +35,14 @@ export function refuel(s:GameState,id:ItemId) {
   return true;
 }
 
-export function loadFuelChamber(s:GameState,id:ItemId,requested=99){
+export function loadFuelChamber(s:GameState,id:ItemId,requested=99,targetIndex?:number){
   const available=Math.max(0,Math.floor(s.inv[id]??0));
-  if(!fuelMJ[id]||!available)return {ok:false,loaded:0,reason:'背包里没有这种燃料'};
+  if(!fuelMJ[id]||!available)return {ok:false,loaded:0,reason:'燃料不足'};
   const chambers=s.chambers??=(Array.from({length:6},()=>null));
-  const slot=chambers.findIndex(c=>c?.id===id);
-  const index=slot>=0?slot:chambers.findIndex(c=>c===null);
-  if(index<0)return {ok:false,loaded:0,reason:'燃烧舱已满，请先腾出一个燃料格'};
+  const slot=chambers.findIndex(c=>c?.id===id&&c.count<99);
+  const index=targetIndex??(slot>=0?slot:chambers.findIndex(c=>c===null));
+  if(!Number.isInteger(index)||index<0||index>=chambers.length)return {ok:false,loaded:0,reason:targetIndex===undefined?'燃料舱已满':'无效槽位'};
+  if(chambers[index]&&chambers[index]!.id!==id)return {ok:false,loaded:0,reason:'该燃料格已装入其他燃料'};
   const current=chambers[index]?.count??0;
   const loaded=Math.min(available,Math.max(1,Math.floor(requested)),99-current);
   if(!loaded)return {ok:false,loaded:0,reason:'该燃料格已满 99 件'};
@@ -53,6 +55,7 @@ export function unloadFuelChamber(s:GameState,index:number,requested=99){
   const slot=s.chambers?.[index];
   if(!slot)return {ok:false,unloaded:0};
   const unloaded=Math.min(slot.count,Math.max(1,Math.floor(requested)));
+  if(!fits(bag(s),slot.id,unloaded,BAG))return {ok:false,unloaded:0};
   s.inv[slot.id]=(s.inv[slot.id]??0)+unloaded;
   slot.count-=unloaded;
   if(!slot.count)s.chambers![index]=null;
@@ -60,7 +63,7 @@ export function unloadFuelChamber(s:GameState,index:number,requested=99){
 }
 
 export function loadBoostChamber(s:GameState,id:ItemId,count=50){
-  if(!ITEMS[id]?.boost)return {ok:false,loaded:0,reason:'该物品不是速率飞行燃料'};
+  if(!ITEMS[id]?.boost)return {ok:false,loaded:0,reason:'速率燃料不匹配'};
   const amount=Math.min(Math.max(0,Math.floor(s.inv[id]??0)),Math.max(1,Math.floor(count)),50-(s.burstCount??0));
   if(!amount)return {ok:false,loaded:0,reason:'速率物品格已满或背包库存不足'};
   s.inv[id]=(s.inv[id]??0)-amount;s.burstCell=id;s.burstCount=(s.burstCount??0)+amount;
@@ -69,7 +72,7 @@ export function loadBoostChamber(s:GameState,id:ItemId,count=50){
 
 export function unloadBoostChamber(s:GameState,count=50){
   const id=s.burstCell,amount=Math.min(Math.max(0,Math.floor(s.burstCount??0)),Math.max(1,Math.floor(count)));
-  if(!id||!amount)return {ok:false,unloaded:0};
+  if(!id||!amount||!fits(bag(s),id,amount,BAG))return {ok:false,unloaded:0};
   s.inv[id]=(s.inv[id]??0)+amount;s.burstCount=(s.burstCount??0)-amount;
   if(!s.burstCount)s.burstCell=undefined;
   return {ok:true,unloaded:amount};

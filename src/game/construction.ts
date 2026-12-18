@@ -47,7 +47,7 @@ export function preview(s: GameState, plan: Plan) {
       const head=beltStart(s,t);
       if(type!=='belt'||!head||!plan.path || (head.source ? head.dir : undefined)!==t.feed) reason='起点已变化';
       else if(t.dir===(head.dir+2)%4) reason='不能逆向接回原带';
-      else if(t.rise!==undefined && t.rise!==t.level) reason='请在新增带段调整高度';
+      else if(t.rise!==undefined && t.rise!==t.level) reason='仅新增带段可调高度';
       else if(count===1 && t.dir===head.b.dir) reason='从起点继续拖动';
       continue;
     }

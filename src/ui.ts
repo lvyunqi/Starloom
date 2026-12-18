@@ -4,7 +4,8 @@ import {upgradeTech} from './game/data';
 import {logisticsRates,machinePower,EJECTOR_TIME,PAD_TIME,MINER_TIME} from './game/rates';
 import {explored} from './game/expedition';
 import {bindResearch,researchView,patchResearch} from './technology';
-import {industryPanel,patchIndustry,bindIndustry,fuelPanel,survey} from './survey';
+import {industryPanel,patchIndustry,bindIndustry,survey} from './survey';
+import {fuelPanel,patchCharacter,chamberPicker} from './character';
 import { Quaternion, Vector3 } from 'three';
 // DOM UI layer: HUD, build bar, inspector, tech tree, inventory, save panel, help, toasts.
 import {
@@ -109,7 +110,7 @@ export class UI {
         <button id="btn-boost" class="act hidden" data-action="boost" title="加速 (Shift)"><span class="act-ic">»</span><span class="act-lbl">加速</span></button>
       </div>
       <div id="speed" class="hidden"></div>
-      <div id="rotate-hint"><div class="rot-ic"></div><b>请横屏游玩</b><span>转动手机，让指挥官展开整片星空</span></div>
+      <div id="rotate-hint"><div class="rot-ic"></div><b>横屏模式</b><span>旋转设备继续</span></div>
       <div id="modal" class="hidden"></div>
       <div id="start-screen" class="hidden"></div>`;
     this.top = root.querySelector('#topbar')!;
@@ -139,6 +140,11 @@ export class UI {
       if (!el) return;
       const action = el.dataset.action!;
       if (action === 'panel') { this.openPanel(el.dataset.panel as Panel); }
+      else if(action==='pick-chamber'||action==='cancel-chamber'){
+        const picker=this.modal.querySelector<HTMLElement>('.mech-picker')!;
+        picker.hidden=action==='cancel-chamber';
+        picker.innerHTML=picker.hidden?'':chamberPicker(this.lastState!,Number(el.dataset.id));
+      }
       else if(action==='manage-tower'){this.towerKey=el.dataset.id!;this.previewGalaxy=undefined;this.openPanel('station');}
       else if (action === 'build-category') { const cat=el.dataset.id!;
         this.buildCategory=cat===this.buildCategory?'':cat;
@@ -449,7 +455,7 @@ export class UI {
       <div class="pills">
         <span class="pill ${powerCls}" title="供电 / 耗电">${Math.round(ps.supply)}<em>/${Math.round(ps.demand)}</em></span>
         <button class="pill sail" data-action="toggle-dyson" title="星茧视图">☀ ${sails}<em>/${SAIL_GOAL}</em></button>
-        <button class="pill energy" data-action="panel" data-panel="fuel" title="机甲能源"></button>
+        <button class="pill energy" data-action="panel" data-panel="fuel" title="工程机甲"></button>
       </div>
       <div class="topbtns">
         <button class="tbtn" data-action="panel" data-panel="atlas" title="星系勘探">星图</button>
@@ -510,8 +516,8 @@ export class UI {
     }
 
     // ---- guide / tutorial line (only when there is something to say; hidden in build mode on small screens handled by CSS) ----
-    const g = info.dysonMode ? '星茧视图 · 点击左上角  返回星球' : info.buildMode === 'belt'
-      ? '按住并拖动铺传送带 · 点上升和下降可铺设坡道 · 松手结束'
+    const g = info.dysonMode ? '星茧视图' : info.buildMode === 'belt'
+      ? '拖动铺带 · 升降调整坡度'
       : info.guide;
     const building = (info.buildMode || info.sorting) && !info.dysonMode;
     this.root.classList.toggle('planning',!!building);
@@ -576,7 +582,7 @@ export class UI {
       if(badge.textContent!==String(n)) badge.textContent=String(n);
     }
     const gtEl = this.buildbar.querySelector('.bb-gt') as HTMLElement | null;
-    const gtTxt = info.buildMode ? BUILDINGS[info.buildMode].hint : '选一个建筑放置 · 传送带按住拖动';
+    const gtTxt = info.buildMode ? BUILDINGS[info.buildMode].hint : '选择建筑 · 拖动预览';
     if (gtEl && gtEl.textContent !== gtTxt) gtEl.textContent = gtTxt;
     const costEl = this.buildbar.querySelector('.bb-costline') as HTMLElement | null;
     const costHtml=info.buildMode?'库存 '+(state.kits?.[info.buildMode]??0):'';
@@ -593,6 +599,7 @@ export class UI {
     // the tech panel patches its own DOM in place; other panels are static while open (no rebuild → buttons stay clickable)
     if (this.panel === 'tech') patchResearch(this.modal,state,this.techSelected);
     if(this.panel==='station')patchTower(this.modal,state,this.towerKey);
+    if (this.panel === 'fuel') patchCharacter(this.modal,state);
     if (this.panel === 'industry') patchIndustry(this.modal,state);
     if (this.panel === 'bag') this.patchBag(state);
     if (this.panel === 'stats') this.patchStats(state);
@@ -704,7 +711,7 @@ export class UI {
     if(t.type==='thermal'||t.type==='nuclear'||t.type==='fusionPlant'){
       const network=connections(state),queued=Object.values(t.outbuf).reduce((n,v)=>n+(v??0),0);
       set('gen',Math.round(t.outputKW??0)+' kW');
-      set('fuel',t.fire?ITEMS[t.fire.id].name+' 燃烧中 · 剩余 '+fmt(t.fire.mj)+' MJ':'等待 '+Object.keys(t.inbuf).filter(id=>(t.inbuf[id as ItemId]??0)>0).map(id=>ITEMS[id as ItemId].name+' ×'+t.inbuf[id as ItemId]).join(' · '));
+      set('fuel',t.fire?ITEMS[t.fire.id].name+' 燃烧中 · 剩余 '+fmt(t.fire.mj)+' MJ':'待机 · '+(Object.keys(t.inbuf).filter(id=>(t.inbuf[id as ItemId]??0)>0).map(id=>ITEMS[id as ItemId].name+' ×'+t.inbuf[id as ItemId]).join(' · ')||'等待燃料'));
       set('buffer','入口 '+(network.incoming.get(t)?.length??0)+'/3 · 出口 '+(network.outgoing.get(t)?.length??0)+'/3 · 转运 '+queued+' 件');
     } else if ('inbuf' in t && 'recipe' in t) {
       const buffers=this.inspectorWrap.querySelector('.buffers')!;
@@ -813,6 +820,7 @@ export class UI {
     else if (p === 'help') html = this.helpHtml();
     else if (p === 'victory') html = this.victoryHtml(state);
     this.modal.innerHTML = html;
+    if(p==='fuel')patchCharacter(this.modal,state);
     if(p==='industry')bindIndustry(this.modal,state);
     if (p === 'stats') this.patchStats(state);
   }
@@ -918,7 +926,7 @@ export class UI {
     const stats = state.stats;
     const slotOptions=(info.saveSlots??[]).map(s=>`<option value="${s.slot}" ${s.slot===(info.saveSlot??1)?'selected':''}>存档位 ${s.slot} · ${s.corrupt?'损坏':s.exists?`种子 ${s.seed} · ${s.minutes} 分钟${s.recovered?' · 备份':''}`:'空'}</option>`).join('');
     return '<div class="sheet modal-sheet"><div class="sheet-head"><h2> 存档管理</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body">' +
-      '<div class="hint">自动保存已开启（每 3 秒 / 切后台立即存）。导入、导出和保存均作用于所选存档位。</div>' +
+      '<div class="hint">自动保存 · 每 3 秒 / 切入后台　　读写范围 · 当前存档位</div>' +
       '<label class="save-slot-label">当前存档位<select id="save-slot-select">'+slotOptions+'</select></label>' +
       '<div class="save-actions">' +
       '<button class="btn primary" data-action="export-file"> 导出存档文件</button>' +
@@ -937,25 +945,21 @@ export class UI {
 
   private helpHtml(): string {
     return '<div class="sheet modal-sheet"><div class="sheet-head"><h2> 玩法帮助</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body help">' +
-      '<p><b>从蓝到红</b>　用 8 蓝矩阵与 4 钢材研究油气精炼。油点放采油井，接带送往炼油厂。第一条出料线送轻质油去裂解，第二条送氢气去研究站。两种产物都要接走，可随时交换出口。</p>'+
-      '<p><b>物流塔</b>　同星球两塔设置同一种物料，一端发货、一端收货，任一端装入运输机。火箭需要聚变棒和塔内储能。通过星图部署外站，添加当地矿物并开启随船采集，母星接收同类物料。跨星系两端均须星际塔。</p>'+
-      '<p><b>深空采运</b>　研究曲率引擎后先勘探射电脉冲星和蓝巨星。分别运回天然磁石和辉光晶矿，才能完成外层。</p>'+
-      '<p><b> 目标</b>：在星球上搭建自动化工厂，造出 100 枚太阳帆并发射升空，完成首层。研究行星际运载器后，每枚运载火箭携带 6 块集光板，40 枚全部达轨完成外层。</p>' +
-      '<p><b> 第三人称操作</b><br>· 左下任意处按住拖动：摇杆会出现在手指下方，只动内圈（跟手摇杆）；也支持 WASD / 方向键<br>· 拖动屏幕：抓住星球转动视角；双指捏合：缩放 · 轻点建筑：打开面板<br>· 底部小图标：选建筑 → 点地图预览 → 旋转或微调 → 确认。绿色可建，红色表示冲突<br>· 传送带：按住并拖动连续铺设，自动拐弯；方向键切换朝向<br>·  初始可飞行，研究矢量加速后可加力。离子推进与光帆翼提升速度、峰值功率和容量</p>' +
-      '<p><b> 背包 · 随身合成（F 键）</b>：点右上背包打开；矿石直接炼成锭、齿轮、线圈、电路板；前期大部分材料都能在背包里手搓，不用先建厂。点底栏的空库存设备可定位到制造配方。背包有 40 格，顶部显示制造队列。小储存箱每层 24 格，四边中央可直接接地面带，下层满后向上存放。</p>' +
-      '<p><b> 怎么开始</b><br>点星图查看矿点坐标与剩余量，原油由采油井采集，水由岸边抽水机无限抽取。点 MJ 能源表装填燃料。<br>① 在铁矿外围放<b>采矿机</b>，让扇区朝向矿脉，出口朝外<br>② 放一台<b>风机</b>（没有电机器不动）<br>③ 从出口顺向铺带，旁边建<b>电弧熔炉</b>，选铁锭配方，用分拣器从带拖向熔炉<br>④ 分拣器从熔炉拖向另一条带出料，传送带直连储存箱，取出材料后研究科技<br>⑤ 造出电路板等零件后，打开「科技」研究新配方（矩阵需要矩阵研究站）</p>' +
-      '<p><b>电力</b>：风机 300 kW、光伏 600 kW；采矿机 120、熔炉 180、装配机 150、研究站 240、弹射器 400。供电不足时全场按比例减速。</p>' +
-      '<p><b> 戴森球</b>：研究「戴森球理论」后解锁装配机「太阳帆」配方和<b>电磁弹射器</b>；把太阳帆送进弹射器，它会自动发射。右上角 ☀ 可进入星茧视图看球体成形。</p>' +
-      '<p><b> 存档</b>：每 3 秒自动保存到浏览器（App 为设备本地）。菜单 → 存档管理可导出 JSON 备份，也可以导入恢复。</p>' +
+      '<p><b>移动与视角</b><br>移动　左摇杆 / WASD / 方向键<br>旋转　拖动地表　　缩放　双指捏合 / 滚轮</p>' +
+      '<p><b>建造</b><br>拖动预览 → 旋转 → 确认<br>连续铺带　按住拖动　　坡道　升高 / 降低</p>' +
+      '<p><b>首条产线</b><br>风机供电 · 采矿机扇区覆盖铁矿<br>矿机 → 传送带 → 分拣器 → 熔炉（铁锭）<br>铁锭 + 铜锭 → 装配机（电路板）</p>' +
+      '<p><b>背包与仓储</b><br>背包 F · 40 格　　储存箱 24 格 / 层<br>整组转移　拖放　　拆分　长按物品 → 调整数目</p>' +
+      '<p><b>运输</b><br>行星内　运输机　　行星间　货运火箭<br>跨星系　星际物流塔 + 曲率芯</p>' +
+      '<p><b>星茧工程</b><br>首层　太阳帆 ×100<br>外层　火箭 ×40 · 集光板 ×240</p>' +
       '</div></div>';
   }
 
   private victoryHtml(state: GameState): string {
     const complete=state.project?.panels===goal.panels;
     return '<div class="victory"><div class="v-glow"></div><div class="v-ico"></div><h2>'+(complete?'双层星茧建成':'首层星茧合拢')+'</h2>' +
-      '<p>'+(complete?'40 枚火箭已将 240 块集光板送入轨道，恒星采能壳已全面运行。':'100 枚太阳帆已入轨。研究恒星工程，建造轨道发射台，每枚火箭装载 6 块集光板。')+'</p>' +
+      '<p>'+(complete?'集光板 240 / 240 · 恒星采能壳运行中':'太阳帆 100 / 100 · 下一阶段　恒星工程')+'</p>' +
       '<div class="v-stats"><div><b>' + Math.floor(state.time / 60) + '</b><span>分钟</span></div><div><b>' + Object.keys(state.tiles).length + '</b><span>建筑</span></div><div><b>' + state.stats.delivered + '</b><span>入库物品</span></div></div>' +
-      '<div class="v-actions"><button class="btn primary" data-action="view-dyson"> 看星茧视图</button><button class="btn" data-action="dismiss-victory">继续经营</button></div></div>';
+      '<div class="v-actions"><button class="btn primary" data-action="view-dyson">星茧视图</button><button class="btn" data-action="dismiss-victory">继续经营</button></div></div>';
   }
 }
 

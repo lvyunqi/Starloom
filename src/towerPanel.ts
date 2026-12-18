@@ -19,15 +19,15 @@ export function bindTower(root:HTMLElement,s:GameState,key:string,notify:(msg:st
     const top=root.querySelector('.sheet-body')?.scrollTop??0;
     root.innerHTML=`<div class="sheet survey traffic"><div class="sheet-head"><h2>${BUILDINGS[t.type].name} · ${remote?'外站 '+key.slice(1):key}</h2><button class="x" data-action="close-panel" aria-label="关闭">×</button></div>
       <div class="sheet-body">
-      ${remote?'<p>由母星舰队往返接驳。原产资源可勾选随船采集，按实际装船量扣除储量。</p>':`<div class="energy-readout"><strong data-charge></strong><span>${BUILDINGS[t.type].power/1000} MW 余电充能上限</span></div>
+      ${remote?'<p>母星舰队接驳 · 随船采集按装船量扣减储量</p>':`<div class="energy-readout"><strong data-charge></strong><span>${BUILDINGS[t.type].power/1000} MW 余电充能上限</span></div>
       <div class="bar"><i data-energy></i></div>
       <details class="rate-sheet" open><summary>机库与燃料 · 点＋装入，点−取回</summary>
       <div class="hangar">${supplies.filter(id=>spec[id]).map(id=>`<div>${itemIcon(id)}<span>${ITEMS[id].name}<small data-supply="${id}"></small></span><button data-dock="${id}" data-put>＋</button><button data-dock="${id}">−</button></div>`).join('')}</div>
-      <p>运输机 50 件 · 2 MJ。火箭 600 件 · 聚变棒 ×1，本星系 60 MJ，跨星系 180 MJ 并消耗 2 枚曲率芯。载具返航后复用。</p></details>`}
+      <p>运输机　50 件 · 2 MJ<br>火箭　600 件 · 聚变棒 ×1<br>星系内　60 MJ　跨星系　180 MJ + 曲率芯 ×2</p></details>`}
       <p class="flight-info" data-flights></p>
       ${remote?'':'<details class="rate-sheet"><summary>航线测算 · 往返时间与持续运量</summary><div data-routes></div></details>'}
       <h3>货仓　${t.bays.length} / ${spec.slots}</h3>
-      <p>同类物料一端发货、另一端收货。储存只关闭对应航线。按发货仓设定的最低装载率派船，收方余量不足一船时按剩余容量计算。</p>
+      <p>同物料发货仓 → 收货仓 · 储存模式停运<br>起运量取最低装载量与对端余量的较小值</p>
       ${t.bays.map((b,i)=>`<section class="bay" data-bay="${i}">
         <div class="bay-head">${itemIcon(b.id)}<strong>${ITEMS[b.id].name}</strong><span data-stock></span>
         ${remote?'':`<button data-put data-move="${b.id}">存入</button><button data-move="${b.id}">取百件</button>`}<button data-clear="${i}" aria-label="移除空仓">×</button></div>
@@ -38,7 +38,7 @@ export function bindTower(root:HTMLElement,s:GameState,key:string,notify:(msg:st
       </section>`).join('')}
       ${t.bays.length<spec.slots?`<select data-add aria-label="新增物料仓"><option value="">＋ 选择物料，新增货仓</option>${options(Object.fromEntries(Object.entries(choices).filter(([k])=>!bayFor(t,k as ItemId)).sort(([a],[b])=>remote?Number(!!resourceAt(s,t,b as ItemId))-Number(!!resourceAt(s,t,a as ItemId)):0)),'')}</select>`:''}
       ${links.map((f,i)=>`<label class="port-filter">出口 → ${f.to}<select data-filter="${i}"><option value="">暂停</option>${options(Object.fromEntries(t.bays.map(b=>[b.id,ITEMS[b.id].name])),f.filter??'')}</select></label>`).join('')}
-      ${remote?'':'<p>分拣器按物料入仓，未设置专仓的燃料和载具直接进入机库。每个出口可独立指定物料。</p>'}
+      ${remote?'':'<p>分拣入仓 · 无专仓的燃料与载具直入机库</p>'}
       </div></div>`;
     const pane=root.querySelector<HTMLElement>('.sheet-body')!;
     const routes=pane.querySelector<HTMLElement>('[data-routes]');
@@ -55,8 +55,8 @@ export function bindTower(root:HTMLElement,s:GameState,key:string,notify:(msg:st
         const current=fleetRate(t.type,range,seconds,docked);
         rows.push(`<tr><th>${scopes[range]} ${k}${route?'<br>'+route.distance.toFixed(2)+' AU':''}</th><td>${seconds} s</td><td>${current.rate.toFixed(1)}</td><td>${v.rate.toFixed(1)}</td></tr>`);
       }
-      routes.innerHTML=`<p>运输机 12 格/秒 · 火箭 0.25 AU/秒 · 曲率 10,000 AU/秒。以当前距离、满载和充电上限估算单线每分钟件数，未扣其他航线、进出料和缺电损失。</p>`+
-        (rows.length?'<table><tr><th>对端</th><th>往返</th><th>已装机</th><th>满编</th></tr>'+rows.join('')+'</table>':'<p>再建一座地表塔，或从星图部署外站。</p>');
+      routes.innerHTML=`<p>运输机 12 格/秒 · 火箭 0.25 AU/秒 · 曲率 10,000 AU/秒<br>单线估值 · 当前距离 / 满载 / 最大充电功率</p>`+
+        (rows.length?'<table><tr><th>对端</th><th>往返</th><th>已装机</th><th>满编</th></tr>'+rows.join('')+'</table>':'<p>暂无其他物流塔或外站</p>');
     };
     pane.onchange=e=>{
       const el=e.target as HTMLSelectElement|HTMLInputElement;
@@ -82,7 +82,7 @@ export function bindTower(root:HTMLElement,s:GameState,key:string,notify:(msg:st
         redraw();
       }else if(d.dock||d.move){
         const count=transferTower(s,key,(d.dock??d.move) as ItemId,'put' in d,!!d.dock);
-        if(!count)return notify('请检查库存、可用容量和空闲载具');
+        if(!count)return notify('库存、仓位或空闲载具不足');
         notify(('put' in d?'已装入 ':'已取回 ')+count+' 件');
       }
       changed();patchTower(root,s,key);

@@ -338,11 +338,11 @@ export function canPlace(state: GameState, type: BuildingId, x: number, y: numbe
   const available = unlocked(state);
   if (!available.buildings.has(type)) return { ok: false, reason: `尚未解锁：${building.name}` };
   if(type==='pump' && !onShore(getMap(state),x,y,facing)) return {ok:false,reason:'机身放在岸上，旋转使背面吸水管朝水'};
-  if(type==='well'&&!harvest(getMap(state),{type,x,y}).ore)return {ok:false,reason:'请将采油井放在未耗尽的原油点上'};
+  if(type==='well'&&!harvest(getMap(state),{type,x,y}).ore)return {ok:false,reason:'无可采原油'};
   if (type === 'miner' && !harvest(getMap(state),{x,y,facing}).ore) {
     return { ok: false, reason: '采集扇区内无矿脉，旋转或移近矿区' };
   }
-  if(state.kits) return (state.kits[type]??0)>0?{ok:true}:{ok:false,reason:'请先制造'+building.short};
+  if(state.kits) return (state.kits[type]??0)>0?{ok:true}:{ok:false,reason:building.short+'库存不足'};
   for (const item of Object.keys(building.cost) as ItemId[]) {
     const amount = building.cost[item] ?? 0;
     const owned = state.inv[item] ?? 0;
@@ -477,7 +477,7 @@ export function removeSelection(state:GameState,tiles:Tile[]):RemovalResult {
       return {ok:false,reason:'选区已变化'};
     cells.add(cell);
   }
-  if(tiles.some(t=>isTower(t)&&busy(state,key(t.x,t.y))))return {ok:false,reason:'请等待物流塔航班结束'};
+  if(tiles.some(t=>isTower(t)&&busy(state,key(t.x,t.y))))return {ok:false,reason:'物流塔仍有在途航班'};
   if(!chosen.size || !canRemove(state,[...chosen])) return {ok:false,reason:'背包空间不足，无法回收'};
   const refund: Inventory = {};
   const add = (item: ItemId, amount: number): void => {
@@ -521,7 +521,7 @@ export function removeSelection(state:GameState,tiles:Tile[]):RemovalResult {
 export function setRecipe(state: GameState, x: number, y: number, recipeId: RecipeId): OperationResult {
   const tile = state.tiles[key(x, y)];
   if (!tile || !('recipe' in tile)) return { ok: false, reason: '这里没有可设置配方的机器' };
-  if(tile.recipe==='discharge'&&tile.progress>0)return {ok:false,reason:'请先完成当前电池放电'};
+  if(tile.recipe==='discharge'&&tile.progress>0)return {ok:false,reason:'电池放电中'};
   const recipe = RECIPES[recipeId];
   if (!recipe || recipe.building !== tile.type) return { ok: false, reason: '该建筑不能生产这个配方' };
   if (!unlocked(state).recipes.has(recipeId)) return { ok: false, reason: '配方尚未解锁' };
@@ -534,7 +534,7 @@ export function setRecipe(state: GameState, x: number, y: number, recipeId: Reci
     const id=f.cargo!.id;
     loads[id]=(loads[id]??0)+1;
   }
-  if(!canReturn(state,tile.inbuf,tile.outbuf,loads)) return {ok:false,reason:'请先腾出背包空间'};
+  if(!canReturn(state,tile.inbuf,tile.outbuf,loads)) return {ok:false,reason:'背包空间不足'};
   for(const f of diverted) delete f.cargo;
   refundItems(state,loads);
   refundItems(state, tile.inbuf);
@@ -587,7 +587,7 @@ export function changeBridge(s: GameState, t: BeltTile, action: 'add' | 'reverse
     if(t.level || t.rise || t.decks?.length) return {ok:false,reason:'仅独立地面带可架桥'};
     const ids = Object.keys(cost) as ItemId[];
     if(s.kits) {
-      if(!s.kits.belt) return {ok:false,reason:'请先制造传送带'};
+      if(!s.kits.belt) return {ok:false,reason:'传送带库存不足'};
       s.kits.belt--;
     } else if (ids.some(id => (s.inv[id] ?? 0) < cost[id]!)) return {ok:false,reason:'传送带材料不足'};
     if(!s.kits) for (const id of ids) s.inv[id] = s.inv[id]! - cost[id]!;
@@ -595,7 +595,7 @@ export function changeBridge(s: GameState, t: BeltTile, action: 'add' | 'reverse
   } else if (action === 'reverse' && t.bridge) {
     t.bridge.dir = (t.bridge.dir + 2) % 4 as Direction;
   } else if (action === 'remove' && t.bridge) {
-    if(!canReturn(s,beltReturns([t.bridge]))) return {ok:false,reason:'请先腾出背包空间'};
+    if(!canReturn(s,beltReturns([t.bridge]))) return {ok:false,reason:'背包空间不足'};
     if(s.kits) s.kits.belt=(s.kits.belt??0)+1; else refundItems(s,cost);
     for (const it of t.bridge.items) addItem(s,it.id);
     delete t.bridge;
@@ -922,7 +922,7 @@ export function loadEjector(state: GameState, x: number, y: number, count = 1): 
   const tile = state.tiles[key(x, y)];
   if (!tile || tile.type !== 'ejector') return { ok: false, loaded: 0, reason: '这里没有弹射器' };
   const have = state.inv.solar_sail ?? 0;
-  if (have <= 0) return { ok: false, loaded: 0, reason: '背包里没有太阳帆 —— 可先在背包里手搓' };
+  if (have <= 0) return { ok: false, loaded: 0, reason: '背包缺少太阳帆' };
   const space = EJECTOR_CAP - (tile.inbuf.solar_sail ?? 0);
   if (space <= 0) return { ok: false, loaded: 0, reason: '弹射器已满 40/40' };
   const n = Math.max(0, Math.min(count, have, space));
@@ -994,7 +994,7 @@ export function handcraftInfo(state: GameState, id: ItemId): { unlocked: boolean
 export function handcraft(state: GameState, id: ItemId): { ok: boolean; reason?: string } {
   const info = handcraftInfo(state, id);
   if (!info) return { ok: false, reason: '没有这个配方' };
-  if (!info.unlocked) return { ok: false, reason: '需要先完成对应科技' };
+  if (!info.unlocked) return { ok: false, reason: '前置科技未解锁' };
   if (!info.have) return { ok: false, reason: '材料不足' };
   if (state.hand && state.hand.recipe !== id) return { ok: false, reason: '背包正在合成其他物品' };
   for (const [k, n] of Object.entries(info.in)) state.inv[k as ItemId] = (state.inv[k as ItemId] ?? 0) - (n as number);
