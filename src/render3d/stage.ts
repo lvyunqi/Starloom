@@ -1,4 +1,5 @@
 import {biosphere} from './biome';
+import {textureUrl} from '../platform/resources';
 import type {GeneratedMap} from '../game/types';
 import type {EcologyMode} from '../game/galaxy';
 // Three.js stage (v2): a whole-sphere planet with a third-person engineer robot, PBR materials, bloom lighting.
@@ -344,14 +345,14 @@ export class Stage {
 
   // ===================================================================== planet
   private buildPlanet() {
-    const tex = new THREE.TextureLoader().load('./textures/planet_albedo.png');
+    const tex = new THREE.TextureLoader().load(textureUrl('planet_albedo'));
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
     const R0 = SPHERE_RADIUS - 1.2;
     this.basePlanet = new THREE.Mesh(new THREE.SphereGeometry(R0, 96, 64), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.82, metalness: 0.05, envMapIntensity: 0.35 }));
     this.basePlanet.rotation.y = Math.PI * 0.5; // match tile longitude orientation
     this.scene.add(this.basePlanet);
     // thin cloud layer (soft speckled opacity from a second texture)
-    const ct = new THREE.TextureLoader().load('./textures/clouds.png');
+    const ct = new THREE.TextureLoader().load(textureUrl('clouds'));
     ct.colorSpace = THREE.SRGBColorSpace; ct.wrapS = THREE.RepeatWrapping;
     this.clouds = new THREE.Mesh(new THREE.SphereGeometry(R0 + 1.4, 64, 40), new THREE.MeshStandardMaterial({ map: ct, transparent: true, opacity: 0.45, depthWrite: false, roughness: 1, metalness: 0, alphaMap: ct }));
     this.clouds.rotation.y = Math.PI * 0.5; this.scene.add(this.clouds);

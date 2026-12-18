@@ -20,24 +20,34 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-java@v4
+      - name: Compare with published Android client
+        id: plan
+        run: node scripts/content.mjs plan
+      - uses: actions/setup-java@v5
+        if: steps.plan.outputs.native == 'true'
         with:
           distribution: temurin
           java-version: 21
       - name: Install dependencies and build web
         run: |
           npm ci
+          npx vitest run
+          npx tsc --noEmit
           npx vite build
       - name: Capacitor sync (copy web assets into the Android project)
+        if: steps.plan.outputs.native == 'true'
         run: npx cap sync android
       - name: Grant execute permission for gradlew
+        if: steps.plan.outputs.native == 'true'
         run: chmod +x android/gradlew
       - name: Build release APK
+        if: steps.plan.outputs.native == 'true'
         working-directory: android
         env:
           STARLOOM_VERSION_CODE: ${{ github.run_number }}
         run: ./gradlew assembleRelease --no-daemon
       - name: Sign and verify release certificate
+        if: steps.plan.outputs.native == 'true'
         env:
           KEYSTORE: ${{ secrets.MRYUNQI_KEYSTORE_BASE64 }}
           STORE_PASS: ${{ secrets.MRYUNQI_KEYSTORE_PASSWORD }}
@@ -59,7 +69,7 @@ jobs:
           name: starloom-apk
           path: starloom.apk
       - name: Package website with the latest signed APK
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && steps.plan.outputs.native == 'true'
         run: |
           set -euo pipefail
           aapt="$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)"
@@ -69,12 +79,18 @@ jobs:
           code="$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" badging.txt)"
           test -n "$version"
           test "$code" = "$GITHUB_RUN_NUMBER"
-          cp starloom.apk dist/web/starloom.apk
           jq -n --arg version "$version" --argjson code "$code" \
             --argjson size "$(stat -c %s starloom.apk)" \
             --arg sha256 "$(sha256sum starloom.apk | cut -d' ' -f1)" \
             --rawfile notes release-notes.txt \
             '{version:$version,code:$code,size:$size,sha256:$sha256,notes:$notes}' > dist/web/version.json
+      - name: Publish content with new or retained client
+        if: github.ref == 'refs/heads/main'
+        env:
+          NATIVE: ${{ steps.plan.outputs.native }}
+        run: |
+          cp starloom.apk dist/web/starloom.apk
+          node scripts/content.mjs publish
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main'
         with:

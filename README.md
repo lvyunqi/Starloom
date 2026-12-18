@@ -14,7 +14,13 @@
 
 启动时自动检查更新，也可在菜单中手动检查。下载校验通过后会进入系统安装界面，首次安装可能需要授权。
 
-发布时维护 `release-notes.txt` 和 Android 的 `versionName`。主分支的 Android 工作流用递增的构建号作为 `versionCode`，签名后一起发布网页、`version.json` 和 `starloom.apk`。Pages 保留当前版本，客户端按构建号判断更新。
+发布客户端时维护 `release-notes.txt` 和 Android 的 `versionName`。主分支工作流以递增的运行号分配 APK 构建号和资源版本。Pages 保留网页、`version.json`、最新的 `starloom.apk` 与 `resources.bin`。
+
+资源更新可修改 `resources/catalog.json` 中现有物品的名称、说明、颜色和自动配方的名称、耗时、投入产出数量，或替换 `public/textures` 中的地表及云层 PNG。更新说明写在 `resources/notes.txt`。物品 ID、分类、配方原料种类、设备和阶段变化会触发完整 APK 构建。手工合成、模型生成和游戏逻辑仍随客户端发布。
+
+推送 main 时按已发布清单中的程序指纹判断是否复用原 APK。仅资源变化时跳过 Gradle 和签名，核对保留的 APK 大小和 SHA-256 后重新部署。手动触发 Android 工作流可强制打包。资源包按顺序存储 UTF-8 目录、行星底图和云图，每段以大端 32 位字节长度开头。新 APK 自带同版资源，旧于清单最低构建号的客户端继续使用本地内容。
+
+安卓玩家可稍后处理或跳过指定版本，菜单中手动检查不受跳过设置影响。下载验证完成后整包写入独立的 IndexedDB 数据库，下次启动加载。资源损坏或不可用时使用 APK 内置资源。
 
 ## 生产与建造
 

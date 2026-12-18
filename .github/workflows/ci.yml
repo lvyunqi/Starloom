@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -22,13 +24,19 @@ jobs:
         with:
           name: starloom-web
           path: dist/web
-      - uses: actions/setup-java@v5
+      - name: Determine client changes
+        id: changes
         if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/content.mjs compare
+      - uses: actions/setup-java@v5
+        if: steps.changes.outputs.native == 'true'
         with:
           distribution: temurin
           java-version: 21
       - name: Check Android client
-        if: github.event_name == 'pull_request'
+        if: steps.changes.outputs.native == 'true'
         run: |
           npx cap sync android
           cd android
