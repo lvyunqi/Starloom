@@ -103,6 +103,8 @@ export function initialStock(seed:number,factor:number):Inventory {
 export function validGeology(g:unknown) {
   if(g===undefined) return true;
   if(!g || typeof g!=='object') return false;
+  const {rings}=g as {rings?:{north:number;south:number}};
+  if(rings!==undefined && (!rings||![rings.north,rings.south].every(n=>Number.isInteger(n)&&n>=0&&n<=38))) return false;
   const {spent,retained={},veins}=g as Record<string,unknown>;
   if(veins!==undefined && typeof veins!=='boolean') return false;
   const valid=(v:unknown,old:boolean)=>!!v && typeof v==='object' && !Array.isArray(v) &&

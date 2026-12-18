@@ -1,3 +1,4 @@
+import {pitch,gridNeighbor} from './rings';
 import { blocked,overlaps,span,address,radius } from './layout';
 import { beltStart, installSorter, invalidateLinks } from './logistics';
 import { BUILDINGS, ITEMS, RECIPES } from './data';
@@ -29,7 +30,12 @@ export function preview(s: GameState, plan: Plan) {
   for (let i = 0; i < count; i++) {
     if(plan.path) cells[i]=plan.path[i];
     const t = cells[i];
+    if(t.x%pitch(t.y,s.geology?.rings)) reason='未对齐当前纬圈';
     if(type==='belt') {
+      if(i && s.geology?.rings) {
+        const prev=cells[i-1],next=gridNeighbor(prev.x,prev.y,prev.dir,s.geology.rings);
+        if(!next||next.x!==t.x||next.y!==t.y) reason='传送带未接上纬圈';
+      }
       const level=t.level??0,exit=t.rise??level,prev=cells[i-1];
       if(![level,exit].every(h=>Number.isInteger(h)&&h>=0&&h<=3)||Math.abs(exit-level)>1 ||
          (prev && (prev.rise??prev.level??0)!==level)) reason='坡道高度不连续';
@@ -49,17 +55,17 @@ export function preview(s: GameState, plan: Plan) {
       const lo=Math.min(t.level??0,t.rise??t.level??0),hi=Math.max(t.level??0,t.rise??t.level??0);
       if([existing,...existing.decks??[]].some(b=>Math.min(b.level??0,b.rise??b.level??0)<=hi && Math.max(b.level??0,b.rise??b.level??0)>=lo)) reason='该高度已有传送带';
       if(!plan.path && i<count-1) {
-        const next=neighbor(t.x,t.y,dir);
+        const next=neighbor(t.x,t.y,dir,s.geology?.rings);
         if(!next) return {cells,reason:'超出极区边界'};
         cells.push({...next,dir});
       }
       continue;
     }
-    if(!reason && (blocked(s,t,size,type)||cells.slice(0,i).some(c=>overlaps(t,size,c,size)))) reason='占地冲突 · '+address(t);
+    if(!reason && (blocked(s,t,size,type)||cells.slice(0,i).some(c=>overlaps(t,size,c,size,s.geology?.rings)))) reason='占地冲突 · '+address(t);
     const check = canPlace(s, type, t.x, t.y,t.dir);
     if (!check.ok && !reason) reason = check.reason + ' · ' + t.x + ',' + t.y;
     if (!plan.path && i < count - 1) {
-      const next = neighbor(t.x, t.y, dir);
+      const next = neighbor(t.x,t.y,dir,s.geology?.rings);
       if (!next) return { cells, reason: '超出极区边界' };
       cells.push({...next,dir});
     }
@@ -98,7 +104,7 @@ export function buildLine(s: GameState, plan: Plan) {
       continue;
     }
     if(s.kits && plan.type==='belt' && existing?.type==='belt') {
-      const layers=[existing,...existing.decks??[],{...t,type:'belt' as const,items:[]}];
+      const layers=[existing,...existing.decks??[],{...t,pitch:pitch(t.y,s.geology?.rings),type:'belt' as const,items:[]}];
       delete existing.decks;
       layers.sort((a,b)=>(a.level??0)-(b.level??0));
       const base=layers.shift()!;

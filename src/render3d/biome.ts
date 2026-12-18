@@ -9,6 +9,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 const tau=Math.PI*2;
 const smooth=T.MathUtils.smoothstep;
 
+import {snapColumn} from '../game/rings';
 import {terrain} from '../game/coast';
 
 function treeShape(pine:boolean) {
@@ -104,15 +105,20 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
         vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);
         return mix(mix(grain(i),grain(i+vec2(1.,0.)),u.x),mix(grain(i+vec2(0.,1.)),grain(i+1.),u.x),u.y);
       }
+      float surfaceNoise(vec2 scale, float shift){
+        float pole=smoothstep(.72,.92,abs(normalize(groundPos).y));
+        if(pole>=1.) return noiseAt(groundPos.xz*scale+shift);
+        float base=noiseAt((groundPos.zy+groundPos.x*.67)*scale+shift);
+        return pole<=0.?base:mix(base,noiseAt(groundPos.xz*scale+shift),pole);
+      }
     `+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
-      vec2 p=groundPos.zy+groundPos.x*.67;
-      float textureNoise=noiseAt(p*.19)*.6+noiseAt(p*.73)*.3+noiseAt(p*3.6)*.1;
-      float meadow=noiseAt(p*.044+textureNoise*.54);
-      float blade=noiseAt(p*vec2(4.,1.3)+textureNoise);
+      float textureNoise=surfaceNoise(vec2(.19),0.)*.6+surfaceNoise(vec2(.73),0.)*.3+surfaceNoise(vec2(3.6),0.)*.1;
+      float meadow=surfaceNoise(vec2(.044),textureNoise*.54);
+      float blade=surfaceNoise(vec2(4.,1.3),textureNoise);
       diffuseColor.rgb*=mix(vec3(.68,.86,.94),vec3(1.32,1.13,.68),meadow)*(.85+.3*blade);
       float shore=land+(textureNoise-.5)*.012;
-      float ripple=noiseAt(p*vec2(.39,1.9)+bioTime*.4);
+      float ripple=surfaceNoise(vec2(.39,1.9),bioTime*.4);
       vec3 water=mix(vec3(.005,.037,.092),vec3(.026,.325,.34),smoothstep(-.13,.005,shore));
       water+=vec3(.29,.56,.52)*smoothstep(.9,.99,ripple);
       water+=vec3(.22,.3,.26)*(1.-smoothstep(.0,.009,abs(shore+.005*sin(bioTime*1.5+ripple*4.))));
@@ -134,7 +140,7 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
       const x=local?24+40*(rng(k)-.5):rng(k)*MAP_W;
       const y=local?67+36*(rng(k+1)-.5):20+rng(k+1)*120;
       const h=altitude(x,y);
-      if(h<.032||map.res[Math.round(y)*MAP_W+Math.round(x)]||Math.hypot(x-24,y-68)<3.7) continue;
+      if(h<.032||map.res[Math.round(y)*MAP_W+snapColumn(x,Math.round(y),map.rings)]||Math.hypot(x-24,y-68)<3.7) continue;
       if(type!==2 && rng(k+3)>(.43+.36*Math.sin(x*1.1+y*.75)+.25*Math.sin(y*.7))) continue;
       const scale=(type===2?.4:.57)+rng(k+2)*.73;
       dummy.position.set(...tileDir(MAP_W-1-x,y)).multiplyScalar(R+.17);
@@ -154,7 +160,7 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
     for(const {mesh,shadow,points} of sets) {
       let n=0; // compact visible instances
       for(const {x,y,m} of points) {
-        if(covered.has(Math.round(x)%MAP_W+','+Math.round(y))) continue;
+        if(covered.has(snapColumn(x,Math.round(y),map.rings)+','+Math.round(y))) continue;
         mesh.setMatrixAt(n,m);shadow.setMatrixAt(n++,m);
       }
       mesh.count=shadow.count=n;

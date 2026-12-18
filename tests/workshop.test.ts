@@ -16,7 +16,7 @@ function game(){
 }
 it('queues mixed equipment, refunds cancellation and consumes finished goods only',()=>{
   const s=game();
-  const plan={type:'belt',dir:1,origin:{x:1,y:30},count:1} as const;
+  const plan={type:'belt',dir:1,origin:{x:2,y:30},count:1} as const;
   expect(preview(s,plan).reason).toBeTruthy();
   expect(enqueue(s,'belt')).toBe('');
   const stock={...s.inv};
@@ -26,7 +26,7 @@ it('queues mixed equipment, refunds cancellation and consumes finished goods onl
   advance(s,1);
   expect(buildLine(s,plan).reason).toBe('');
   expect(s.kits?.belt).toBe(0);
-  remove(s,1,30);
+  remove(s,2,30);
   expect(s.kits?.belt).toBe(1);
   expect(s.inv).toEqual(stock);
 });

@@ -13,6 +13,7 @@ export function elevation(b: BeltTile, p: number) {
 // Project the deck and its textured rails onto the same spherical path as the cargo.
 export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true, faces?:{start:number;lane:BeltTile}[]) {
   const pos: number[] = [], uv: number[] = [], index: number[] = [];
+  let stride=1;
   const strip = (sections: number, sample: (p: number) => {x:number; y:number; dx:number; dy:number; h:number}, layer = 0) => {
     const profile = [[-0.11,-0.66,0],[-0.11,0.14,0.03],[-0.089,0,0.10],[0.089,0,0.90],[0.11,0.14,0.97],[0.11,-0.66,1]];
     for (let i = 0; i <= sections; i++) {
@@ -20,7 +21,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
       const {x,y,dx,dy,h} = sample(p);
       const base = pos.length / 3;
       for (const [offset, rise, u] of profile) {
-        pos.push(...tilePoint(MAP_W - 1 - (x - dy * offset), y + dx * offset, TILE_ALT + 0.78 + h + rise + layer * 0.06));
+        pos.push(...tilePoint(MAP_W - 1 - (x - dy * offset*stride), y + dx * offset, TILE_ALT + 0.78 + h + rise + layer * 0.06));
         uv.push(u,p);
       }
       if (i) for (let j = 1; j < profile.length; j++) {
@@ -36,7 +37,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     const plate=.16;
     const vertex=(x:number,y:number,h:number,u:number,v:number)=>{
       const id=pos.length/3;
-      pos.push(...tilePoint(MAP_W-1-b.x-x,b.y+y,TILE_ALT+.78+h));
+      pos.push(...tilePoint(MAP_W-1-b.x-x*stride,b.y+y,TILE_ALT+.78+h));
       uv.push(u,v);
       return id;
     };
@@ -70,6 +71,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     }
   }
   for (const b of belts) {
+    stride=b.pitch??1;
     faces?.push({start:index.length/3,lane:b});
     const inputs=entries(state,b);
     const stop=endsAtMachine(state,b,b.dir);
@@ -92,21 +94,22 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
   }
   if(includeLinks) for (const links of connections(state).outgoing.values()) for (const {source:a,target:b,entry,sorter} of links) {
     if(sorter || !belts.includes((a.type==='belt'?a:b) as BeltTile)) continue;
+    stride=(a.type==='belt'?a:b).pitch??1;
     const d = DIRS[entry];
     let x = a.x, y = a.y, tx = b.x, ty = b.y;
     if (tx - x > MAP_W/2) tx -= MAP_W;
     if (x - tx > MAP_W/2) tx += MAP_W;
-    if (a.type === 'belt') { x -= d[0]/2; y -= d[1]/2; }
-    if (b.type === 'belt') { tx += d[0]/2; ty += d[1]/2; }
+    if (a.type === 'belt') { x -= d[0]*stride/2; y -= d[1]/2; }
+    if (b.type === 'belt') { tx += d[0]*stride/2; ty += d[1]/2; }
     if(a.type==='storage'||a.type==='pump'||a.type==='miner') {
       const reach=a.type==='storage'?.8:.43;
-      x-=d[0]*reach; y-=d[1]*reach;
+      x-=d[0]*reach*stride; y-=d[1]*reach;
     }
-    if(b.type==='storage') {tx+=d[0]*.8;ty+=d[1]*.8;}
-    const len = Math.hypot(tx-x,ty-y);
+    if(b.type==='storage') {tx+=d[0]*.8*stride;ty+=d[1]*.8;}
+    const len = Math.hypot((tx-x)/stride,ty-y);
     if (!len) continue;
     faces?.push({start:index.length/3,lane:(a.type==='belt'?a:b) as BeltTile});
-    strip(4,p => ({x:x+(tx-x)*p, y:y+(ty-y)*p, dx:(tx-x)/len,dy:(ty-y)/len,h:0}));
+    strip(4,p => ({x:x+(tx-x)*p, y:y+(ty-y)*p, dx:(tx-x)/stride/len,dy:(ty-y)/len,h:0}));
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

@@ -1,3 +1,4 @@
+import {pitch,snapColumn} from './rings';
 import { DIRS, MAP_W, MAP_H } from './data';
 import type { Direction, GameState, GeneratedMap, ItemId } from './types';
 
@@ -11,7 +12,8 @@ function scan(map:GeneratedMap, t:Head) {
   for (let depth=0;depth<=2;depth++) {
     for (const side of [0,-1,1]) {
       if (Math.abs(side)>depth) continue;
-      const x=(t.x-dx*depth-dy*side+MAP_W)%MAP_W;
+      const x=snapColumn(t.x-(dx*depth+dy*side)*pitch(t.y,map.rings),t.y-dy*depth+dx*side,map.rings);
+      if(cells.some(c=>c.x===x && c.y===t.y-dy*depth+dx*side)) continue;
       const y=t.y-dy*depth+dx*side;
       if (y<0 || y>=MAP_H) continue;
       const id=map.res[y*MAP_W+x];
@@ -38,7 +40,8 @@ export function extract(s:GameState,map:GeneratedMap,t:Head,id:ItemId) {
   if(!map.amounts || map.amounts[i]===undefined) return true;
   if(map.amounts[i]<=0) return false;
   const spent=s.geology!.spent;
-  spent[i]=(spent[i]??0)+1;
+  const key=map.sourceSites?.[i]??i;
+  spent[key]=(spent[key]??0)+1;
   map.resourceTotals![id]!--;
   if(--map.amounts[i]===0) {
     map.depleted=(map.depleted??0)+1;

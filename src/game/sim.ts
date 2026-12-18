@@ -23,6 +23,7 @@ import {
   TECH_REQUIRES,
 } from './data.js';
 import { advanceVoyage } from './expedition';
+import {pitch,initRings,gridNeighbor,type Rings} from './rings';
 import {onShore} from './coast';
 import { validGeology } from './deposits';
 import { harvest, extract } from './mining';
@@ -73,13 +74,9 @@ export function inBounds(x: number, y: number): boolean {
 }
 
 /** Returns the adjacent grid coordinate, wrapping longitude and clipping latitude. */
-export function neighbor(x: number, y: number, dir: number): Neighbor | null {
+export function neighbor(x: number, y: number, dir: number,rings?:Rings): Neighbor | null {
   if (!Number.isInteger(dir) || dir < 0 || dir > 3) return null;
-  const [dx, dy] = DIRS[dir as Direction];
-  const ny = y + dy;
-  if (ny < 0 || ny >= MAP_H) return null;
-  const nx = ((x + dx) % MAP_W + MAP_W) % MAP_W;
-  return { x: nx, y: ny };
+  return gridNeighbor(x,y,dir,rings);
 }
 
 export function getMap(state: GameState): GeneratedMap {
@@ -94,6 +91,7 @@ export function getMap(state: GameState): GeneratedMap {
       for(const [i,system] of state.galaxy.systems.entries())
         system.planets.forEach((p,j)=>{const next=galaxy.systems[i]?.planets[j]; if(next?.type===p.type) p.resources=next.resources;});
     }
+    initRings(state);
     state._map=generateMap(state.seed,state.expandedAt,factor,state.geology,state.gridWidth===MAP_W);
     state._map.ecology=settings?.ecology;
     for(const system of state.galaxy.systems) for(const p of system.planets) delete p.resources.water;
@@ -204,6 +202,7 @@ export function canPlace(state: GameState, type: BuildingId, x: number, y: numbe
   const building = BUILDINGS[type];
   if (!building) return { ok: false, reason: '未知建筑' };
   if (!inBounds(x, y)) return { ok: false, reason: '超出星球边界' };
+  if(x%pitch(y,state.geology?.rings)) return {ok:false,reason:'未对齐当前纬圈'};
   if (state.tiles[key(x, y)]) return { ok: false, reason: '这里已经有建筑了' };
   const available = unlocked(state);
   if (!available.buildings.has(type)) return { ok: false, reason: `尚未解锁：${building.name}` };
@@ -282,6 +281,8 @@ export function place(state: GameState, type: BuildingId, x: number, y: number, 
   } else {
     tile = newMachine(type, x, y, type === 'miner' ? null : recipe);
   }
+  const step=pitch(y,state.geology?.rings);
+  if(step>1) tile.pitch=step;
   if(options.wide) tile.wide=true;
   if(tile.type!=='belt') tile.facing=options.dir ?? 1;
   state.tiles[key(x, y)] = tile;
@@ -441,7 +442,7 @@ export function changeBridge(s: GameState, t: BeltTile, action: 'add' | 'reverse
       s.kits.belt--;
     } else if (ids.some(id => (s.inv[id] ?? 0) < cost[id]!)) return {ok:false,reason:'传送带材料不足'};
     if(!s.kits) for (const id of ids) s.inv[id] = s.inv[id]! - cost[id]!;
-    t.bridge = { type:'belt', elevated:true, x:t.x, y:t.y, dir:(t.dir + 1) % 4 as Direction, items:[] };
+    t.bridge = { type:'belt', elevated:true, pitch:t.pitch, x:t.x, y:t.y, dir:(t.dir + 1) % 4 as Direction, items:[] };
   } else if (action === 'reverse' && t.bridge) {
     t.bridge.dir = (t.bridge.dir + 2) % 4 as Direction;
   } else if (action === 'remove' && t.bridge) {
@@ -534,7 +535,7 @@ function updateBelts(state: GameState, dt: number): void {
       }
       const front = belt.items[frontIndex];
       if (front.p < 1 - 1e-9) break;
-      const nextPosition = neighbor(belt.x, belt.y, belt.dir);
+      const nextPosition = neighbor(belt.x, belt.y, belt.dir,state.geology?.rings);
       let accepted = false;
       if (nextPosition) {
         const cell = state.tiles[key(nextPosition.x, nextPosition.y)];
@@ -869,6 +870,15 @@ export function loadFromJSON(text: string): LoadResult {
       if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: '存档建筑坐标无效' };
       value.x = x;
       value.y = y;
+    }
+    const tile=state.tiles[tileKey];
+    const step=pitch(tile.y,state.geology?.rings);
+    if(tile.x%step) return {ok:false,reason:'存档建筑未对齐纬圈'};
+    const layers=tile.type==='belt'?[tile,...tile.bridge?[tile.bridge]:[],...Array.isArray(tile.decks)?tile.decks:[]]:[tile];
+    for(const layer of layers) {
+      if(!isRecord(layer)) return {ok:false,reason:'存档建筑数据无效'};
+      if(step>1) layer.pitch=step;
+      else delete layer.pitch;
     }
   }
   return { ok: true, state };

@@ -1,3 +1,4 @@
+import {pitch,snapColumn} from '../game/rings';
 import {biosphere} from './biome';
 import {textureUrl} from '../platform/resources';
 import type {GeneratedMap} from '../game/types';
@@ -501,14 +502,12 @@ export class Stage {
       tiles.forEach((t) => {
         const p = tilePoint(t.x, t.y, 0.08);
         const q = tileQuat(t.x, t.y);
-        const lat = Math.abs((t.y + 0.5) / MAP_H - 0.5) * Math.PI;
-        const sx = Math.max(0.42, Math.cos(lat));
         const hsh = Math.abs(Math.sin(t.x * 127.1 + t.y * 311.7) * 43758.5453) % 1;
         dummyOre.position.set(p[0], p[1], p[2]);
         dummyOre.quaternion.set(q[0], q[1], q[2], q[3]);
         dummyOre.rotateY(((hsh * 4) | 0) * (Math.PI / 2) + (hsh - 0.5) * 0.3);
         const sc = 0.57 + hsh * 0.08;
-        dummyOre.scale.set(sx * sc, sc, sc);
+        dummyOre.scale.setScalar(sc);
         dummyOre.updateMatrix();
         mats.push(dummyOre.matrix.clone());
         centres.push(new THREE.Vector3(p[0], p[1], p[2]));
@@ -523,24 +522,42 @@ export class Stage {
     // ---------- 3) build grid overlay (lat/lon lines), hidden unless placing a building ----------
     // Pixel-width grid on the spherical surface, antialiased at each zoom level.
     const gg=new THREE.SphereGeometry(R+0.36,192,128);
+    const spacing=Array.from({length:MAP_H},(_,i)=>pitch(i,map.rings));
     const gm=new THREE.ShaderMaterial({
+      uniforms:{spacing:{value:spacing}},
       transparent:true,depthWrite:false,
       vertexShader:`varying vec3 v;
         void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
       fragmentShader:`varying vec3 v;
-        float line(vec2 p,vec2 fw,float stride,float width) {
-          vec2 d=abs(fract(p/stride+.5)-.5)*stride/fw;
-          return 1.-smoothstep(width-.48,width+.48,min(d.x,d.y));
+        uniform float spacing[${MAP_H}];
+        float stripe(float x,float pixel,float gap,float width) {
+          float d=abs(fract(x/gap+.5)-.5)*gap;
+          return (1.-smoothstep(width-.46,width+.46,d/pixel))*(1.-smoothstep(.24,.62,pixel/gap));
+        }
+        float grid(float x,float pixel,float cells) {
+          float result=stripe(x,pixel,1.,.45)*.34;
+          if(cells>=10.) result=max(result,stripe(x,pixel,5.,.72)*.56);
+          if(cells>=20.) result=max(result,stripe(x,pixel,10.,1.08)*.75);
+          return result;
         }
         void main(){
           vec3 n=normalize(v);
-          vec2 p=vec2(atan(n.z,n.x)*${MAP_W}.0/6.2831853,acos(clamp(n.y,-1.,1.))*${MAP_H}.0/3.14159265);
-          p-=vec2(.5);
-          vec2 fw=max(fwidth(p),vec2(.0001));
-          float a=line(p,fw,1.,.43)*.28*(1.-smoothstep(.14,.45,max(fw.x,fw.y)));
-          float b=line(p,fw,5.,.68)*.52;
-          float c=line(p,fw,10.,1.12)*.72;
-          gl_FragColor=vec4(mix(vec3(.55,.83,.94),vec3(.84,1.,.95),c),max(a,max(b,c)));
+          float y=atan(length(n.xz),n.y)*${MAP_H}.0/3.14159265-.5;
+          float x=mod(-atan(n.z,n.x)*${MAP_W}.0/6.2831853-.5,${MAP_W}.0);
+          float row=clamp(y<79.5?floor(y):ceil(y),0.,${MAP_H-1}.);
+          float stepX=spacing[int(row)];
+          float dy=max(.00001,fwidth(y));
+          float dx=max(.00001,min(fwidth(x),fwidth(mod(x+160.,320.))));
+          float radial=grid(x/stepX,dx/stepX,320./stepX);
+          float ring=grid(y,dy,160.);
+          float edge=min(y,159.-y);
+          radial*=smoothstep(-.01,.01,edge);
+          float nearest=clamp(floor(y+.5),0.,159.);
+          float boundary=abs(spacing[int(max(0.,nearest-1.))]-spacing[int(min(159.,nearest+1.))]);
+          float major=boundary>0.?stripe(y,dy,1.,.76):0.;
+          float cap=1.-smoothstep(.0,.8,edge);
+          float alpha=max(radial,max(ring,max(major,cap*stripe(y,dy,1.,.94)*.85)));
+          gl_FragColor=vec4(mix(vec3(.55,.83,.94),vec3(.83,1.,.94),alpha),alpha);
         }`
     });
     this.gridOverlay = new THREE.Mesh(gg, gm); this.gridOverlay.visible = false; this.gridOverlay.renderOrder = 2;
@@ -603,7 +620,7 @@ export class Stage {
     const cleared=new Set(this.covered);
     for(const t of Object.values(state.tiles) as Tile[]) {
       const r=radius(t.type);
-      for(let i=-r;i<=r;i++) for(let j=-r;j<=r;j++) cleared.add(((t.x+i+MAP_W)%MAP_W)+','+(t.y+j));
+      for(let i=-r;i<=r;i++) for(let j=-r;j<=r;j++) cleared.add(((t.x+i*(t.pitch??1)+MAP_W)%MAP_W)+','+(t.y+j));
     }
     this.biome?.clearSites(cleared);
     this.updateOreLod(true);
@@ -1200,7 +1217,13 @@ export class Stage {
     const rc = new THREE.Raycaster(); rc.setFromCamera(ndc, this.camera);
     const o = rc.ray.origin, d = rc.ray.direction;
     const hit = raySpherePick([o.x, o.y, o.z], [d.x, d.y, d.z]);
-    return hit ? { x: SX(hit.x), y: hit.y } : null;
+    if(!hit) return null;
+    const rings=this.deposits?.rings;
+    if(pitch(hit.y,rings)===1) return {x:SX(hit.x),y:hit.y};
+    const pos=rc.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(),SPHERE_RADIUS),new THREE.Vector3());
+    if(!pos) return null;
+    const gridX=-Math.atan2(pos.z,pos.x)*MAP_W/(2*Math.PI)-.5;
+    return {x:snapColumn(gridX,hit.y,rings),y:hit.y};
   }
   projectDir(x: number, y: number, alt = 0): { px: number; py: number; visible: boolean } {
     const p = tilePoint(x, y, alt);
