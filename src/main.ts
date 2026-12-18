@@ -7,6 +7,8 @@ import { goal,burn,refuel,fuelMJ,deliver,loadFuelChamber,unloadFuelChamber,loadB
 import {solarEfficiency} from './game/astronomy';
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
+import './music/music.css';
+import { Music } from './music/player';
 import './console.css';
 import './engineer.css';
 import './flight.css';
@@ -53,7 +55,8 @@ async function boot() {
   const stage = new Stage(canvas);
   const adapter = await getAdapter();
   const save = new SaveService(adapter);
-  const outcome = await save.load();
+  const music = new Music(adapter);
+  const [outcome] = await Promise.all([save.load(), music.init()]);
   let saveSlots = await save.listSlots();
   if (outcome.suspended) save.suspended = true;
   let state: GameState = outcome.state ?? newGame();
@@ -154,7 +157,7 @@ async function boot() {
     const run = () => onAction(action, id, value);
     if (['start-new-confirm','start-load-slot','select-save-slot','save-now','import-text','reset-game','start-export'].includes(action)) void withSaveLock(run);
     else void run();
-  }, file => { void withSaveLock(() => onFile(file)); });
+  }, file => { void withSaveLock(() => onFile(file)); }, music);
   const joystick = new Joystick(uiRoot.querySelector('#joy') as HTMLElement, uiRoot.querySelector('#joy-base') as HTMLElement, uiRoot.querySelector('#joy-knob') as HTMLElement);
   const controls = new FlightControls(uiRoot);
   type Cell = { x:number; y:number };
@@ -463,6 +466,7 @@ async function boot() {
   }
 
   function applyLoaded(newState: GameState, view?: SaveView) {
+    music.reset();
     const fresh=!view && !newState.gridWidth && !newState.stats?.placed;
     workshop(newState);
     expandWorld(newState,view,fresh);
@@ -970,11 +974,13 @@ async function boot() {
         const nm = (ITEMS as Record<string, { name: string }>)[ev.id]?.name || ev.id;
         ui.toast('背包合成完成：' + nm, 'good');
       } else if (ev.kind === 'launch') {
+        if (state.dyson.sails <= SAIL_GOAL) music.launch();
         stage.spawnLaunch(ev.x, ev.y);
         try { if (navigator.vibrate) navigator.vibrate(4); } catch { /* */ }
       } else if (ev.kind === 'power') {
         if (state.time - lastPowerToast > 12) { lastPowerToast = state.time; ui.toast('⚡ 电力不足：增加风机或光伏', 'warn'); }
       } else if (ev.kind === 'victory') {
+        music.victory();
         if (!victoryShown || state.project?.panels===goal.panels) { victoryShown = true; ui.openPanel('victory'); }
       }
     }
@@ -991,8 +997,19 @@ async function boot() {
   },resourceCode,()=>ui.startVisible);
   function paused(): boolean { return ui.startVisible || updater.open || ui.panel === 'save' || ui.panel === 'help' || ui.panel === 'victory'; }
   let stellar: StellarScene | undefined;
+  let nextMix = 0;
   function frame(now: number) {
     raf = requestAnimationFrame(frame);
+    if (now >= nextMix) {
+      nextMix = now + 200;
+      music.update({
+        title: ui.startVisible, atlas: ui.panel === 'atlas' || ui.startVisible && !!ui.previewGalaxy,
+        orbit: stage.botAlt > ATMOSPHERE_HEIGHT, dyson: stage.mode === 'dyson',
+        victory: ui.panel === 'victory', delivered: state.stats.delivered,
+        rockets: state.rocketsInFlight?.length ?? 0,
+      }, updater.open || ui.panel === 'save' || ui.panel === 'help' || ui.panel === 'tech');
+      if (ui.panel === 'menu') ui.updateMusic();
+    }
     const dtReal = Math.min(0.1, Math.max(0, (now - lastT) / 1000)); lastT = now;
     if (ui.panel || ui.startVisible || stage.mode!=='planet' || demolition.active || updater.open) { controls.reset(); stage.bursting=false; }
     if (ui.startVisible || ui.panel==='atlas') {
@@ -1068,7 +1085,10 @@ async function boot() {
   window.addEventListener('beforeunload', persistNow);
   try {
     const { App } = await import('@capacitor/app');
-    App.addListener('appStateChange', ({ isActive }) => { if (!isActive) persistNow(); else { lastT = performance.now(); acc = 0; } });
+    App.addListener('appStateChange', ({ isActive }) => {
+      music.setAppActive(isActive);
+      if (!isActive) persistNow(); else { lastT = performance.now(); acc = 0; }
+    });
     App.addListener('backButton', () => {
       if(updater.open) {updater.close();return;}
       if(demolition.active) { demolition.close(); return; }

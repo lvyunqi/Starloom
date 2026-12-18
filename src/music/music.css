@@ -1,0 +1,20 @@
+.help a { color:var(--cyan); }
+.music-control {
+  display:flex; gap:12px; align-items:center; min-height:46px;
+  color:#bcd3e2; font-size:13px; font-variant-numeric:tabular-nums;
+}
+.music-control button {
+  display:flex; align-items:center; justify-content:center; gap:7px; padding:0 6px;
+  min-width:44px; min-height:44px; background:none; border:none; font-size:13px;
+}
+.music-control button[aria-pressed=true] { color:#ffd796; }
+.music-control button[aria-pressed=false] .sound-on,
+.music-control button[aria-pressed=true] .sound-off { display:none; }
+.music-control svg { width:20px; height:20px; }
+.music-control input { flex:1; min-width:50px; height:40px; margin:0; accent-color:#ffc572; touch-action:none; }
+.music-control output { width:38px; text-align:right; }
+.start-layout .music-control {
+  position:absolute; top:calc(var(--sat) + 10px); right:calc(max(14px,var(--sar)) + 6px);
+  border-radius:50%; background:#07111d80; border:1px solid #b2d8ff3b; min-height:0;
+}
+@media (max-width:480px) { .music-control { gap:6px; } }

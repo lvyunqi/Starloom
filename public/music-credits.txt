@@ -1,0 +1,24 @@
+星茧 Starloom · 背景音乐采样署名
+
+原创曲目：《启明晨线》《轨道织机》《百帆点星》《霜冥以外》
+旋律、编曲、电子合成、混音与母带均为本项目制作。
+
+钢琴采样
+Salamander Grand Piano V2 by Alexander Holm
+CC BY 3.0
+https://creativecommons.org/licenses/by/3.0/
+https://github.com/Tonejs/audio/tree/master/salamander
+许可说明与录音信息
+https://github.com/Tonejs/audio/blob/master/salamander/README
+
+管弦乐采样
+Versilian Studios Chamber Orchestra 2 Community Edition
+Recorded by Sam Gossner and Simon Dalzell.
+Sample cutting by Elan Hickler / Soundemote.
+CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e
+
+所有采样都经过剪辑、移调、滤波、包络、动态处理和立体声混音。
+本项目参考《戴森球计划》公开预告片的音乐氛围，未使用其音频、旋律或录音。
+https://store.steampowered.com/app/1366540/Dyson_Sphere_Program/
