@@ -19,7 +19,14 @@ export type MachineType = 'miner' | 'pump' | 'smelter' | 'assembler' | 'lab' | '
 export type TechId = IndustryStage
   | 'assembly' | 'matrix_lab' | 'energy_matrix' | 'structure_matrix'
   | 'silicon' | 'info_matrix' | 'dyson_theory' | 'sail_boost'
-  | 'jetpack' | 'ion_drive' | 'solar_wing' | 'industrial_2' | 'industrial_3';
+  | 'jetpack' | 'ion_drive' | 'solar_wing' | 'industrial_2' | 'industrial_3'
+  | 'exoskeleton' | 'mobility_2' | 'mobility_3'
+  | 'battery_engineering' | 'carbon_materials'
+  | 'electronics' | 'processor_design' | 'photonics' | 'propulsion'
+  | 'fusion_reactor' | 'magnetic_confinement' | 'fusion_propulsion'
+  | 'gravity_optics' | 'phase_navigation' | 'warp_engineering' | 'spacetime_matrix'
+  | 'orbital_frame' | 'orbital_nodes' | 'solar_collection' | 'launch_vehicle'
+  | 'logistics_2' | 'logistics_3';
 export type Direction = 0 | 1 | 2 | 3;
 import type { Galaxy, WorldSettings } from './galaxy.js';
 
@@ -161,6 +168,7 @@ export type GameEvent =
 
 export interface ResearchState {
   id: TechId;
+  legacyBundle?: boolean;
   remaining: number;
   total: number;
 }
@@ -192,6 +200,7 @@ export interface GameState {
   time: number;
   inv: Inventory;
   tiles: Record<string, Tile>;
+  researchVersion?: number;
   done: TechId[];
   active: ResearchState | null;
   dyson: { sails: number };

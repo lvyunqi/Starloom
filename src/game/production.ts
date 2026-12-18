@@ -1,6 +1,6 @@
 import {onShore} from './coast';
 import { harvest } from './mining';
-import { ITEMS, MACHINE_OUT_CAP, MAP_W, RECIPES } from './data';
+import { INDUSTRY_RECIPE_TIER, ITEMS, MACHINE_OUT_CAP, MAP_W, RECIPES } from './data';
 import type { GameState, GeneratedMap, Inventory, ItemId, MachineTile } from './types';
 
 type Flow = 'made' | 'used' | 'stored';
@@ -61,6 +61,7 @@ export function machineStatus(t: MachineTile, map: GeneratedMap, eff: number) {
     if (r) for (const id in r.out) size += r.out[id as ItemId] ?? 0;
     if (size > MACHINE_OUT_CAP) return 'full';
   }
+  if (t.recipe && (t.tier??1)<(INDUSTRY_RECIPE_TIER[t.recipe]??1)) return 'tier';
   if (eff <= 0) return 'power';
   if (t.type === 'ejector' && !t.inbuf.solar_sail) return 'missing';
   if (r) for (const key in r.in) {
@@ -73,6 +74,7 @@ export function machineStatus(t: MachineTile, map: GeneratedMap, eff: number) {
 export function diagnose(t: MachineTile, map: GeneratedMap, eff: number) {
   const code = machineStatus(t, map, eff);
   switch (code) {
+    case 'tier': return {code,label:'设备等级不足',hint:'升级设备后恢复生产'};
     case 'dry': return {code,label:'取水口离岸',hint:'将吸水管转向相邻水域'};
     case 'depleted': return {code,label:'矿脉已耗尽',hint:'查看星图，迁移采矿机至新矿点'};
     case 'noOre': return { code, label: '没有矿脉', hint: '旋转采矿机使扇区覆盖矿脉' };

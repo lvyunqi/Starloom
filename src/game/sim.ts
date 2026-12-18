@@ -2,7 +2,7 @@
 import {
   BELT_GAP,
   BELT_SPEED,
-  INDUSTRY_RATE,
+  INDUSTRY_RATE, upgradeTech,
   INDUSTRY_POWER,
   INDUSTRY_RECIPE_TIER,
   INDUSTRY_UPGRADE_COST,
@@ -81,6 +81,7 @@ export function neighbor(x: number, y: number, dir: number,rings?:Rings): Neighb
 
 export function getMap(state: GameState): GeneratedMap {
   if (!state._map) {
+    migrateResearch(state);
     const settings=state.world;
     const factor=Math.min(3,Math.max(.25,settings?.resourceMultiplier??1));
     const galaxy=generateGalaxy(state.seed, settings);
@@ -116,6 +117,7 @@ export function newGame(seed = 20261216, world: Partial<WorldSettings> = {}): Ga
     time: 0,
     inv: { ...START_INV },
     tiles: {},
+    researchVersion: 2,
     done: [],
     active: null,
     dyson: { sails: 0 },
@@ -129,6 +131,24 @@ export function newGame(seed = 20261216, world: Partial<WorldSettings> = {}): Ga
     type: 'depot', x: START_X, y: START_Y, count: 0, pulse: 0,
   };
   return state;
+}
+
+// 1.20 bundled whole recipe families into a single research payment.
+const legacyUnlocks:Partial<Record<TechId,TechId[]>>={
+  chemistry:['carbon_materials','battery_engineering'],
+  precision:['electronics','processor_design','photonics','propulsion'],
+  fusion:['fusion_reactor','magnetic_confinement','fusion_propulsion'],
+  curvature:['gravity_optics','phase_navigation','warp_engineering','spacetime_matrix'],
+  orbital:['orbital_frame','orbital_nodes','solar_collection','launch_vehicle'],
+  industrial_2:['logistics_2'], industrial_3:['logistics_3']
+};
+function migrateResearch(s:GameState) {
+  if(s.researchVersion===2)return;
+  const known=new Set(s.done);
+  for(const id of s.done)for(const child of legacyUnlocks[id]??[])known.add(child);
+  if(s.active && legacyUnlocks[s.active.id])s.active.legacyBundle=true;
+  s.done=[...known];
+  s.researchVersion=2;
 }
 
 // Unlocks and research
@@ -181,6 +201,9 @@ function completeResearch(state: GameState): void {
   const active = state.active;
   if (!active) return;
   state.done.push(active.id);
+  if(active.legacyBundle)for(const id of legacyUnlocks[active.id]??[]){
+    if(!state.done.includes(id))state.done.push(id);
+  }
   state.active = null;
   state.events.push({ kind: 'tech', id: active.id });
 }
@@ -225,6 +248,7 @@ export function newMachine(type: MachineType, x: number, y: number, recipe: Reci
 }
 
 export function upgradeIndustry(state: GameState, tile: Tile, sorterIndex?: number): OperationResult {
+  const logisticsTarget=sorterIndex!==undefined||tile.type==='belt';
   let target: BeltTile | MachineTile | Sorter;
   if (sorterIndex !== undefined) {
     const sorter = state.sorters?.[sorterIndex];
@@ -239,7 +263,7 @@ export function upgradeIndustry(state: GameState, tile: Tile, sorterIndex?: numb
   const tier = target.tier ?? 1;
   if (tier >= 3) return { ok: false, reason: '已达到 III 级' };
   const next = (tier + 1) as 2 | 3;
-  const tech: TechId = next === 2 ? 'industrial_2' : 'industrial_3';
+  const tech=upgradeTech(logisticsTarget,next);
   if (!state.done.includes(tech)) {
     const techName = TECHS.find(entry => entry.id === tech)?.name ?? tech;
     return { ok: false, reason: `需先研究「${techName}」` };
@@ -263,7 +287,7 @@ export function place(state: GameState, type: BuildingId, x: number, y: number, 
   let recipe = options.recipe ?? null;
   if (recipe) {
     const recipeDef = RECIPES[recipe];
-    if (!recipeDef || recipeDef.building !== type || !unlocked(state).recipes.has(recipe)) recipe = null;
+    if (INDUSTRY_RECIPE_TIER[recipe] || !recipeDef || recipeDef.building !== type || !unlocked(state).recipes.has(recipe)) recipe = null;
   }
   const cost = BUILDINGS[type].cost;
   if(state.kits) state.kits[type]!--;
@@ -758,7 +782,7 @@ export function handcraftInfo(state: GameState, id: ItemId): { unlocked: boolean
   const rec = HAND_RECIPES.find((r) => r.id === id);
   if (!rec) return null;
   const need = rec.need ?? [];
-  const okHech = need.every((n) => state.done.includes(n));
+  const okHech = !Object.hasOwn(INDUSTRY_RECIPE_TIER,id) && need.every((n) => state.done.includes(n));
   const have = Object.entries(rec.in).every(([k, n]) => (state.inv[k as ItemId] ?? 0) >= (n as number));
   return { unlocked: okHech, have, time: rec.time, in: rec.in, need };
 }

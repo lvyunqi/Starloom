@@ -130,7 +130,13 @@ export const TECHS: Tech[] = [
     unlocks: { effect: 'flight_3' } },
   ...(Object.keys(stages) as IndustryStage[]).map((id,i)=>({
     id,name:stages[id][0],tag:'深空',time:30+i*10,cost:costs[id],desc:stages[id][1],
-    unlocks:{recipes:batches.filter(([,r])=>r.stage===id).map(([k])=>k)}
+    unlocks:{recipes:( {
+      chemistry:['titanium','naphtha','hydrogen','acid','diamond'],
+      precision:['motor','alloy','ceramic','nanotube','radiator'],
+      fusion:['deuterium'],
+      curvature:['interferometer','exotic','bus'],
+      orbital:['truss','membrane'],
+    } as Record<IndustryStage,Product[]>)[id]}
   })),
 ];
 TECHS.push(
@@ -140,15 +146,57 @@ TECHS.push(
     desc:'解锁 III 级基础设备。设备产能提升至 I 级的 2.25 倍，耗电同步增加；升级需要高阶合金、处理器和金刚石。',unlocks:{effect:'industry_3'} },
 );
 
+const specialtyTechs:Tech[]=[
+  {id:'exoskeleton',name:'伺服外骨骼',tag:'工程师',time:18,cost:{iron_ingot:18,gear:8,circuit:6},desc:'为机甲关节增加力矩补偿，步行速度提高到 21 m/s。',unlocks:{effect:'mobility_1'}},
+  {id:'mobility_2',name:'惯性补偿',tag:'工程师',time:28,cost:{blue_matrix:12,steel:10,coil:8},desc:'升级机甲姿态控制与转向响应，步行速度提高到 24 m/s。',unlocks:{effect:'mobility_2'}},
+  {id:'mobility_3',name:'矢量步态',tag:'工程师',time:38,cost:{yellow_matrix:16,alloy:8,processor:4},desc:'用并行预测控制步态，步行速度提高到 28 m/s。',unlocks:{effect:'mobility_3'}},
+  {id:'battery_engineering',name:'便携储能',tag:'能源',time:26,cost:{red_matrix:12,steel:8,circuit:8},desc:'解锁 300 MJ 空电池、充电配方和可输送的满电电池。',unlocks:{recipes:['battery_pack','battery_charge']}},
+  {id:'carbon_materials',name:'碳基复材',tag:'材料',time:26,cost:{red_matrix:12,graphite:10,naphtha:6},desc:'解锁碳纤维、工程树脂与燃料芯，为精密设备和推进器提供轻质材料。',unlocks:{recipes:['carbon','polymer','fuel']}},
+  {id:'electronics',name:'半导体制程',tag:'电子',time:30,cost:{yellow_matrix:12,silicon:10,circuit:12},desc:'解锁精制晶片与逻辑芯片生产，建立处理器产业链的前置工序。',unlocks:{recipes:['wafer','chip']}},
+  {id:'processor_design',name:'并行计算',tag:'电子',time:38,cost:{yellow_matrix:16,wafer:8,circuit:16},desc:'解锁并行处理器和高压电容，支撑机甲、传送和聚变控制系统。',unlocks:{recipes:['processor','capacitor']}},
+  {id:'photonics',name:'光子学',tag:'光学',time:32,cost:{yellow_matrix:14,glass:16,polymer:8},desc:'解锁光纤与准直镜，建立深空测量和曲率导航所需的光学链。',unlocks:{recipes:['fiber','optics']}},
+  {id:'propulsion',name:'高效电机与喷口',tag:'机动',time:34,cost:{yellow_matrix:16,motor:10,ceramic:8},desc:'解锁涡轮与矢量喷口，提升个人飞行和星际推进的基础组件。',unlocks:{recipes:['turbine', 'thruster']}},
+  {id:'fusion_reactor',name:'聚变燃料循环',tag:'能源',time:38,cost:{purple_matrix:16,titanium:12,hydrogen:12},desc:'解锁超导线圈、谐振腔和等离子芯，打通聚变能源的燃料与磁体工艺。',unlocks:{recipes:['supercoil','plasma','resonator']}},
+  {id:'magnetic_confinement',name:'磁约束工程',tag:'能源',time:44,cost:{purple_matrix:20,supercoil:8,capacitor:6},desc:'解锁磁约束环。高能等离子必须被超导磁场稳定约束，才能进一步制造聚变燃料棒。',unlocks:{recipes:['containment']}},
+  {id:'fusion_propulsion',name:'聚变推进总成',tag:'机动',time:48,cost:{purple_matrix:24,containment:4,thruster:8,alloy:12},desc:'解锁聚变棒与聚变引擎，形成星际航行与深空探测的推进闭环。',unlocks:{recipes:['rod','drive']}},
+  {id:'gravity_optics',name:'引力光学',tag:'深空',time:44,cost:{purple_matrix:18,interferometer:6,processor:8},desc:'将奇异凝聚体、谐振腔和磁约束环装配成引力透镜。',unlocks:{recipes:['lens']}},
+  {id:'phase_navigation',name:'相位导航',tag:'深空',time:48,cost:{purple_matrix:20,lens:4,interferometer:6},desc:'解锁相位阵列，测量星际航路中的时空偏移。',unlocks:{recipes:['phase']}},
+  {id:'warp_engineering',name:'曲率引擎',tag:'深空',time:54,cost:{purple_matrix:24,phase:6,lens:6,processor:10},desc:'解锁曲率芯制造。引力透镜、相位阵列和处理器共同稳定曲率泡。',unlocks:{recipes:['warp']}},
+  {id:'spacetime_matrix',name:'时空矩阵',tag:'深空',time:58,cost:{purple_matrix:28,lens:8,phase:8},desc:'解锁时空矩阵，为恒星级结构控制提供更高阶研究数据。',unlocks:{recipes:['green_matrix']}},
+  {id:'orbital_frame',name:'轨道结构工程',tag:'恒星工程',time:46,cost:{green_matrix:12,alloy:18,carbon:16},desc:'解锁轨道锚和光电薄片，将轻质复材和钛合金转化为可承载的恒星结构。',unlocks:{recipes:['anchor','cell']}},
+  {id:'orbital_nodes',name:'恒星控制网',tag:'恒星工程',time:52,cost:{green_matrix:16,anchor:8,containment:8},desc:'解锁控制节点，为分布式轨道结构提供定位与同步。',unlocks:{recipes:['node']}},
+  {id:'solar_collection',name:'集光阵列',tag:'能源',time:48,cost:{green_matrix:16,solar_sail:12,fiber:10},desc:'解锁集光板装配，用反射薄膜、桁架和光电薄片构建高效恒星采能单元。',unlocks:{recipes:['panel']}},
+  {id:'launch_vehicle',name:'行星际运载器',tag:'恒星工程',time:64,cost:{green_matrix:24,drive:8,rod:12,node:6},desc:'解锁运载火箭。将整流罩、控制节点、聚变引擎和聚变燃料组合为恒星工程载具。',unlocks:{recipes:['fairing','rocket']}},
+  {id:'logistics_2',name:'高速物流',tag:'建造',time:38,cost:{yellow_matrix:18,steel:20,circuit:16,gear:16},desc:'解锁 II 级传送带与分拣器升级，提升运输速度。',unlocks:{effect:'logistics_2'}},
+  {id:'logistics_3',name:'相位物流',tag:'建造',time:56,cost:{purple_matrix:24,alloy:20,processor:14,warp:4},desc:'解锁 III 级传送带与分拣器升级，以高阶控制和曲率材料降低物流延迟。',unlocks:{effect:'logistics_3'}},
+];
+TECHS.push(...specialtyTechs);
+
 export const TECH_REQUIRES: Record<TechId, TechId[]> = {
-  chemistry:['silicon'],precision:['chemistry','structure_matrix'],fusion:['precision','info_matrix','ion_drive'],
-  curvature:['fusion'],orbital:['curvature','dyson_theory'],
+  chemistry:['industrial_2'],precision:['chemistry','structure_matrix','carbon_materials'],fusion:['industrial_3','ion_drive'],
+  curvature:['fusion_propulsion','dyson_theory'],orbital:['spacetime_matrix','dyson_theory'],
   assembly: [], matrix_lab: ['assembly'], energy_matrix: ['matrix_lab'],
   structure_matrix: ['energy_matrix'], silicon: ['energy_matrix'],
   info_matrix: ['structure_matrix', 'silicon'], dyson_theory: ['info_matrix'], sail_boost: ['dyson_theory'],
-  jetpack: ['assembly'], ion_drive: ['jetpack', 'matrix_lab'], solar_wing: ['ion_drive', 'dyson_theory'],
-  industrial_2:['structure_matrix','info_matrix'],industrial_3:['industrial_2','fusion'],
+  jetpack: ['assembly','mobility_2'], ion_drive: ['jetpack', 'matrix_lab','propulsion'], solar_wing: ['ion_drive', 'dyson_theory','mobility_3'],
+  industrial_2:['structure_matrix','info_matrix'],industrial_3:['processor_design'],
+  exoskeleton:['assembly'],mobility_2:['exoskeleton','energy_matrix'],mobility_3:['mobility_2','precision','processor_design'],
+  battery_engineering:['chemistry'],carbon_materials:['chemistry'],
+  electronics:['precision'],processor_design:['electronics'],photonics:['precision','carbon_materials'],propulsion:['processor_design','photonics'],
+  fusion_reactor:['fusion'],magnetic_confinement:['fusion_reactor','processor_design'],fusion_propulsion:['magnetic_confinement','propulsion'],
+  gravity_optics:['curvature'],phase_navigation:['gravity_optics'],warp_engineering:['phase_navigation'],spacetime_matrix:['warp_engineering'],
+  orbital_frame:['orbital'],orbital_nodes:['orbital_frame'],solar_collection:['orbital_frame','dyson_theory'],
+  launch_vehicle:['orbital_nodes','solar_collection','fusion_propulsion'],
+  logistics_2:['structure_matrix','industrial_2'],logistics_3:['logistics_2','orbital'],
 };
+
+// Stable topological order keeps prerequisite costs manufacturable before each
+// research node is presented, including cross-branch unlocks.
+for(let i=0;i<TECHS.length;i++){
+  const ready=TECHS.findIndex((t,index)=>index>=i&&TECH_REQUIRES[t.id].every(id=>TECHS.slice(0,i).some(done=>done.id===id)));
+  if(ready<0) throw new Error('Tech dependency cycle or missing prerequisite');
+  if(ready!==i) TECHS.splice(i,0,...TECHS.splice(ready,1));
+}
 
 /** Basic machine and logistics upgrade costs per step. Base formulas remain unchanged. */
 export const INDUSTRY_UPGRADE_COST: Record<2|3, Partial<Record<ItemId,number>>> = {
@@ -171,7 +219,13 @@ export const FLIGHT_TIERS = [
 export function flightTier(done:readonly string[]) {
   return done.includes('solar_wing')?3:done.includes('ion_drive')?2:done.includes('jetpack')?1:0;
 }
+export function upgradeTech(logistics:boolean,next:number):TechId {
+  return logistics ? (next===2?'logistics_2':'logistics_3') : (next===2?'industrial_2':'industrial_3');
+}
 export const WALK_SPEED = 19;
+export function walkSpeed(done:readonly string[]) {
+  return done.includes('mobility_3')?28:done.includes('mobility_2')?24:done.includes('exoskeleton')?21:WALK_SPEED;
+}
 
 /** Backpack handcrafting: turn raw ore into parts anytime, anywhere. (id = result item id) */
 export interface HandRecipe { id: ItemId; name: string; time: number; in: Partial<Record<ItemId, number>>; out: number; need?: TechId[] }
@@ -191,7 +245,8 @@ export const HAND_RECIPES: HandRecipe[] = [
   { id: 'yellow_matrix', name: '结构矩阵', time: 3.0, in: { gear: 2, steel: 1 }, out: 1, need: ['structure_matrix'] },
   { id: 'purple_matrix', name: '信息矩阵', time: 3.2, in: { circuit: 2, silicon: 1 }, out: 1, need: ['info_matrix'] },
   { id: 'solar_sail',   name: '太阳帆', time: 3.2, in: { circuit: 1, steel: 1, glass: 1 }, out: 1, need: ['dyson_theory'] },
-  ...batches.map(([id,r])=>({id,name:r.name,time:r.time,in:r.in,out:1,need:[r.stage]})),
+  // Keep old queue entries refundable. New industrial jobs require a machine.
+  ...batches.map(([id,r])=>({id,name:r.name,time:r.time,in:r.in,out:1,need:[TECHS.find(t=>t.unlocks.recipes?.includes(id))!.id]})),
 ];
 
 export const RECIPE_BY_BUILDING: Partial<Record<'smelter' | 'assembler' | 'lab', RecipeId[]>> = {

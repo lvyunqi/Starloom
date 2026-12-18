@@ -1,4 +1,4 @@
-import { BUILDINGS, HAND_RECIPES, TECHS } from './data';
+import { BUILDINGS, HAND_RECIPES, TECHS, INDUSTRY_RECIPE_TIER } from './data';
 import type { GameState, Inventory, ItemId, Kit, StorageTile } from './types';
 
 export const BAG=40, STACK=100, BOX=24;
@@ -49,6 +49,7 @@ function formula(id:Kit|ItemId) {
   return HAND_RECIPES.find(r=>r.id===id);
 }
 export function enqueue(s:GameState,id:Kit|ItemId) {
+  if(Object.hasOwn(INDUSTRY_RECIPE_TIER,id)) return '此配方需要工业设备';
   const f=formula(id);
   if(!f||f.need?.some(t=>!s.done.includes(t))) return '科技尚未解锁';
   if((s.jobs?.length??0)>=64) return '制造队列已满';

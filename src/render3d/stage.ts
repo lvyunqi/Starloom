@@ -930,7 +930,7 @@ export class Stage {
   boosting = false;
   private walkCur = 0;
   static HOVER_ALT = 34;
-  static WALK_SPEED = WALK_SPEED;
+  walkSpeed = WALK_SPEED;
   flightCap(): number { return FLIGHT_TIERS[this.flightTier]?.speed ?? 0; }
   setFlightTier(tier: number): void {
     this.flightTier = Math.max(0, Math.min(FLIGHT_TIERS.length - 1, tier | 0));
@@ -980,7 +980,7 @@ export class Stage {
     return { right: r, up: u };
   }
   /** Move the robot along the surface (or through the air) in a world direction projected onto the tangent plane. */
-  moveBot(dirWorld: THREE.Vector3, dt: number, speed = Stage.WALK_SPEED, airborne = false): boolean {
+  moveBot(dirWorld: THREE.Vector3, dt: number, speed = this.walkSpeed, airborne = false): boolean {
     const p = this.surfacePoint(this.botFx, this.botFy); const up = p.clone().normalize();
     const tang = dirWorld.clone().addScaledVector(up, -dirWorld.dot(up));
     if (tang.lengthSq() < 1e-8) return false;
@@ -1061,7 +1061,7 @@ export class Stage {
       if (mag <= 0.08) this.walkCur = 0;
       if (mag > 0.08) {
         const dir = sb.right.clone().multiplyScalar(mx).addScaledVector(sb.up, my);
-        const targetSpd = Stage.WALK_SPEED * Math.min(1, mag);
+        const targetSpd = this.walkSpeed * Math.min(1, mag);
         this.walkCur += (targetSpd - this.walkCur) * Math.min(1, dt * 10);
         const spd = Math.max(0.01, this.walkCur);
         moved = this.moveBot(dir, dt, spd, false);

@@ -61,4 +61,16 @@ describe('industry equipment tiers', () => {
     expect(miner.tier).toBe(1);
     expect(s.inv.steel).toBe(2);
   });
+
+  it('puts conveyor and sorter tiers on the construction logistics branch',()=>{
+    const s=newGame();
+    expect(place(s,'belt',22,20,{dir:1}).ok).toBe(true);
+    const belt=Object.values(s.tiles).find(t=>t.type==='belt')!;
+    s.done.push('industrial_2');
+    s.inv.steel=4;s.inv.circuit=4;s.inv.coil=2;
+    expect(upgradeIndustry(s,belt).reason).toContain('高速物流');
+    s.done.push('logistics_2');
+    expect(upgradeIndustry(s,belt).ok).toBe(true);
+    expect(belt.tier).toBe(2);
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { newGame, tick, advance, drainEvents, handcraft, handcraftInfo, cancelHandcraft, HAND_RECIPES, FLIGHT_TIERS, TECHS, TECH_REQUIRES, WALK_SPEED, unlocked, place, loadEjector, getMap } from '../src/game/index';
+import { newGame, tick, advance, drainEvents, handcraft, handcraftInfo, cancelHandcraft, HAND_RECIPES, FLIGHT_TIERS, TECHS, TECH_REQUIRES, WALK_SPEED, walkSpeed, unlocked, place, loadEjector, getMap } from '../src/game/index';
 
 describe('handcraft (backpack)', () => {
   it('smelts ore into ingots for free while time passes', () => {
@@ -58,16 +58,21 @@ describe('handcraft (backpack)', () => {
 
 describe('flight progression techs', () => {
   it('has 3 tier techs with increasing caps and prerequisites', () => {
+    expect(TECHS.length).toBeGreaterThanOrEqual(40);
     expect(FLIGHT_TIERS.map(t => t.speed)).toEqual([22, 34, 56, 84]);
     expect(TECHS.filter(t => t.unlocks.effect?.startsWith('flight_')).map(t => t.id)).toEqual(['jetpack', 'ion_drive', 'solar_wing']);
-    expect(TECH_REQUIRES.jetpack).toContain('assembly');
+    expect(TECH_REQUIRES.jetpack).toContain('mobility_2');
     expect(TECH_REQUIRES.ion_drive).toContain('jetpack');
     expect(TECH_REQUIRES.solar_wing).toContain('ion_drive');
     expect(WALK_SPEED).toBeLessThan(FLIGHT_TIERS[1].speed);
+    expect(walkSpeed([])).toBe(19);
+    expect(walkSpeed(['exoskeleton'])).toBe(21);
+    expect(walkSpeed(['mobility_2'])).toBe(24);
+    expect(walkSpeed(['mobility_3'])).toBe(28);
   });
 
   it('researching jetpack unlocks flight tier 1 and consumes its cost', () => {
-    const s = newGame(); s.done = ['assembly'];
+    const s = newGame(); s.done = ['assembly','exoskeleton','energy_matrix','mobility_2'];
     Object.assign(s.inv, { iron_ingot: 500, copper_ingot: 500, circuit: 500, coil: 100, gear: 100 });
     // start research via the sim's normal state machine
     return import('../src/game/index').then(m => {
