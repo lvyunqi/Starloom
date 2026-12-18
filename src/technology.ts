@@ -13,17 +13,24 @@ const branches: {name:string;color:string;ids:TechId[]}[]=[
   {name:'聚变航行',color:'#c6a0ef',ids:['fusion','fusion_reactor','magnetic_confinement','fusion_propulsion','curvature','gravity_optics','phase_navigation','warp_engineering','spacetime_matrix']},
   {name:'恒星工程',color:'#eebf72',ids:['orbital','orbital_frame','orbital_nodes','launch_vehicle','solar_collection']}
 ];
-const upper=new Set<TechId>([...branches[1].ids,'battery_engineering','propulsion','solar_collection']);
-const lower=new Set<TechId>(['silicon','dyson_theory','sail_boost','logistics_2','logistics_3','photonics','industrial_3','gravity_optics','phase_navigation']);
-const pitch=176, laneHeight=96, height=320;
+// Allocate vertical space to independent branches. Each list follows the
+// production path, while horizontal depth comes from actual dependencies.
+const lanes:TechId[][]=[
+  ['jetpack','ion_drive','solar_wing','fusion_reactor','magnetic_confinement'],
+  ['exoskeleton','mobility_2','mobility_3','battery_engineering','propulsion','fusion','fusion_propulsion','gravity_optics','phase_navigation','warp_engineering'],
+  ['assembly','matrix_lab','energy_matrix','structure_matrix','info_matrix','industrial_2','chemistry','carbon_materials','precision','electronics','processor_design','curvature','spacetime_matrix','solar_collection'],
+  ['silicon','dyson_theory','sail_boost','photonics','industrial_3','orbital','orbital_frame','orbital_nodes','launch_vehicle'],
+  ['logistics_2','logistics_3']
+];
+const pitch=168,laneHeight=128,height=laneHeight*(lanes.length-1)+144;
 export const positions=new Map<TechId,{x:number;y:number;group:number}>();
-const columns=[new Set<number>(),new Set<number>(),new Set<number>()];
-for(const tech of TECHS){
-  const id=tech.id,group=branches.findIndex(b=>b.ids.includes(id));
-  const lane=upper.has(id)?0:lower.has(id)?2:1;
-  let x=Math.max(24,...TECH_REQUIRES[id].map(parent=>positions.get(parent)!.x+pitch));
+const columns=lanes.map(()=>new Set<number>());
+for(const {id} of TECHS){
+  const group=branches.findIndex(b=>b.ids.includes(id));
+  const lane=lanes.findIndex(row=>row.includes(id));
+  let x=Math.max(32,...TECH_REQUIRES[id].map(parent=>positions.get(parent)!.x+pitch));
   while(columns[lane].has(x))x+=pitch;
-  positions.set(id,{x,y:35+lane*laneHeight,group});
+  positions.set(id,{x,y:43+lane*laneHeight,group});
   columns[lane].add(x);
 }
 const width=Math.max(...Array.from(positions.values(),p=>p.x))+154;
@@ -33,9 +40,15 @@ function connection(parent:TechId,id:TechId,track:number){
   // Use the gaps between lanes for long connections so a line never
   // passes through an intermediate node.
   if(to.x-from.x===pitch)return 'M'+x+' '+y+' C'+(x+25)+' '+y+' '+(end-25)+' '+top+' '+end+' '+top;
-  const offset=track%5*4-8;
-  const aisle=y+(top<y||top===y&&y>height/2?-48:48)+offset;
-  return 'M'+x+' '+y+' H'+(x+21+offset)+' V'+aisle+' H'+(end-16+offset)+' V'+top+' H'+end;
+  const offset=(track%5-2)*6;
+  const sign=top<y||top===y&&y>height/2?-1:1;
+  const aisle=y+sign*laneHeight/2+offset;
+  const exit=x+19+offset*.45,enter=end-18+offset*.45,turn=Math.sign(top-aisle);
+  const r=7;
+  return `M${x} ${y} H${exit-r} Q${exit} ${y} ${exit} ${y+sign*r}
+    V${aisle-sign*r} Q${exit} ${aisle} ${exit+r} ${aisle}
+    H${enter-r} Q${enter} ${aisle} ${enter} ${aisle+turn*r}
+    V${top-turn*r} Q${enter} ${top} ${enter+r} ${top} H${end}`;
 }
 function emblem(t:Tech) {
   const building=t.unlocks.buildings?.[0];
@@ -134,7 +147,9 @@ export function bindResearch(root:HTMLElement){
   };
   rail.onlostpointercapture=rail.onpointercancel=rail.onpointerup=e=>{touches.delete(e.pointerId);};
   rail.addEventListener('click',e=>{if(dragged&&e.detail)e.stopPropagation();},true);
-  zoom(Math.max(.95,Math.min(1,rail.clientHeight/height)));
+  const visibleRows=rail.clientHeight>=550?5:3;
+  const span=(visibleRows-1)*laneHeight+58;
+  zoom(Math.max(.84,Math.min(1,(rail.clientHeight-12)/span)));
   rail.scrollTop=(rail.scrollHeight-rail.clientHeight)/2;
   const observer=new ResizeObserver(()=>{
     if(!rail.isConnected)observer.disconnect();
@@ -161,7 +176,12 @@ export function patchResearch(root:HTMLElement,s:GameState,selected:string|null,
     node.classList.toggle('related',TECH_REQUIRES[current.id].includes(id)||TECH_REQUIRES[id].includes(current.id));
     node.setAttribute('aria-pressed',String(current.id===id));
     node.querySelector('small')!.textContent=branches[positions.get(id)!.group].name+' · '+({done:'已完成',busy:'研究中',ready:'可研究',locked:TECH_REQUIRES[id].some(p=>!s.done.includes(p))?'待解锁':'待研究'})[state];
-    if(reveal&&current.id===id)node.scrollIntoView({block:'nearest',inline:'nearest'});
+    if(reveal&&current.id===id){
+      const viewport=root.querySelector('.lab-scroll')!.getBoundingClientRect();
+      const box=node.getBoundingClientRect();
+      if(box.left<viewport.left+6||box.right>viewport.right-6||box.top<viewport.top+6||box.bottom>viewport.bottom-6)
+        node.scrollIntoView({block:'center',inline:'center'});
+    }
   }
   for(const path of root.querySelectorAll<SVGPathElement>('[data-from]')){
     path.classList.toggle('lit',path.dataset.to===current.id||path.dataset.from===current.id);

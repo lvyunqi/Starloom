@@ -20,7 +20,7 @@
 #ui #speed b {color:#b9e6ed}
 #ui #speed .sp-bar {border-radius:0;background:#c8e3ef1a}
 #ui #speed .sp-bar i {border-radius:0;background:#a2d9e5}
-#ui .sheet.lab-tree {display:flex;flex-direction:column;width:min(1180px,96vw);max-width:none;height:min(580px,92dvh);max-height:92dvh;border:1px solid #baa07770;background:#080f18f7;box-shadow:0 20px 90px #000a;border-radius:2px;overflow:hidden}
+#ui .sheet.lab-tree {display:flex;flex-direction:column;width:min(1180px,96vw);max-width:none;height:min(780px,96dvh);max-height:96dvh;border:1px solid #baa07770;background:#080f18f7;box-shadow:0 20px 90px #000a;border-radius:2px;overflow:hidden}
 #ui .lab-tree .sheet-head {flex:0 0 auto;display:flex;align-items:center;gap:16px;border-bottom:1px solid #b99e6b55}
 #ui .lab-tree .sheet-head h2 {margin:0;color:#f1d5a8}
 #ui .lab-tree output {margin-left:auto;font-size:11px;font-variant-numeric:tabular-nums;color:#93b1c4}

@@ -82,9 +82,14 @@ try{
     const px=start.x+25,py=start.y+20;
     await page.mouse.move(px,py);
     await page.mouse.down();
-    await page.mouse.move(px-140,py,{steps:4});
+    const initialTop=await rail.evaluate(el=>el.scrollTop);
+    await page.mouse.move(px-140,py-65,{steps:4});
     await page.mouse.up();
     assert.ok(await rail.evaluate(el=>el.scrollLeft>100));
+    const limit=await rail.evaluate(el=>el.scrollHeight-el.clientHeight);
+    assert.ok(await rail.evaluate(el=>el.scrollTop)>=Math.min(limit,initialTop+55)-1);
+    await click('.lab-tools [aria-label="定位选中科技"]');
+    assert.ok(await rail.evaluate(el=>Math.abs(el.scrollTop-el.scrollHeight/2+el.clientHeight/2)<3));
     assert.equal(await page.locator('[data-tech=assembly]').getAttribute('aria-pressed'),'true');
     if(width<900){
       const cdp=await page.context().newCDPSession(page);

@@ -11,6 +11,9 @@ import {worldSurface} from '../src/render3d/launchShaders';
 describe('research branches and surface terminator',()=>{
   it('lays out forty research nodes without collisions and keeps prerequisites earlier',()=>{
     expect(TECHS).toHaveLength(40);
+    const rows=Array.from(new Set(Array.from(positions.values(),p=>p.y))).sort((a,b)=>a-b);
+    expect(rows.length).toBeGreaterThanOrEqual(5);
+    for(let i=1;i<rows.length;i++)expect(rows[i]-rows[i-1]).toBeGreaterThanOrEqual(120);
     for(let i=0;i<TECHS.length;i++){
       const pos=positions.get(TECHS[i].id)!;
       expect(pos.group).toBeGreaterThanOrEqual(0);
