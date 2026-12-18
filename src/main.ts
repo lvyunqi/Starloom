@@ -43,7 +43,6 @@ async function boot() {
   const canvas = document.getElementById('gl') as HTMLCanvasElement;
   const uiRoot = document.getElementById('ui') as HTMLElement;
   const stage = new Stage(canvas);
-  const mineralHUD=new MineralHUD(uiRoot);
   const adapter = await getAdapter();
   const save = new SaveService(adapter);
   const outcome = await save.load();
@@ -428,6 +427,8 @@ async function boot() {
     onHoverEnd: () => { hoverTile = null; },
     isPaintMode: () => (sorting || (!!buildMode && !bridging && !stack && (buildMode==='belt'||mode==='batch'||!!anchor))) && stage.mode==='planet',
   });
+  // UI builds its root markup in the constructor, so mount the HUD afterwards.
+  const mineralHUD=new MineralHUD(uiRoot);
 
   window.addEventListener('keydown', (e) => {
     if (ui.startVisible || e.repeat) return;
