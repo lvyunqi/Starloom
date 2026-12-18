@@ -978,7 +978,11 @@ export class Stage {
     this.flightSpeed = Math.hypot(this.velocity.east,this.velocity.north,this.velocity.up);
     this.flightPower = 0;
     this.orbit = orbit;
-    if (orbit) this.flightSpeed = orbitalProfile(this.ground).speed;
+    if (orbit) {
+      const profile=orbitalProfile(this.ground);
+      this.botAlt=profile.altitude;
+      this.flightSpeed=profile.speed;
+    }
     this.boosting = this.bursting = this.lifting = this.landDenied = false;
     this.botSmooth.set(0, 0, 0);
     this.camReady = false;

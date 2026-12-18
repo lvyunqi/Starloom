@@ -100,7 +100,18 @@ try {
   await tap('[data-action=close-panel]');
   await p.evaluate(()=>{
     const g=window.__starloom;
-    g.applyLoaded(structuredClone(g.state),structuredClone(g.getView()));
+    const game=structuredClone(g.state), view=structuredClone(g.getView());
+    for(const hours of [18,24,29]){
+      const other=structuredClone(game);
+      other.galaxy.systems[0].planets[0].rotationHours=hours;
+      g.applyLoaded(other,structuredClone(view));
+      const s=g.stage;
+      const initial=s.flightSpeed;
+      s.updateBot(.05,0,0);
+      if(Math.abs(2*Math.PI*(640+s.botAlt)/initial-25*hours)>.001 || s.flightSpeed!==initial)
+        throw Error('Wrong orbital speed after changing saves');
+    }
+    g.applyLoaded(game,view);
     g.state.time+=240;
     g.refreshUI();
   });

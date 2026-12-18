@@ -101,12 +101,16 @@ async function boot() {
     stage.cam.yaw = v.yaw; stage.cam.pitch = Math.min(stage.cam.maxPitch, Math.max(stage.cam.minPitch, v.pitch));
     stage.cam.dist = Math.min(stage.cam.maxDist, Math.max(stage.cam.minDist, v.dist));
   };
-  const rebuildTerrain = () => { stage.buildTerrain(getMap(state), state.world?.ecology??'varied'); stage.signature = ''; };
+  const rebuildTerrain = () => {
+    // Restoring an orbit needs the loaded planet's rotation before the first frame.
+    stage.setGround(state);
+    stage.buildTerrain(getMap(state), state.world?.ecology??'varied');
+    stage.signature = '';
+  };
 
   rebuildTerrain();
   syncFlightTier();
   if (outcome.view) { applyView(outcome.view); if (typeof (outcome.view as any).bx === 'number') { stage.setBot((outcome.view as any).bx, (outcome.view as any).by); } else { stage.cam.yaw = 0; } }
-  stage.setGround(state);
 
   // ---------- helpers ----------
   function tileAt(px: number, py: number): { x: number; y: number } | null {
