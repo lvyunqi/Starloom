@@ -52,7 +52,7 @@ export function patchCharacter(root:HTMLElement,s:GameState) {
   update('[data-charge]',+charge.toFixed(1)+' / '+capacity+' MJ');
   root.querySelector<HTMLElement>('.mech-energy i')!.style.width=Math.min(100,charge/capacity*100)+'%';
   update('[data-core]',s.core?ITEMS[s.core.id].name+' · '+Math.ceil(s.core.mj)+' MJ':'燃烧室待机');
-  update('[data-burst]',s.boostLeft?'加速剩余 '+Math.ceil(s.boostLeft)+' 秒':'');
+  update('[data-burst]',s.boostLeft?'速率芯余量 '+Math.ceil(s.boostLeft)+' 秒':'');
   const bays=root.querySelector<HTMLElement>('[data-equipment]')!;
   const key=JSON.stringify([s.chambers,s.burstCell,s.burstCount]);
   if(bays.dataset.key!==key){

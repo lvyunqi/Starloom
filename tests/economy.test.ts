@@ -86,9 +86,9 @@ describe('energy and voyages',()=>{
     s.done.push("jetpack");
     s.inv.boost_cell=1;
     s.burstCell='boost_cell';s.burstCount=1;s.inv.boost_cell=0;
-    expect(burn(s,10,true)).toBe(true);
+    expect(burn(s,10,3,true)).toBe(true);
     expect(s.charge).toBe(30);
-    expect(burn(s,31,false)).toBe(false);
+    expect(burn(s,31,1)).toBe(false);
     s.done=[];
     s.inv.rod=2;
     expect(refuel(s,'rod')).toBe(true);

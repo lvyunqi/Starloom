@@ -1,3 +1,5 @@
+import { orbitalProfile, escapeSpeed, orbitPoint, type Orbit } from '../game/orbit';
+import { ATMOSPHERE_HEIGHT, TAKEOFF_HEIGHT, BURST_FACTOR, clearsGravity, coastDirection, CRUISE_MW, descentSpeed, flightStep, stopped } from '../game/flight';
 import {FleetView} from './fleet';
 import {pitch,snapColumn} from '../game/rings';
 import {biosphere} from './biome';
@@ -109,8 +111,6 @@ export class Stage {
   width = 1; height = 1;
   /** current robot position (set by main from persistent state) */
   bot: BotState = { x: START_X, y: START_Y };
-  private camPos = new THREE.Vector3();
-  private camLook = new THREE.Vector3();
   private camReady = false;
   private camUp = new THREE.Vector3(0, 1, 0);
 
@@ -324,10 +324,17 @@ export class Stage {
     this.moon.intensity=.17;
     this.lamp.position.copy(this.botGroup.position).addScaledVector(up,16);
     this.lamp.intensity=130*(1-day);
-    (this.stars.material as THREE.PointsMaterial).opacity=.23-day*.21;
-    (this.starDust.material as THREE.PointsMaterial).opacity=.09-day*.085;
+    // Keep the sky behind the entire planet as the camera climbs away from it.
+    const skyScale = 1 + this.botAlt / 850;
+    const sunlight = day * (1 - THREE.MathUtils.smoothstep(this.botAlt, 20, 110));
+    this.stars.scale.setScalar(skyScale);
+    this.starDust.scale.setScalar(skyScale);
+    this.galaxyPoints.scale.setScalar(skyScale);
+    this.sunSprite.scale.setScalar(650 * skyScale);
+    (this.stars.material as THREE.PointsMaterial).opacity=.23-sunlight*.21;
+    (this.starDust.material as THREE.PointsMaterial).opacity=.09-sunlight*.085;
     (this.clouds.material as THREE.MeshStandardMaterial).opacity=(.09+.13*day)*THREE.MathUtils.smoothstep(this.cam.dist,115,410);
-    this.sunSprite.position.copy(this.camera.position).addScaledVector(this.sunLight.position,5);
+    this.sunSprite.position.copy(this.camera.position).addScaledVector(this.sunLight.position,5 * skyScale);
     this.sunSprite.quaternion.copy(this.camera.quaternion);
     for(let i=1;i<system.planets.length;i++){
       const p=system.planets[i];
@@ -340,8 +347,8 @@ export class Stage {
       orbitAt(p,seconds,body.position,system).sub(this.homeOffset);
       const au=body.position.length();
       body.position.set(...toPlanetFrame(home,seconds,body.position.toArray(),system));
-      body.scale.setScalar(8*p.radius/Math.max(.3,au));
-      body.position.setLength(2900).add(this.camera.position);
+      body.scale.setScalar(skyScale*8*p.radius/Math.max(.3,au));
+      body.position.setLength(2900*skyScale).add(this.camera.position);
       poseGlobe(body,p,seconds,system);
       body.quaternion.premultiply(frame);
     }
@@ -387,7 +394,7 @@ export class Stage {
 
   private buildAtmosphere() {
     this.atmosphere=new THREE.Mesh(
-      new THREE.SphereGeometry(SPHERE_RADIUS+54,112,64),
+      new THREE.SphereGeometry(SPHERE_RADIUS+ATMOSPHERE_HEIGHT,112,64),
       new THREE.ShaderMaterial({
         transparent:true,depthWrite:false,side:THREE.BackSide,blending:THREE.AdditiveBlending,
         uniforms:{sun:{value:this.solarAxis},radius:{value:SPHERE_RADIUS}},
@@ -799,6 +806,16 @@ export class Stage {
     }
     if (this.itemsMesh) {
       let n = 0;
+      const profile = orbitalProfile(state);
+      for (const parcel of (state as WalkMap).parcels ?? []) {
+        const box = this.itemDummy;
+        box.position.set(...orbitPoint(parcel,state.time,profile));
+        box.rotation.set(this.time*.2,this.time*.35,0);
+        box.scale.setScalar(2.4);
+        box.updateMatrix();
+        this.itemsMesh.setMatrixAt(n, box.matrix);
+        this.itemsMesh.setColorAt(n++,this.itemColor.set(ITEMS[parcel.id].color));
+      }
       const pointOnBelt=(t:BeltTile,distance:number,entry?:Direction)=>{
         const p=this.starts.has(t)?Math.max(.5,distance):this.stops.has(t)?Math.min(.5,distance):distance;
         const from=!t.elevated && !t.bridge && entry!==undefined && entry!==t.dir ? entry : this.defaultEntry.get(t)!;
@@ -929,13 +946,47 @@ export class Stage {
   landDenied = false;
   /** Unlocked flight tier 0..3 (0 = base cruise). */
   flightTier = 0;
-  /** Horizontal flight speed currently built up (world units/s). */
+  /** Total flight speed currently built up (world units/s). */
   flightSpeed = 0;
   boosting = false;
   private walkCur = 0;
-  static HOVER_ALT = 34;
+  private velocity = stopped();
+  private lifting = false;
+  flightPower = 0;
+  bursting = false;
+  enteringOrbit = false;
+  escaped = false;
+  get drift() { return this.escaped ? {...this.velocity} : undefined; }
+  orbit?: Orbit;
+
+  toggleOrbit() {
+    if (!this.botFlying || this.bursting || this.orbit) return;
+    this.enteringOrbit = !this.enteringOrbit;
+    this.escaped = false;
+    this.lifting = false;
+  }
+
+  toggleBurst(available:boolean) {
+    if (this.bursting) this.bursting = false;
+    else if (this.botFlying && this.escaped && available && !this.orbit && !this.enteringOrbit) this.bursting = true;
+    return this.bursting;
+  }
+
+  get verticalSpeed() { return this.velocity.up; }
+  restoreFlight(alt = 0, flying = false, orbit?:Orbit, drift?:ReturnType<typeof stopped>) {
+    this.botAlt = alt;
+    this.botFlying = flying && alt > 0;
+    this.escaped = !!drift && this.botFlying && !orbit && alt>=ATMOSPHERE_HEIGHT;
+    this.velocity = this.escaped ? {...drift!} : stopped();
+    this.flightSpeed = Math.hypot(this.velocity.east,this.velocity.north,this.velocity.up);
+    this.flightPower = 0;
+    this.orbit = orbit;
+    this.boosting = this.enteringOrbit = this.bursting = this.lifting = this.landDenied = false;
+    this.botSmooth.set(0, 0, 0);
+    this.camReady = false;
+  }
   walkSpeed = WALK_SPEED;
-  flightCap(): number { return FLIGHT_TIERS[this.flightTier]?.speed ?? 0; }
+  flightCap(): number { return FLIGHT_TIERS[this.flightTier].speed * (this.bursting ? BURST_FACTOR : 1); }
   setFlightTier(tier: number): void {
     this.flightTier = Math.max(0, Math.min(FLIGHT_TIERS.length - 1, tier | 0));
     if (this.flightCap() <= 0) { this.botFlying = false; this.flightSpeed = 0; }
@@ -945,7 +996,12 @@ export class Stage {
     if (on && this.flightCap() <= 0) return false;
     if (on === this.botFlying) return true;
     this.botFlying = on; this.landDenied = false;
-    if (!on) this.flightSpeed = Math.min(this.flightSpeed, this.flightCap());
+    this.lifting = on && this.botAlt === 0;
+    if (!on) {
+      this.flightPower = 0;
+      this.orbit = undefined;
+      this.escaped = this.enteringOrbit = this.bursting = this.boosting = false;
+    }
     return true;
   }
 
@@ -991,10 +1047,10 @@ export class Stage {
     tang.normalize();
     const fr = this.frameAt(p);
     this.botHeadingTarget = Math.atan2(tang.dot(fr.east), tang.dot(fr.north));
-    const ang = (speed * dt) / (SPHERE_RADIUS + this.botAlt * 0.35);
+    const ang = (speed * dt) / (SPHERE_RADIUS + this.botAlt);
     const nd = up.clone().multiplyScalar(Math.cos(ang)).addScaledVector(tang, Math.sin(ang)).normalize();
     const f = this.fracFromDir(nd);
-    if (f.y < 0.5 || f.y > MAP_H - 1.5) return false;
+    if (!airborne && (f.y < 0.5 || f.y > MAP_H - 1.5)) return false;
     const from={x:this.botFx,y:this.botFy};
     const dest=airborne||!this.ground?f:slide(this.ground,from,f);
     if(Math.abs(dest.x-from.x)+Math.abs(dest.y-from.y)<1e-7) return false;
@@ -1002,64 +1058,89 @@ export class Stage {
     return true;
   }
   /** main calls this every frame with screen-space input: mx right+, my forward+; boost = accelerate button / Shift. */
-  updateBot(dt: number, mx: number, my: number, boost = false): void {
+  updateBot(dt: number, mx: number, my: number, boost = false, lift = 0, cell = false): void {
     if(this.checkFooting && this.ground && !this.botFlying && this.botAlt===0) {
       const free=escapeBase(this.ground,{x:this.botFx,y:this.botFy});
       this.botFx=free.x;
       this.botFy=free.y;
       this.checkFooting=false;
     }
-    boost=boost && this.botFlying && this.flightTier>0;
-    this.boosting = boost;
-    let mag = Math.hypot(mx, my);
-    // ---------- altitude (lift / hover / land) ----------
-    const descending = !this.botFlying && this.botAlt>0;
-    const wantAlt = this.botFlying ? Stage.HOVER_ALT : 0;
-    if (this.botAlt !== wantAlt) {
-      const upRate = this.botFlying ? (46 + 14 * this.flightTier) : 58;
-      const diff = wantAlt - this.botAlt;
-      this.botAlt += Math.sign(diff) * Math.min(Math.abs(diff), upRate * dt);
-    }
-    const airborne = this.botAlt > 1.2 || this.botFlying;
-    // ---------- horizontal motion ----------
-    let moved = false;
+    const mag = Math.hypot(mx, my);
+    const airborne = this.isAirborne();
     const sb = this.screenBasis();
+    let moved = false;
+    this.boosting = boost && this.botFlying;
+    if (lift < 0) this.escaped = false;
+    if (this.bursting && (!cell || !this.escaped)) this.bursting = false;
+    const profile = orbitalProfile(this.ground);
+    if (mag >= .08 || lift) this.enteringOrbit = false;
+    // A synchronous track stays locked until the burn crosses local escape
+    // speed. Cancelling a short burn returns smoothly to circular speed.
+    if (this.orbit && lift < 0) this.orbit = undefined;
+    if (this.enteringOrbit && Math.abs(this.botAlt-profile.altitude)<.3 && Math.abs(this.velocity.up)<1) {
+      const p=this.surfacePoint(this.botFx,this.botFy).normalize();
+      this.orbit={epoch:this.ground?.time??0,lon:Math.atan2(p.z,p.x),lat:Math.asin(clamp(p.y,-1,1)),offset:0};
+      this.enteringOrbit=false;
+      this.flightSpeed=profile.speed;
+    }
+    if (this.orbit) {
+      const pos = new THREE.Vector3(...orbitPoint(this.orbit,this.ground?.time??0,profile));
+      const f = this.fracFromDir(pos);
+      this.botFx = f.x;
+      this.botFy = f.y;
+      this.botAlt = profile.altitude;
+      const tier = FLIGHT_TIERS[this.flightTier];
+      const thrust = tier.speed * .25;
+      this.flightSpeed = Math.max(profile.speed, this.flightSpeed) + (boost ? 1 : -1)*thrust*dt;
+      this.flightSpeed = Math.max(profile.speed,this.flightSpeed);
+      this.flightPower = boost ? CRUISE_MW + (tier.peak-CRUISE_MW)/36 : 0;
+      this.botMoving = false;
+      if (this.flightSpeed < escapeSpeed(this.botAlt)) return;
+      const phase = ((this.ground?.time??0) - this.orbit.epoch) * profile.omega;
+      const north = -Math.sin(this.orbit.lat)*Math.sin(phase);
+      const east = Math.cos(this.orbit.lat);
+      const heading = Math.atan2(east,north);
+      this.velocity = { east:this.flightSpeed*Math.sin(heading), north:this.flightSpeed*Math.cos(heading), up:0 };
+      this.botHeading=this.botHeadingTarget=heading;
+      this.orbit = undefined;
+      this.escaped = true;
+      return;
+    }
+    this.flightPower = 0;
     if (airborne) {
-      const cap = Math.max(1, this.flightCap());
-      const cruise = FLIGHT_TIERS[this.flightTier].cruise;
-      let dir: THREE.Vector3;
-      if (mag < 0.08 && boost) {
-        // boost without joystick: surge forward along the current heading
-        const p = this.surfacePoint(this.botFx, this.botFy); const fr = this.frameAt(p);
-        dir = fr.east.clone().multiplyScalar(Math.sin(this.botHeading)).addScaledVector(fr.north, Math.cos(this.botHeading));
-        mag = 1;
-      } else if (mag >= 0.08) {
-        dir = sb.right.clone().multiplyScalar(mx).addScaledVector(sb.up, my);
-      } else dir = new THREE.Vector3(0, 0, 0);
-      if (mag >= 0.08 || boost) {
-        const want = (boost ? cap : cruise) * Math.min(1, mag);
-        // accelerating: boost ramps up with tier-dependent acceleration (feels like afterburner)
-        const accel = boost ? (16 + 15 * this.flightTier) : 42;
-        const decel = 26;
-        const diff = want - this.flightSpeed;
-        if (diff > 0) this.flightSpeed += Math.min(diff, accel * dt);
-        else this.flightSpeed -= Math.min(-diff, decel * dt);
-        const spd = Math.max(0.01, this.flightSpeed);
-        // airborne: terrain & buildings are flown over, only the poles stop us
-        if (mag >= 0.08 || boost) moved = this.moveBot(dir, dt, spd, this.botAlt > 4.5);
-        if (!moved && mag >= 0.08) {
-          // try the tangent direction ignoring the blocked check when skimming low
-          moved = this.moveBot(dir, dt, spd, true);
+      const fr = this.frameAt(this.surfacePoint(this.botFx, this.botFy));
+      if (this.botFlying) {
+        if (lift || this.botAlt >= TAKEOFF_HEIGHT - .1) this.lifting = false;
+        const up = this.enteringOrbit ? clamp((profile.altitude-this.botAlt)/12,-1,1)
+          : this.lifting ? Math.min(1, (TAKEOFF_HEIGHT - this.botAlt) / 6) : lift;
+        const dir = mag < .08 ? new THREE.Vector3() : sb.right.multiplyScalar(mx).addScaledVector(sb.up, my);
+        // One-thumb surge follows the current heading. Vertical commands take priority.
+        if (boost && !up && mag < .08 && !this.enteringOrbit && !this.escaped) {
+          dir.addScaledVector(fr.east, Math.sin(this.botHeading)).addScaledVector(fr.north, Math.cos(this.botHeading));
         }
-      } else if (this.flightSpeed > 0) {
-        // released joystick: glide to a hover (speed decays quickly)
-        this.flightSpeed = Math.max(0, this.flightSpeed - 60 * dt);
-        if (this.flightSpeed > 0.5) {
-          const p = this.surfacePoint(this.botFx, this.botFy); const fr = this.frameAt(p);
-          const dir = fr.east.clone().multiplyScalar(Math.sin(this.botHeading)).addScaledVector(fr.north, Math.cos(this.botHeading));
-          moved = this.moveBot(dir, dt, this.flightSpeed, true);
-        }
+        const input = this.escaped && mag < .08 && !up
+          ? coastDirection(this.velocity,this.botAlt,dt)
+          : { east: dir.dot(fr.east), north: dir.dot(fr.north), up };
+        const step = flightStep(this.velocity, input, this.flightTier, dt, boost, this.bursting, this.botAlt, this.escaped);
+        this.velocity = step.velocity;
+        this.flightPower = step.power;
+      } else {
+        // Assisted return uses the emergency landing thrusters.
+        const up = descentSpeed(this.botAlt, this.velocity.up, this.flightCap(), dt, this.ground?.charge === 0);
+        this.velocity = { east: 0, north: 0, up };
       }
+      const {east, north, up} = this.velocity;
+      this.botAlt = Math.max(0, this.botAlt + up * dt);
+      this.flightSpeed = Math.hypot(east, north, up);
+      if (this.botFlying && !this.enteringOrbit && clearsGravity(this.botAlt,this.flightSpeed,up,boost)) {
+        this.escaped = true;
+      }
+      const horizontal = Math.hypot(east, north);
+      if (horizontal > .001) {
+        const dir = fr.east.multiplyScalar(east).addScaledVector(fr.north, north);
+        moved = this.moveBot(dir, dt, horizontal, this.botAlt > 4.5);
+      }
+      if (this.botAlt <= .1 && up < 0) this.setFlying(false);
     } else {
       this.flightSpeed = 0;
       if (mag <= 0.08) this.walkCur = 0;
@@ -1073,8 +1154,9 @@ export class Stage {
       }
     }
     // ---------- landing check: can't touch down on a building tile ----------
-    if (!this.botFlying && this.botAlt <= 0.8) {
-      if (descending && this.flightCap()>0 && this.ground && obstructed(this.ground,{x:this.botFx,y:this.botFy})) {
+    if (airborne && !this.botFlying && this.botAlt <= 0.8) {
+      this.velocity = stopped();
+      if (this.ground && obstructed(this.ground,{x:this.botFx,y:this.botFy})) {
         if(this.ground.charge===0) {
           const p=escapeBase(this.ground,{x:this.botFx,y:this.botFy});
           this.setBot(p.x,p.y);this.botAlt=this.flightSpeed=0;
@@ -1090,30 +1172,36 @@ export class Stage {
     }
   }
   /** true when the engineer is off the ground (jetpack active or still descending). */
-  isAirborne(): boolean { return this.botFlying || this.botAlt > 1.2; }
+  isAirborne(): boolean { return this.botFlying || this.botAlt > 0; }
 
   private updateCamera(dt: number) {
-    const base = this.surfacePoint(this.botFx, this.botFy);
-    const upA = base.clone().normalize();
-    const p = base.clone().addScaledVector(upA, this.botAlt);
+    // Follow the displayed chassis. Smoothing two world positions independently
+    // can push it out of frame during a rapid climb or an orbital insertion.
+    const p = this.botGroup.position;
     const fr = this.frameAt(p);
-    const altitudeK = 1 + (this.botAlt / Stage.HOVER_ALT) * 0.28;
+    const space = THREE.MathUtils.smoothstep(this.botAlt, TAKEOFF_HEIGHT, SPHERE_RADIUS * 1.5);
+    const far = 6000 * Math.ceil(1 + this.botAlt / 850);
+    if (far !== this.camera.far) {
+      this.camera.far = far;
+      this.camera.updateProjectionMatrix();
+    }
     const k = this.camReady ? 1 - Math.exp(-10 * dt) : 1;
     this.camYawSmooth += angleDiff(this.cam.yaw, this.camYawSmooth) * k;
     this.camPitchSmooth += (this.cam.pitch - this.camPitchSmooth) * k;
     this.camDistSmooth += (this.cam.dist - this.camDistSmooth) * k;
-    const cp = Math.cos(this.camPitchSmooth), sp = Math.sin(this.camPitchSmooth);
+    // Bias the default orbit toward the receding horizon, preserving manual pitch.
+    const pitch = this.camPitchSmooth + space * .83 * Math.min(1, (this.camPitchSmooth - this.cam.minPitch) / .38, (this.cam.maxPitch - this.camPitchSmooth) / .89);
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const south = fr.north.clone().multiplyScalar(-1);
     // yaw increases → camera orbits to the robot's left-behind side (west when facing north) → view pans RIGHT (third-person swipe-right = look right)
     const back = south.multiplyScalar(Math.cos(this.camYawSmooth)).addScaledVector(fr.east, -Math.sin(this.camYawSmooth));
-    const camDist = this.camDistSmooth * altitudeK;
+    const camDist = this.camDistSmooth;
     const desired = p.clone().addScaledVector(fr.up, sp * camDist).addScaledVector(back, cp * camDist);
-    const look = p.clone().addScaledVector(fr.up, 7.0 + this.botAlt * 0.25);
-    if (!this.camReady) { this.camPos.copy(desired); this.camLook.copy(look); this.camReady = true; }
-    else { this.camPos.lerp(desired, k); this.camLook.lerp(look, k); }
-    this.camera.position.copy(this.camPos);
+    const look = p.clone().addScaledVector(fr.up, 7.0);
+    this.camReady = true;
+    this.camera.position.copy(desired);
     this.camera.up.copy(fr.up);
-    this.camera.lookAt(this.camLook);
+    this.camera.lookAt(look);
     this.camera.updateMatrixWorld();
   }
 
@@ -1139,9 +1227,9 @@ export class Stage {
     // animated: walking on foot, hover pose + jet flame when airborne; idle breathing otherwise
     if (this.isAirborne()) {
       poseRobot(model, this.botWalkPhase, 0, this.time, 'fly');
-      const burn = this.boosting ? 1.55 : 1;
+      const burn = .8 + this.flightPower / FLIGHT_TIERS[this.flightTier].peak;
       const flick = 0.88 + Math.sin(this.time * 31) * 0.07 + Math.sin(this.time * 47) * 0.05;
-      model.jet.visible = true;model.jet.scale.setScalar(1);
+      model.jet.visible = !this.orbit;model.jet.scale.setScalar(1);
       for(const plume of model.jet.children)plume.scale.y=flick*burn;
       model.glow.material.opacity = 0.09 + Math.sin(this.time * 9) * 0.02;
     } else {
@@ -1152,7 +1240,8 @@ export class Stage {
     // the ground ring marks the tile under the robot; it fades/shrinks as the robot climbs
     const ringMesh = this.botGroundRing;
     if (ringMesh) {
-      const k = 1 - Math.min(1, this.botAlt / Stage.HOVER_ALT) * 0.45;
+      ringMesh.visible = this.botAlt < ATMOSPHERE_HEIGHT;
+      const k = 1 - Math.min(1, this.botAlt / TAKEOFF_HEIGHT) * 0.45;
       ringMesh.scale.setScalar(k); (ringMesh.material as THREE.MeshBasicMaterial).opacity = 0.4 * (0.35 + 0.65 * k);
     }
   }
@@ -1291,8 +1380,8 @@ export class Stage {
     if (this.mode === 'planet') {
       this.adaptQuality(dt);
       this.cam.update(dt);
-      this.updateCamera(dt);
       this.updateRobotVisual(dt);
+      this.updateCamera(dt);
       this.updateBotVisualOnly(dt);
       this.updateOreLod();
       this.updatePlaceFx(dt);
