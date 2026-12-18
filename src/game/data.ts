@@ -1,4 +1,5 @@
-import {materials,processes,stages,tones,type IndustryStage,type Product,type ExtraItem} from './industry';
+import {processes,stages,type IndustryStage,type Product} from './industry';
+import catalog from '../../resources/catalog.json';
 // Starloom · game data & tuning. Pure data, importable from Node tests and the browser.
 import type { BuildingDef, BuildingId, ItemDef, ItemId, Recipe, RecipeId, Tech, TechId } from './types.js';
 
@@ -17,51 +18,9 @@ export const EJECTOR_CAP = 40;
 export const SAVE_KEY = 'starloom.save.v1';
 
 const batches=Object.entries(processes) as [Product,typeof processes[Product]][];
-const extras=Object.fromEntries([
-  ...Object.entries(materials).map(([id,[name,color]])=>[id,{name,color,kind:'ore',desc:'行星资源'}]),
-  ...batches.map(([id,r])=>[id,{name:r.name,color:tones[r.stage],kind:id==='battery_pack'||id==='battery_charge'?'battery':id==='green_matrix'?'matrix':r.building==='smelter'?'ingot':'part',desc:stages[r.stage][0]}])
-]) as Record<ExtraItem,ItemDef>;
-
-export const ITEMS: Record<ItemId, ItemDef> = {
-  ...extras,
-  iron_ore:     { name: '铁矿',     color: '#9db1c5', kind: 'ore',    desc: '灰蓝色的金属矿，冶炼成铁锭。' },
-  copper_ore:   { name: '铜矿',     color: '#dd8a4f', kind: 'ore',    desc: '温润的橙色金属矿，熔炼成铜锭。' },
-  coal:         { name: '煤',       color: '#6e7a8f', kind: 'ore',    desc: '黑色的沉积矿，烧成石墨。' },
-  stone:        { name: '石矿',     color: '#b1a894', kind: 'ore',    desc: '硅酸盐岩石，可冶炼玻璃与晶格硅。' },
-  iron_ingot:   { name: '铁锭',     color: '#cdd9e5', kind: 'ingot',  desc: '最基础的工业原料。' },
-  copper_ingot: { name: '铜锭',     color: '#f4a05c', kind: 'ingot',  desc: '导电性很好的金属锭。' },
-  magnet:       { name: '磁铁',     color: '#ec6b6b', kind: 'ingot',  desc: '用铁矿烧出的磁性材料。' },
-  steel:        { name: '钢材',     color: '#8ba1b8', kind: 'ingot',  desc: '坚固的结构材料。' },
-  graphite:     { name: '石墨',     color: '#99a2b2', kind: 'ingot',  desc: '高纯度的碳，用来制造能量矩阵。' },
-  silicon:      { name: '晶格硅',   color: '#63d4e7', kind: 'ingot',  desc: '半导体与信息矩阵的原料。' },
-  glass:        { name: '玻璃',     color: '#c4ebf4', kind: 'part',   desc: '透明材料，太阳帆与太阳能板都用得上。' },
-  gear:         { name: '齿轮',     color: '#e7c36d', kind: 'part',   desc: '机械传动的核心零件。' },
-  coil:         { name: '磁线圈',   color: '#ffb95c', kind: 'part',   desc: '电磁矩阵的基础零件。' },
-  circuit:      { name: '电路板',   color: '#5ad092', kind: 'part',   desc: '几乎所有设备都离不开它。' },
-  solar_sail:   { name: '太阳帆',   color: '#ffedac', kind: 'sail',   desc: '薄如蝉翼的镜面帆，会被弹射到轨道上吸收星光。' },
-  blue_matrix:  { name: '电磁矩阵', color: '#4ea8ff', kind: 'matrix', desc: '蓝色的科技矩阵。' },
-  red_matrix:   { name: '能量矩阵', color: '#ff6077', kind: 'matrix', desc: '红色的科技矩阵。' },
-  yellow_matrix:{ name: '结构矩阵', color: '#ffd34d', kind: 'matrix', desc: '黄色的科技矩阵。' },
-  purple_matrix:{ name: '信息矩阵', color: '#c68bff', kind: 'matrix', desc: '紫色的科技矩阵。' },
-};
-
-export const RECIPES: Record<RecipeId, Recipe> = {
-  smelt_iron:    { name: '铁锭', building: 'smelter', time: 2.0, in: { iron_ore: 1 }, out: { iron_ingot: 1 } },
-  smelt_copper:  { name: '铜锭', building: 'smelter', time: 2.0, in: { copper_ore: 1 }, out: { copper_ingot: 1 } },
-  smelt_magnet:  { name: '磁铁', building: 'smelter', time: 2.4, in: { iron_ore: 2 }, out: { magnet: 1 } },
-  smelt_steel:   { name: '钢材', building: 'smelter', time: 3.0, in: { iron_ingot: 3 }, out: { steel: 1 } },
-  smelt_graphite:{ name: '石墨', building: 'smelter', time: 2.4, in: { coal: 2 }, out: { graphite: 1 } },
-  smelt_silicon: { name: '晶格硅', building: 'smelter', time: 3.0, in: { stone: 2 }, out: { silicon: 1 } },
-  smelt_glass:   { name: '玻璃', building: 'smelter', time: 2.6, in: { stone: 2 }, out: { glass: 1 } },
-  gear:          { name: '齿轮', building: 'assembler', time: 1.5, in: { iron_ingot: 1 }, out: { gear: 1 } },
-  coil:          { name: '磁线圈', building: 'assembler', time: 2.0, in: { magnet: 2, copper_ingot: 2 }, out: { coil: 1 } },
-  circuit:       { name: '电路板', building: 'assembler', time: 2.0, in: { iron_ingot: 2, copper_ingot: 1 }, out: { circuit: 1 } },
-  sail:          { name: '太阳帆', building: 'assembler', time: 3.2, in: { circuit: 1, steel: 1, glass: 1 }, out: { solar_sail: 1 } },
-  blue_matrix:   { name: '电磁矩阵', building: 'lab', time: 2.4, in: { coil: 1, circuit: 1 }, out: { blue_matrix: 1 } },
-  red_matrix:    { name: '能量矩阵', building: 'lab', time: 2.8, in: { graphite: 2, magnet: 1 }, out: { red_matrix: 1 } },
-  yellow_matrix: { name: '结构矩阵', building: 'lab', time: 3.0, in: { gear: 2, steel: 1 }, out: { yellow_matrix: 1 } },
-  purple_matrix: { name: '信息矩阵', building: 'lab', time: 3.2, in: { circuit: 2, silicon: 1 }, out: { purple_matrix: 1 } },
-  ...batches.reduce((out,[id,r])=>{out[id]={...r,out:{[id]:1}};return out;},{} as Record<Product,Recipe>),
+// The shipped catalog is also the offline fallback and compatibility contract.
+export const {items:ITEMS,recipes:RECIPES}=JSON.parse(JSON.stringify(catalog)) as {
+  items:Record<ItemId,ItemDef>;recipes:Record<RecipeId,Recipe>
 };
 
 export const BUILDINGS: Record<BuildingId, BuildingDef> = {

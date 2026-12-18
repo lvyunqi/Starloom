@@ -2,7 +2,7 @@ import { goal,burn,refuel,fuelMJ,deliver,dispatch } from './game/expedition';
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
 import './console.css';
-import {createUpdater} from './platform/updates';
+import {createUpdater,prepareResources} from './platform/updates';
 import {removeSelection,upgradeIndustry} from './game/sim';
 import {beltSegment,paths} from './game/logistics';
 import type {StorageTile} from './game/types';
@@ -33,6 +33,7 @@ import { SaveService } from './save/service';
 import { makeEnvelope, parseEnvelope, summarize } from './save/envelope';
 
 async function boot() {
+  const resourceCode=await prepareResources();
   const canvas = document.getElementById('gl') as HTMLCanvasElement;
   const uiRoot = document.getElementById('ui') as HTMLElement;
   const stage = new Stage(canvas);
@@ -890,7 +891,7 @@ async function boot() {
   const updater=createUpdater(async()=>{
     if(ui.startVisible) return;
     if(save.suspended || !await save.saveNow(state,getView())) throw new Error('请先在存档管理中确认游戏进度');
-  });
+  },resourceCode,()=>ui.startVisible);
   function paused(): boolean { return ui.startVisible || updater.open || ui.panel === 'save' || ui.panel === 'help' || ui.panel === 'victory'; }
   let stellar: StellarScene | undefined;
   function frame(now: number) {

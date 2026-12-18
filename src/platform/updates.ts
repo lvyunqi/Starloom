@@ -2,8 +2,8 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 import { App } from '@capacitor/app';
 import './updates.css';
 
-const site='https://lvyunqi.github.io/Starloom/';
-type Release={code:number;version:string;size:number;sha256:string;notes:string};
+import {site,compatible,parsePack,downloadPack,loadResources,localPack,type Pack} from './resources';
+type Release={code:number;version:string;size:number;sha256:string;notes:string;pack?:Pack};
 const mb=(n:number)=>(n/1048576).toFixed(2)+' MB';
 const client=registerPlugin<{
   download(data:Release):Promise<void>;
@@ -21,7 +21,20 @@ export function parseRelease(r:Release) {
   return r;
 }
 
-export function createUpdater(save:()=>Promise<void>) {
+export async function prepareResources() {
+  if(Capacitor.getPlatform()!=='android') return 0;
+  try {return await loadResources(Number((await App.getInfo()).build));}
+  catch {return 0;}
+}
+
+export function availableUpdates(build:number,active:number,apk:number,pack:Pack|undefined,skipApk=0,skipPack=0) {
+  return {
+    apk:apk>build && apk!==skipApk,
+    pack:pack && compatible(pack,build) && pack.code>Math.max(build,active) && pack.code!==skipPack ? pack:undefined,
+  };
+}
+
+export function createUpdater(save:()=>Promise<void>,resourceCode:number,canPrompt:()=>boolean) {
   const native=Capacitor.getPlatform()==='android';
   const panel=document.createElement('dialog');
   panel.id='updater';
@@ -30,15 +43,30 @@ export function createUpdater(save:()=>Promise<void>) {
     <h2 id="update-title" aria-live="polite"></h2><small></small></div></header>
     <p></p><section hidden><div><span></span><strong></strong></div>
     <progress aria-label="下载进度" max="100" value="0"></progress></section>
-    <footer><button class="later">稍后</button><button class="primary"></button></footer>`;
+    <footer><button class="skip" hidden>跳过此版</button><button class="later">稍后</button><button class="primary"></button></footer>`;
   document.body.append(panel);
   const title=panel.querySelector('h2')!,meta=panel.querySelector('small')!;
   const note=panel.querySelector('p')!,meter=panel.querySelector('section')!;
   const progress=panel.querySelector('progress')!;
   const primary=panel.querySelector<HTMLButtonElement>('.primary')!;
   const later=panel.querySelector<HTMLButtonElement>('.later')!;
+  const skip=panel.querySelector<HTMLButtonElement>('.skip')!;
+  let transfer:AbortController|undefined;
+  let ready=resourceCode;
+  function skipped(kind:string) {
+    try {return Number(localStorage.getItem('starloom.skip.'+kind));} catch {return 0;}
+  }
+  function skippable(kind:string,code:number,next?:()=>void) {
+    skip.hidden=false;
+    skip.onclick=()=>{
+      try {localStorage.setItem('starloom.skip.'+kind,String(code));} catch { /* storage unavailable */ }
+      if(next) next(); else close();
+    };
+  }
   let busy=false,downloading=false,serial=0;
   function show(label:string,description:string,button='',action?:()=>void) {
+    meter.hidden=!downloading;
+    skip.hidden=true;
     title.textContent=label;
     note.textContent=description;
     primary.textContent=button;
@@ -50,7 +78,8 @@ export function createUpdater(save:()=>Promise<void>) {
   function close(){
     if(busy) return;
     serial++;
-    if(downloading) void client.cancel();
+    if(transfer) transfer.abort();
+    else if(downloading) void client.cancel();
     panel.close();
   }
   panel.oncancel=e=>{e.preventDefault();close();};
@@ -74,7 +103,6 @@ export function createUpdater(save:()=>Promise<void>) {
     const id=serial;
     downloading=true;
     show('正在下载','校验通过后将自动打开系统安装界面。');
-    meter.hidden=false;
     const paint=({bytes}:{bytes:number})=>{
       if(id!==serial) return;
       progress.value=Math.floor(bytes/r.size*100);
@@ -101,6 +129,38 @@ export function createUpdater(save:()=>Promise<void>) {
       await install();
     }
   }
+  async function updatePack(p:Pack,build:number) {
+    if(downloading||busy) return;
+    const id=serial,controller=transfer=new AbortController();
+    downloading=true;
+    const timeout=setTimeout(()=>controller.abort(),90000);
+    show('正在下载资源','下载完成后将在下次启动时生效。');
+    function paint(bytes:number){
+      if(serial!==id) return;
+      progress.value=Math.floor(bytes/p.size*100);
+      meter.querySelector('span')!.textContent=mb(bytes)+' / '+mb(p.size);
+      meter.querySelector('strong')!.textContent=progress.value+'%';
+      if(bytes===p.size) title.textContent='正在校验资源';
+    }
+    paint(0);
+    try {
+      const stored=await downloadPack(p,build,controller.signal,paint);
+      if(serial!==id || controller.signal.aborted) throw Error();
+      busy=true;
+      downloading=false;
+      later.disabled=true;
+      await localPack(stored);
+      ready=p.code;
+      show('资源已就绪','下次启动时使用新资源，当前游戏可以继续。');
+    } catch {
+      downloading=false;
+      if(serial===id) show('资源未更新','原有资源仍可使用。请检查网络与存储空间。','重试',()=>updatePack(p,build));
+    } finally {
+      clearTimeout(timeout);
+      busy=downloading=later.disabled=false;
+      transfer=undefined;
+    }
+  }
   async function check(silent=false){
     if(downloading||busy||silent&&!native) return;
     const id=++serial;
@@ -114,14 +174,32 @@ export function createUpdater(save:()=>Promise<void>) {
       const response=await fetch(site+'version.json?t='+Date.now(),{signal:controller.signal,cache:'no-store',redirect:'error'});
       if(!response.ok) throw new Error();
       const r=parseRelease(await response.json());
-      if(id!==serial) return;
-      if(current && Number(current.build)>=r.code){
-        meta.textContent='星茧 '+current.version+' · '+current.build;
-        if(!silent) show('已是最新版本','当前版本无需更新。');
+      if(id!==serial || silent&&!canPrompt()) return;
+      const build=Number(current?.build??0);
+      let pack:Pack|undefined;
+      if(current&&r.pack) {
+        try {pack=parsePack(r.pack);} catch { /* An invalid pack must not block an APK upgrade. */ }
+      }
+      const choice=availableUpdates(build,ready,r.code,pack,silent?skipped('apk'):0,silent?skipped('pack'):0);
+      const offerPack=choice.pack?()=>{
+        const p=choice.pack!;
+        meta.textContent='资源 R'+Math.max(build,resourceCode)+' → R'+p.code+' · '+mb(p.size);
+        show('可更新游戏资源',p.notes.trim(),'下载资源',()=>updatePack(p,build));
+        skippable('pack',p.code);
+      }:undefined;
+      if(current && !choice.apk){
+        if(offerPack) return offerPack();
+        meta.textContent='星茧 '+current.version+' · '+build+'　资源 R'+Math.max(build,resourceCode);
+        if(!silent) {
+          if(ready>resourceCode) show('资源已就绪','资源 R'+ready+' 将在下次启动时生效。');
+          else if(r.pack&&!pack) show('资源信息无效','保留当前资源，可继续游戏。');
+          else if(pack&&!compatible(pack,build)) show('资源需要新版客户端','可继续使用当前资源。');
+          else show('已是最新版本','当前版本无需更新。');
+        }
         return;
       }
       meta.textContent=(current?current.version+' → ':'')+r.version+' · '+mb(r.size);
-      show(native?'发现新版本':'星茧安卓版',r.notes.trim(),native?'下载并安装':'下载 APK',()=>{
+      show(native?'可更新客户端':'星茧安卓版',r.notes.trim(),native?'下载并安装':'下载 APK',()=>{
         if(native) void download(r);
         else {
           const a=document.createElement('a');
@@ -130,6 +208,7 @@ export function createUpdater(save:()=>Promise<void>) {
           a.click();
         }
       });
+      if(current) skippable('apk',r.code,offerPack);
     } catch {
       if(!silent&&id===serial) show('暂时无法检查更新','请检查网络连接，或稍后再试。','重试',()=>check());
     } finally {clearTimeout(timeout);}
