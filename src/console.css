@@ -57,6 +57,8 @@
 .system-select {display:flex;gap:8px}
 .system-select select,.formula-search {font:inherit;background:#0a111e;color:#f9ddb2;border:1px solid #deb57c75;padding:8px;min-width:0;width:100%;color-scheme:dark}
 #ui .system-select button {width:38px}
+.atlas .planet-row .orb {width:14px;height:14px}
+#ui .atlas .planet-row button {padding:4px;gap:3px}
 .planet-row {display:flex;gap:4px;flex-wrap:wrap;margin-top:9px}
 #ui .planet-row button {width:auto;display:flex;align-items:center;gap:6px;padding:6px;font-size:12px;min-height:36px;color:#bbd3e5;border:1px solid var(--line);background:#121c29}
 #ui .planet-row button[aria-pressed=true] {border-color:var(--amber);color:var(--amber)}

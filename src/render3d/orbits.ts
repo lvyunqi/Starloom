@@ -1,7 +1,7 @@
 import * as T from 'three';
 import type {PlanetSeed, EcologyMode} from '../game/galaxy';
 import {MAP_W,MAP_H} from '../game/data';
-import {landscape} from './biome';
+import {landscape} from '../game/coast';
 import {worldSurface} from './launchShaders';
 
 export function orbitAt(planet:PlanetSeed, seconds:number, out:T.Vector3) {
@@ -25,7 +25,7 @@ export function globe(p:PlanetSeed, seed:number, time:{value:number}, mode:Ecolo
   }
   geo.setAttribute('height',new T.BufferAttribute(height,1));
   const mat=new T.ShaderMaterial({
-    uniforms:{time,kind:{value:home?0:p.type==='lava'?1:2},opacity:{value:1}},
+    uniforms:{time,kind:{value:({starter:0,lava:1,gas_giant:2,ocean:3,forest:4,ice:5,desert:6,barren:7})[p.type]},opacity:{value:1}},
     transparent:true,
     vertexShader:`
       attribute float height;

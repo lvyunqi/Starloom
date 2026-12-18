@@ -1,7 +1,7 @@
 import {BUILDINGS,ITEMS,RECIPES,SAIL_GOAL,TECHS} from './game/data';
-import {cargoLimit,distanceAU,fuelMJ,goal,requirements,route} from './game/expedition';
+import {explored,scoutPlan,cargoLimit,distanceAU,fuelMJ,goal,requirements,route} from './game/expedition';
 import type {GameState,Inventory,ItemId,RecipeId} from './game/types';
-import type {Galaxy} from './game/galaxy';
+import {hasWater,type Galaxy} from './game/galaxy';
 import {itemIcon} from './iconKit';
 
 const esc=(text:string)=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -46,12 +46,25 @@ export function survey(g:Galaxy,i:number,j:number,state?:GameState) {
   const system=g.systems[i],p=system.planets[j];
   const selector=`<div class="system-select"><select aria-label="切换星系">${g.systems.map((sys,k)=>`<option value="${k}" ${i===k?'selected':''}>${esc(sys.name)}</option>`).join('')}</select>
     ${state?'':'<button class="x" data-action="hide-survey">×</button>'}</div>`;
-  if(!p) return selector+'<h3>黑洞 · 深渊边界</h3><p>尚未发现可采集的行星。</p>';
+  const star=({yellow:'黄矮星',red:'红矮星',blue_giant:'蓝巨星',radio:'射电星',black_hole:'黑洞'})[system.starType];
+  const title=i===0?'太阳':esc(system.name);
+  const intro=`<h3>${title} · ${star}</h3><p>${i?num(distanceAU(system))+' AU':'本地恒星系'}</p>`;
+  if(!explored(g,i,state)) {
+    const plan=state&&scoutPlan(state,i);
+    return selector+intro+'<p>尚未抵达 · 行星与资源未知</p>'+(plan?
+      `<p>勘探航程 ${plan.time} 秒 · 聚变棒 ×1 · 曲率芯 ×2</p>
+      <button class="btn primary" data-action="scout" data-id="${i}" ${plan.reason?'disabled':''}>${plan.reason||'出发勘探'}</button>`:'');
+  }
   const planets=system.planets.map((q,k)=>`<button data-action="planet" data-id="${i},${k}" aria-pressed="${k===j}"><i class="orb ${esc(q.type).replaceAll(/[^a-z_]/g,'')}"></i>${esc(q.name)}</button>`).join('');
+  const tabs=selector+`<div class="planet-row"><button data-action="planet" data-id="${i},-1" aria-pressed="${j===-1}">${i?'恒星':'太阳'}</button>${planets}</div>`;
+  if(!p) return tabs+intro+`<p>质量 ${num(system.starMass??1)} M☉ · 半径 ${num(system.starRadius??1)} R☉</p>`;
   const local=state&&i===0&&j===0?state._map:undefined;
-  const list=Object.entries(p.resources).map(([key,n])=>{
+  const stock={...p.resources};
+  if(hasWater(p)) stock.water=Infinity;
+  const list=Object.entries(stock).map(([key,n])=>{
     const id=key as ItemId;
-    const head=`<span>${sku(id)}<b>${num(n)}</b></span>`;
+    const head=`<span>${sku(id)}<b>${id==='water'?'无限':num(n)}</b></span>`;
+    if(id==='water'&&i===0&&j===0) return '<div>'+head+'</div>';
     if(local) {
       const sites=local.patches.filter(a=>a.type===id).map(a=>`<li>坐标　${a.x}, ${a.y}<b>${num(local.amounts![a.y*local.W+a.x])}</b></li>`).join('');
       return `<details><summary>${head}</summary><ul>${sites}</ul></details>`;
@@ -60,8 +73,8 @@ export function survey(g:Galaxy,i:number,j:number,state?:GameState) {
     return `<div>${head}${trip?`<button class="btn" data-action="dispatch" data-id="${i},${j},${key}" ${trip.reason?'disabled':''}>${trip.reason||'采运 '+trip.amount+' 份 · '+trip.time+' 秒'}</button>`:''}</div>`;
   }).join('');
   const au=i===0?'本地恒星系':`${num(distanceAU(system))} AU · ${system.starType==='blue_giant'?'蓝巨星':system.starType==='red'?'红矮星':system.starType==='radio'?'射电星':'恒星'}`;
-  return selector+`<div class="planet-row">${planets}</div><h3>${esc(p.name)}　${esc(p.ecology)}</h3>
+  return tabs+`<h3>${esc(p.name)}　${esc(p.ecology)}</h3>
     <p>${p.hasLife?'生命星球':'未探测到生命'} · ${p.type==='gas_giant'?'气态巨行星':'轨道 '+p.orbit}${p.orbitAU?` · ${num(p.orbitAU)} AU`:''} · ${au} · 半径 ${num(p.radius)} R⊕ · 剩余储量</p>
-    ${local?'<p>点资源查看矿点坐标与余量。水井由抽水机直接接入流体管线。</p>':state?'<p>每次往返消耗聚变棒 ×1'+(i?'、曲率芯 ×2':'')+'，最多带回 '+cargoLimit+' 份。航程按三维 AU 距离估算。</p>':''}
+    ${local?'<p>点资源查看矿点坐标与余量。岸边可持续取水。</p>':state?'<p>每次往返消耗聚变棒 ×1'+(i?'、曲率芯 ×2':'')+'，最多带回 '+cargoLimit+' 份。航程按三维 AU 距离估算。</p>':''}
     <div class="stock">${list}</div>`;
 }

@@ -207,6 +207,12 @@ const buildings: Record<BuildingId, string> = {
     path(ice, 'M9 11L13 10.5L16 14L11 18L7 18.5L12 14Z M17 10L20 9.5L23 13L19 17L15 17.5L19 13Z'),
     circle(steel, 6, 24, 1.5), circle(steel, 21, 22, 1.5),
   ),
+  pump: wrap(
+    path(steel,'M4 26V12H9V21H25V26Z M15 8V4H28V10H22V17H15Z'),
+    circle(slate,15,16,10),circle(ice,15,16,8),
+    path('#19749a','M15 9Q5 22 15 22Q25 22 15 9Z'),
+    line(ice,'M3 29H28'),
+  ),
   miner: wrap(
     path(amber, 'M4 26L6 6L11 5L9 26Z M21 5H26L28 26H23Z'),
     shade('M7 26L9 6H11L9 26Z M23 5H26L28 26H25Z'),

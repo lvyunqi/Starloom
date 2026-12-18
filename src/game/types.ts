@@ -12,10 +12,10 @@ export type RecipeId = Product
   | 'blue_matrix' | 'red_matrix' | 'yellow_matrix' | 'purple_matrix';
 
 export type BuildingId =
-  | 'depot' | 'storage' | 'belt' | 'miner' | 'smelter' | 'assembler' | 'lab'
+  | 'depot' | 'storage' | 'belt' | 'miner' | 'pump' | 'smelter' | 'assembler' | 'lab'
   | 'wind' | 'solar' | 'ejector';
 
-export type MachineType = 'miner' | 'smelter' | 'assembler' | 'lab' | 'ejector';
+export type MachineType = 'miner' | 'pump' | 'smelter' | 'assembler' | 'lab' | 'ejector';
 export type TechId = IndustryStage
   | 'assembly' | 'matrix_lab' | 'energy_matrix' | 'structure_matrix'
   | 'silicon' | 'info_matrix' | 'dyson_theory' | 'sail_boost'
@@ -136,6 +136,7 @@ export interface MapPatch {
 }
 
 export interface GeneratedMap {
+  ecology?: WorldSettings['ecology'];
   W: number;
   H: number;
   res: Array<ItemId | null>;
@@ -175,6 +176,8 @@ export interface GameState {
   jobs?:{id:Kit|ItemId;left:number;duration:number}[];
   geology?: { spent: Record<number,number>; retained?: Record<number,ItemId>; veins?: boolean };
   charge?: number;
+  visitedSystems?: string[];
+  scouting?: {system:string;left:number;total:number};
   voyage?: {id:ItemId; amount:number; left:number; total:number};
   project?: { rockets:number; panels:number };
   gridWidth?: number;

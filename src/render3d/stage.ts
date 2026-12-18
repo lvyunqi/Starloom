@@ -154,6 +154,10 @@ export class Stage {
   private galaxyPoints!: THREE.Points;
   private galaxySignature = '';
   private skyGalaxySeed?:number;
+  private readonly skylight=new THREE.HemisphereLight(0xb8dbff,0x6e7892,1);
+  private readonly moon=new THREE.DirectionalLight(0x8bafff,.55);
+  private readonly lamp=new THREE.PointLight(0xffd29b,0,52,1.65);
+  private readonly solarAxis=new THREE.Vector3();
   private sunLight!: THREE.DirectionalLight;
   private readonly skyTime={value:0};
   private readonly skyPlanets:ReturnType<typeof globe>[]=[];
@@ -214,11 +218,11 @@ export class Stage {
       pmrem.dispose();
     } catch { /* env optional */ }
 
-    const hemi = new THREE.HemisphereLight(0xffe6c7, 0x7391af, 1.25); this.scene.add(hemi);
+    this.scene.add(this.skylight,this.moon,this.lamp);
     this.sunLight = new THREE.DirectionalLight(0xffdc9c, 3.0);
     this.sunLight.position.set(380, 520, -110);
     this.scene.add(this.sunLight);
-    const rim = new THREE.DirectionalLight(0x97c5ff, .95); rim.position.set(400, -160, -380); this.scene.add(rim);
+    this.moon.position.set(-400,160,380);
 
     this.matGlow.color.setScalar(0.62);
     this.buildStars();
@@ -302,6 +306,21 @@ export class Stage {
     }
     orbitAt(system.planets[0],seconds,this.homeOffset);
     this.sunLight.position.copy(this.homeOffset).setLength(-650);
+    const sun=this.solarAxis.copy(this.sunLight.position).normalize();
+    const up=this.skylight.position.copy(this.botGroup.position).normalize();
+    const altitude=up.dot(sun);
+    const day=THREE.MathUtils.smoothstep(altitude,-.22,.35);
+    const dusk=1-THREE.MathUtils.smoothstep(Math.abs(altitude),0,.38);
+    this.sunLight.color.setRGB(1,.88-.42*dusk,.68-.49*dusk);
+    this.sunLight.intensity=3.25;
+    this.skylight.intensity=.62+.61*day;
+    this.moon.position.copy(sun).negate();
+    this.moon.intensity=.57;
+    this.lamp.position.copy(this.botGroup.position).addScaledVector(up,16);
+    this.lamp.intensity=130*(1-day);
+    (this.stars.material as THREE.PointsMaterial).opacity=.53-day*.45;
+    (this.starDust.material as THREE.PointsMaterial).opacity=.28-day*.24;
+    (this.clouds.material as THREE.MeshStandardMaterial).opacity=(.09+.13*day)*THREE.MathUtils.smoothstep(this.cam.dist,115,410);
     this.sunSprite.position.copy(this.camera.position).addScaledVector(this.sunLight.position,5);
     this.sunSprite.quaternion.copy(this.camera.quaternion);
     for(let i=1;i<system.planets.length;i++){
@@ -354,21 +373,42 @@ export class Stage {
     // thin cloud layer (soft speckled opacity from a second texture)
     const ct = new THREE.TextureLoader().load(textureUrl('clouds'));
     ct.colorSpace = THREE.SRGBColorSpace; ct.wrapS = THREE.RepeatWrapping;
-    this.clouds = new THREE.Mesh(new THREE.SphereGeometry(R0 + 1.4, 64, 40), new THREE.MeshStandardMaterial({ map: ct, transparent: true, opacity: 0.45, depthWrite: false, roughness: 1, metalness: 0, alphaMap: ct }));
+    this.clouds = new THREE.Mesh(new THREE.SphereGeometry(SPHERE_RADIUS + 26, 128, 72), new THREE.MeshStandardMaterial({ map: ct, transparent: true, opacity: 0.45, depthWrite: false, roughness: 1, metalness: 0, alphaMap: ct }));
     this.clouds.rotation.y = Math.PI * 0.5; this.scene.add(this.clouds);
   }
 
   private buildAtmosphere() {
-    const atmo = new THREE.Mesh(
-      new THREE.SphereGeometry(SPHERE_RADIUS + 13, 128, 80),
+    this.atmosphere=new THREE.Mesh(
+      new THREE.SphereGeometry(SPHERE_RADIUS+54,112,64),
       new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending,
-        uniforms: { uColor: { value: new THREE.Color(0x4aa0ff) } },
-        vertexShader: 'varying vec3 vN; void main(){ vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-        fragmentShader: 'varying vec3 vN; uniform vec3 uColor; void main(){ float rim = pow(1.0 - abs(dot(normalize(vN), vec3(0.0,0.0,1.0))), 3.0); vec3 hue=mix(uColor,vec3(1.,.52,.17),smoothstep(-.1,.9,vN.x)); gl_FragColor = vec4(hue * .85, rim * 0.5); }',
-      }),
-    );
-    this.atmosphere = atmo; this.scene.add(atmo);
+        transparent:true,depthWrite:false,side:THREE.BackSide,blending:THREE.AdditiveBlending,
+        uniforms:{sun:{value:this.solarAxis},radius:{value:SPHERE_RADIUS}},
+        vertexShader:`
+          varying vec3 world;
+          void main(){
+            world=(modelMatrix*vec4(position,1.)).xyz;
+            gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+          }`,
+        fragmentShader:`
+          varying vec3 world;
+          uniform vec3 sun;
+          uniform float radius;
+          void main(){
+            vec3 ray=normalize(world-cameraPosition);
+            vec3 tangent=cameraPosition-ray*min(0.,dot(cameraPosition,ray));
+            float height=max(0.,length(tangent)-radius);
+            float density=exp(-height*.063)*(1.-smoothstep(35.,54.,height));
+            vec3 up=normalize(tangent);
+            float daylight=smoothstep(-.24,.37,dot(up,sun));
+            float twilight=exp(-abs(dot(up,sun))*7.);
+            float glare=pow(max(0.,dot(ray,sun)),9.);
+            vec3 sky=mix(vec3(.045,.11,.29),vec3(.17,.49,1.),daylight);
+            sky+=vec3(1.,.36,.085)*twilight*(.42+glare);
+            sky+=vec3(.65,.84,1.)*daylight*exp(-height*.21)*.47;
+            gl_FragColor=vec4(sky,density*.84);
+          }`
+      }));
+    this.scene.add(this.atmosphere);
   }
 
   private buildMarkers() {
@@ -626,7 +666,7 @@ export class Stage {
         sockets.push({t,origin:socketPoint(t,n),toward});
         this.ports.push({source,target,output});
       };
-      if(source.type!=='miner') socket(source,target,true);
+      if(source.type!=='miner' && source.type!=='pump') socket(source,target,true);
       socket(target,source,false);
     }
     if (sockets.length) {

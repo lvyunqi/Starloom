@@ -9,37 +9,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 const tau=Math.PI*2;
 const smooth=T.MathUtils.smoothstep;
 
-// Periodic value noise: coastlines meet across the longitude seam.
-export function landscape(seed:number,mode:EcologyMode, sites:GeneratedMap['patches']=[]) {
-  function field(x:number,y:number,w:number) {
-    const i=Math.floor(x),j=Math.floor(y);
-    const a=smooth(x-i,0,1),b=smooth(y-j,0,1);
-    const v=(dx:number,dy:number)=>randomAt(seed+w,((i+dx)%w+w)%w+(j+dy)*w);
-    return T.MathUtils.lerp(T.MathUtils.lerp(v(0,0),v(1,0),a),T.MathUtils.lerp(v(0,1),v(1,1),a),b);
-  }
-  const ocean={frontier:.34,varied:.43,abundant:.49}[mode];
-  const nearby=Array.from({length:MAP_H+1},(_,row)=>sites.filter(s=>Math.abs(s.y-row)<=5));
-  return (x:number,y:number)=>{
-    const noise=(w:number)=>field(x*w/MAP_W,y*w/MAP_W,w);
-    const n=noise(16)*.55+noise(32)*.25+noise(64)*.14+noise(128)*.06;
-    const dx=T.MathUtils.euclideanModulo(x-24+160,320)-160;
-    const d=Math.hypot(dx,y-67);
-    const lake=Math.hypot((dx+14)*.72,(y-77)*1.17);
-    const local=Math.min(.13+(n-.5)*.32, (lake-5)*.05+(n-.5)*.2);
-    const blend=smooth(d,13,30);
-    let h=T.MathUtils.lerp(Math.max(local,.12*(1-smooth(d,4,8))-.02),n-ocean,blend);
-    // Keep wells on the water and mineral seams on dry ground even on remote islands.
-    const u=T.MathUtils.euclideanModulo(x,MAP_W);
-    for(const site of nearby[Math.round(y)] ?? []) {
-      if(Math.abs(site.y-y)>4) continue;
-      const delta=Math.abs(u-site.x),r=Math.hypot(Math.min(delta,MAP_W-delta),site.y-y);
-      if(r>4) continue;
-      const target=site.type==='water'?Math.min(-.075,h):Math.max(.085,h);
-      h=T.MathUtils.lerp(target,h,smooth(r,1,4));
-    }
-    return h;
-  };
-}
+import {terrain} from '../game/coast';
 
 function treeShape(pine:boolean) {
   const parts:T.BufferGeometry[]=[];
@@ -48,7 +18,11 @@ function treeShape(pine:boolean) {
     geom.translate(x,y,z);
     const colors=new Float32Array(geom.attributes.position.count*3);
     const tint=new T.Color(c);
-    for(let i=0;i<colors.length;i+=3) tint.toArray(colors,i);
+    for(let i=0;i<colors.length;i+=3) {
+      const light=.68+.48*smooth(geom.attributes.position.getY(i/3),y-1,y+1);
+      tint.toArray(colors,i);
+      for(let c=0;c<3;c++) colors[i+c]*=light;
+    }
     geom.setAttribute('color',new T.BufferAttribute(colors,3));
     parts.push(geom);
   }
@@ -59,17 +33,43 @@ function treeShape(pine:boolean) {
     for(let j=0;j<4;j++) branch(new T.IcosahedronGeometry(1.48,j===3?1:0).scale(1,.87,1),
       [0x346947,0x577d38,0x688d44,0xa4af4f][j],j===3?0:Math.cos(j*2.1),3+j*.45,j===3?0:Math.sin(j*2.1));
   }
+  // Offset sprays break up the canopy silhouette without extra draw calls.
+  for(let j=0;j<13;j++){
+    const angle=j*2.4, radius=(pine?1.12:1.69)*(1-j*.041);
+    const spray=new T.OctahedronGeometry(1).scale(.52,.67,.9)
+      .rotateX(pine?.88:-.47).rotateY(angle);
+    const foliage=pine?[0x235445,0x317458,0x639959]:[0x43743f,0x769644,0xabc858];
+    branch(spray,foliage[Math.floor(j/5)],Math.sin(angle)*radius,2.4+j*.23,Math.cos(angle)*radius);
+  }
   const merged=mergeGeometries(parts)!;
   // Life-world vegetation should read at the engineer's scale instead of
   // looking like decorative shrubs. Keep the footprint unchanged for mobile
   // batching and raise the canopy into the robot's sight line.
-  merged.scale(1,1.48,1);
+  merged.scale(1.12,1.91,1.12);
   parts.forEach(g=>g.dispose());
   return merged;
 }
 
+function meadow() {
+  const vertices:number[]=[],colors:number[]=[];
+  for(let i=0;i<12;i++) {
+    const a=i*2.4, x=Math.cos(a),z=Math.sin(a),r=.23+i*.093,h=.66+.62*Math.sin(1.7*i)**2;
+    const point=(f:number,w:number)=>[x*(r+.48*f*f)-w*z,h*f,z*(r+.48*f*f)+w*x];
+    const blade=[point(0,-.09),point(0,.09),point(.6,.07),point(.6,-.07),point(1,0)];
+    for(const k of [0,1,2,0,2,3,3,2,4]){
+      vertices.push(...blade[k]);
+      colors.push(...(k<2?[.04,.1,.034]:k===4?[.53,.61,.16]:[.21,.37,.068]));
+    }
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export function biosphere(map:GeneratedMap,mode:EcologyMode) {
-  const seed=map.seed, altitude=landscape(seed,mode,map.patches);
+  const seed=map.seed, altitude=terrain(map);
   const geo=new T.SphereGeometry(R+.20,384,224);
   const pos=geo.attributes.position;
   const colors=new Float32Array(pos.count*3);
@@ -108,7 +108,10 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
       #include <color_fragment>
       vec2 p=groundPos.zy+groundPos.x*.67;
       float textureNoise=noiseAt(p*.19)*.6+noiseAt(p*.73)*.3+noiseAt(p*3.6)*.1;
-      float shore=land+(textureNoise-.5)*.03;
+      float meadow=noiseAt(p*.044+textureNoise*.54);
+      float blade=noiseAt(p*vec2(4.,1.3)+textureNoise);
+      diffuseColor.rgb*=mix(vec3(.68,.86,.94),vec3(1.32,1.13,.68),meadow)*(.85+.3*blade);
+      float shore=land+(textureNoise-.5)*.012;
       float ripple=noiseAt(p*vec2(.39,1.9)+bioTime*.4);
       vec3 water=mix(vec3(.005,.037,.092),vec3(.026,.325,.34),smoothstep(-.13,.005,shore));
       water+=vec3(.29,.56,.52)*smoothstep(.9,.99,ripple);
@@ -124,10 +127,10 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
   const sets:{mesh:T.InstancedMesh;shadow:T.InstancedMesh;points:{x:number;y:number;m:T.Matrix4}[]}[]=[];
   for(let type=0;type<3;type++){
     const points:{x:number;y:number;m:T.Matrix4}[]=[];
-    const count=type===2?5000:mode==='abundant'?3800:mode==='frontier'?1150:2250;
+    const count=type===2?7400:mode==='abundant'?3800:mode==='frontier'?1150:2250;
     for(let i=0;i<count;i++) {
       const k=100000*type+i*6;
-      const local=i< (type===2?1350:240);
+      const local=i< (type===2?2600:240);
       const x=local?24+40*(rng(k)-.5):rng(k)*MAP_W;
       const y=local?67+36*(rng(k+1)-.5):20+rng(k+1)*120;
       const h=altitude(x,y);
@@ -141,17 +144,15 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
       dummy.updateMatrix();
       points.push({x,y,m:dummy.matrix.clone()});
     }
-    const shape=type===2?mergeGeometries(Array.from({length:5},(_,i)=>
-      new T.ConeGeometry(.19,1.25+i*.12,3).translate(0,.68,0).rotateZ(.68-i*.14).rotateY(i*2.4)
-    )):treeShape(type===0);
-    const mesh=new T.InstancedMesh(shape,type===2?new T.MeshStandardMaterial({color:0xa2b957,roughness:1}):plantMat,points.length);
+    const shape=type===2?meadow():treeShape(type===0);
+    const mesh=new T.InstancedMesh(shape,type===2?new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:1}):plantMat,points.length);
     const shadow=new T.InstancedMesh(new T.CircleGeometry(type===2?.7:2.4,10).rotateX(-Math.PI/2).translate(0,.09,0),shadeMat,points.length);
     group.add(mesh,shadow);
     sets.push({mesh,shadow,points});
   }
   function clearSites(covered:Set<string>) {
     for(const {mesh,shadow,points} of sets) {
-      let n=0;
+      let n=0; // compact visible instances
       for(const {x,y,m} of points) {
         if(covered.has(Math.round(x)%MAP_W+','+Math.round(y))) continue;
         mesh.setMatrixAt(n,m);shadow.setMatrixAt(n++,m);

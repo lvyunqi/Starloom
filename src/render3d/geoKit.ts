@@ -103,6 +103,24 @@ export function getBuildingKit(): BuildingKit {
   const bodies: Record<string, THREE.BufferGeometry> = {};
   const lights: Record<string, THREE.BufferGeometry> = {};
 
+  bodies.pump=merge([
+    rbox(6.6,1,7.8,PAL.charcoal,[0,.65,0]),
+    cyl(2.45,2.8,3.1,PAL.slate,[0,2.4,0]),
+    cyl(2.5,2.5,.6,PAL.cream,[0,4,0]),
+    cyl(1.6,1.95,.7,PAL.dark,[0,4.7,0]),
+    ...sides.map(s=>rbox(.7,3.2,3.6,PAL.white,[s*2.55,2.5,0])),
+    cyl(.87,.87,9,PAL.slate,[0,2.7,-4.6],horizontal),
+    cyl(.96,1.32,3.3,PAL.charcoal,[0,1.45,-9]),
+    sph(.98,PAL.cream,[0,2.7,-9]),
+    ...[3,5,7].map(z=>torus(.94,.16,PAL.white,[0,2.7,-z],horizontal)),
+    rbox(3.8,2.8,2.7,PAL.cream,[0,1.7,3.26]),
+    box(2.9,1.95,.2,PAL.dark,[0,1.65,4.62]),
+  ]);
+  lights.pump=merge([
+    torus(1.63,.18,0x56e7fc,[0,5,0],horizontal,1.5),
+    torus(1.24,.13,0x56e7fc,[0,.53,-9],horizontal,1.5),
+    box(2.8,.26,.25,0x6bf6fc,[0,2.85,4.58],undefined,1.5),
+  ]);
   // ---------------------------------------------------------------- miner
   // Local -Z spans the ore field. Only the +Z end carries a discharge throat.
   bodies.miner = merge([

@@ -1,4 +1,4 @@
-import { goal,burn,refuel,fuelMJ,deliver,dispatch } from './game/expedition';
+import { goal,burn,refuel,fuelMJ,deliver,dispatch,scout } from './game/expedition';
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
 import './console.css';
@@ -11,6 +11,7 @@ import { relocate } from './game/relocate';
 import { beltOwner, snap, owner, offset, socket, wrap, span, radius, expandWorld, LAT_SHIFT, portName } from './game/layout';
 import { extendRow, extendStroke, orient, type Draft } from './game/stroke';
 import { Demolition } from './input/demolition';
+import {onShore} from './game/coast';
 import { harvest } from './game/mining';
 import { beltStart, detachSorter, installSorter, sorterError, invalidateLinks } from './game/logistics';
 import { factoryGuide } from './game/guide';
@@ -108,6 +109,7 @@ async function boot() {
 
   function guideText(): string {
     const tiles = Object.values(state.tiles);
+    if(state.scouting) return '星际勘探 · '+Math.ceil(state.scouting.left)+' 秒';
     if(state.voyage) return state.voyage.left?'采运返航 · '+ITEMS[state.voyage.id].name+' ×'+state.voyage.amount+' · '+Math.ceil(state.voyage.left)+' 秒':'采运已到达 · 请腾出背包空间';
     if (state.flags.victory) return state.project?.panels===goal.panels?'双层星茧建成':'首层星茧完成 · 在工程图谱中扩建集光层';
     const task = factoryGuide(state);
@@ -242,6 +244,13 @@ async function boot() {
     return coord(anchor);
   }
 
+  function snapPump(p:{x:number;y:number}) {
+    if(buildMode!=='pump') return;
+    for(let i=0;i<4;i++) {
+      const d=(beltDir+i)%4 as Direction;
+      if(onShore(getMap(state),p.x,p.y,d)) {beltDir=d;break;}
+    }
+  }
   let painting=false;
   const snapshot=()=>({anchor,end,fromMachine,toMachine,path:path.map(c=>({...c})),focus,beltDir,height,stopped});
   let beforeStroke:ReturnType<typeof snapshot>|null=null;
@@ -278,7 +287,7 @@ async function boot() {
           const n=neighbor(p.x,p.y,d);
           const target=n && owner(state,n,p);
           if(p.level || p.rise || !target) return null;
-          if(target.type==='miner') return (target.facing??1)===(d+2)%4 && d!==p.dir?target:null;
+          if((target.type==='miner'||target.type==='pump')) return (target.facing??1)===(d+2)%4 && d!==p.dir?target:null;
           if(target.type!=='storage') return null;
           const port=socket(target,p);
           return n && coord(port)===coord(n)?target:null;
@@ -300,14 +309,14 @@ async function boot() {
         stopped='';
       } else {
         focus=null; stopped=''; fromMachine=toMachine=null;
-        anchor=buildMode?snap(state,t,buildMode):t;
+        anchor=buildMode?snap(state,t,buildMode):t; snapPump(anchor);
         const head=belt && beltStart(state,{...t,level:height});
         if(head) {
           fromMachine=head.source;
           beltDir=head.dir;
-        } else if(belt && !height && hit && (hit.type==='miner'||hit.type==='storage')) {
+        } else if(belt && !height && hit && ((hit.type==='miner'||hit.type==='pump')||hit.type==='storage')) {
           fromMachine=hit;
-          const dir=hit.type==='miner'?hit.facing??1:socket(hit,t).side;
+          const dir=(hit.type==='miner'||hit.type==='pump')?hit.facing??1:socket(hit,t).side;
           const p=socket(hit,t);
           anchor=neighbor(p.x,p.y,dir)??t;
           beltDir=dir;
@@ -320,7 +329,7 @@ async function boot() {
           for(let d=0;d<4;d++) {
             const p=neighbor(t.x,t.y,(d+2)%4);
             const m=p && owner(state,p);
-            if((m?.type==='miner' && (m.facing??1)===d) || (m?.type==='storage' && p && coord(socket(m,t))===coord(p) && socket(m,t).side===d)) {fromMachine=m; beltDir=d;break;}
+            if(((m?.type==='miner'||m?.type==='pump') && (m.facing??1)===d) || (m?.type==='storage' && p && coord(socket(m,t))===coord(p) && socket(m,t).side===d)) {fromMachine=m; beltDir=d;break;}
           }
         }
         const first:Draft={...anchor,dir:beltDir as Direction,level:height};
@@ -332,7 +341,7 @@ async function boot() {
       const tail=path[path.length-1];
       if(belt && hit && hit.type!=='belt') {
         if(hit===fromMachine) return;
-        if(hit.type==='miner') {stopped='采矿机仅出料';strokeDirty=true;return;}
+        if((hit.type==='miner'||hit.type==='pump')) {stopped='采集设备仅出料';strokeDirty=true;return;}
         if(hit.type==='wind'||hit.type==='solar'||height) {stopped=hit.type==='wind'||hit.type==='solar'?'无物流口':'需分拣器';strokeDirty=true;return;}
         const p=socket(hit,tail);
         const outer=hit.type==='smelter'&&hit.wide?{x:p.x,y:p.y}:neighbor(p.x,p.y,p.side);
@@ -366,7 +375,7 @@ async function boot() {
     if(demolition.active) { demolition.toggle(stage.pickObject(state,px,py)); return; }
     if (bridging || stack) return;
     if (buildMode || sorting) {
-      if(t) { anchor=buildMode?snap(state,t,buildMode):t; path=[{...anchor,dir:beltDir as Direction}]; focus=null; stopped=''; refreshUI(); }
+      if(t) { anchor=buildMode?snap(state,t,buildMode):t; snapPump(anchor); path=[{...anchor,dir:beltDir as Direction}]; focus=null; stopped=''; refreshUI(); }
       return;
     }
     const hit=stage.pickObject(state,px,py);
@@ -518,6 +527,12 @@ async function boot() {
         else ui.toast((state.project?.rockets??0)*6>(state.project?.panels??0)?'请在背包中准备集光板':'请先交付运载火箭，每枚可部署 6 块板','warn');
         break;
       }
+      case 'scout': {
+        if(scout(state,Number(id))) {
+          save.markDirty();ui.closePanel();ui.toast('勘探已出发','good');refreshUI();
+        }
+        break;
+      }
       case 'dispatch': {
         const [i,j,k]=(id??'').split(',');
         if(dispatch(state,+i,+j,k as ItemId)) {
@@ -591,7 +606,9 @@ async function boot() {
       case 'turn': {
         const t=selected && tileAtPoint(selected.x,selected.y);
         if(t && t.type!=='belt') {
-          t.facing=((t.facing??1)+1)%4 as Direction;
+          const next=((t.facing??1)+1)%4 as Direction;
+          if(t.type==='pump' && !onShore(getMap(state),t.x,t.y,next)) {ui.toast('吸水管必须朝向水面','warn');break;}
+          t.facing=next;
           invalidateLinks(state); stage.signature=''; save.markDirty(); refreshUI();
         }
         break;
@@ -900,7 +917,7 @@ async function boot() {
     if (ui.startVisible || ui.panel==='atlas') {
       stellar ??= new StellarScene();
       stellar.render(stage.renderer, ui.startScene, ui.previewGalaxy, now, SAIL_GOAL, ui.previewRotation, ui.previewZoom,undefined,
-        ui.startVisible?0:state.time,ui.startVisible?ui.previewEcology:state.world?.ecology);
+        ui.startVisible?0:state.time,ui.startVisible?ui.previewEcology:state.world?.ecology,ui.mapTarget);
       return;
     }
     if (stellar && stage.mode === 'planet') { stellar.dispose(); stellar = undefined; }
