@@ -72,7 +72,7 @@ const STAR_PROFILE: Record<StarType, { mass: [number, number]; radius: [number, 
   yellow: { mass: [0.82, 1.18], radius: [0.82, 1.22] },
   red: { mass: [0.12, 0.62], radius: [0.16, 0.72] },
   blue_giant: { mass: [7, 24], radius: [3.5, 9] },
-  radio: { mass: [1.2, 3.8], radius: [1.3, 3.2] },
+  radio: { mass: [1.2, 2.1], radius: [11/696340, 14/696340] },
   black_hole: { mass: [8, 32], radius: [0.01, 0.08] },
 };
 
@@ -177,14 +177,28 @@ export function generateGalaxy(seed = 20261216, settings: Partial<WorldSettings>
   home.planets.forEach((p,i)=>{p.orbitAU=Math.round(homeOrbits[i]*num(seed,520+i,.94,1.06)*100)/100;});
   systems.push(home);
   const auScale=100;
+  // Reserve two different destinations, even in a five-system galaxy.
+  // Keep the first neighbouring system hospitable for water and fuel runs.
+  const targets=Array.from({length:count-3},(_,i)=>i+2).sort((a,b)=>hash(seed,a+8200)-hash(seed,b+8200));
   for (let i = 1; i < count - 1; i++) {
-    const type = pick<StarType>(['yellow', 'red', 'blue_giant', 'radio'], seed, i * 13);
+    const type:StarType=i===targets[0]?'radio':i===targets[1]?'blue_giant':
+      pick<StarType>(['yellow','red'],seed,i*13);
     const planetTypes: PlanetType[] = ['forest', 'desert', 'ice', 'barren', 'ocean'];
     const n = 2 + Math.floor(hash(seed, i * 17) * 4);
     const planets = Array.from({ length: n }, (_, p) => {
-      const pt = i===1 && p===0 ? 'forest' : pick(planetTypes, seed, i * 37 + p);
+      const pt:PlanetType=type==='radio'?(p===0?'barren':pick<PlanetType>(['barren','ice'],seed,i*37+p)):
+        type==='blue_giant'?(p===0?'lava':pick<PlanetType>(['desert','barren'],seed,i*37+p)):
+        i===1&&p===0?'forest':i===1&&p===1?'ocean':pick(planetTypes,seed,i*37+p);
       return planet(seed, i, p, pt, world, `${STAR_NAMES[i % STAR_NAMES.length]}-${p + 1}`);
     });
+    // Iron-rich, exposed crust near a pulsar and hot silicates near a blue giant.
+    // Only solid planets may host these fictional high-field / optical deposits.
+    if(type==='radio'||type==='blue_giant'){
+      const ore=type==='radio'?'lodestone':'prism_ore';
+      const sites=planets.filter(p=>type==='radio'?p.type==='barren':p.type==='lava'||p.type==='desert');
+      const site=pick(sites,seed,5400+i);
+      site.resources[ore]=Math.round(num(seed,5600+i,7200,14400)*world.resourceMultiplier);
+    }
     const mass=Math.round(num(seed,1200+i,STAR_PROFILE[type].mass[0],STAR_PROFILE[type].mass[1])*100)/100;
     planets.forEach((p,j)=>{p.orbitAU=Math.round(.28*Math.pow(mass,.7)*Math.pow(1.95,j)*num(seed,2100+i*11+j,.94,1.06)*100)/100;});
     const position=systemPosition(seed, i, num(seed, 800 + i, 680, 1520), systems);
@@ -194,7 +208,7 @@ export function generateGalaxy(seed = 20261216, settings: Partial<WorldSettings>
       position,
       positionAU: { x: position.x*auScale, y: position.y*auScale, z: position.z*auScale },
       starMass: Math.round(num(seed, 1200+i, profile.mass[0], profile.mass[1])*100)/100,
-      starRadius: Math.round(num(seed, 1400+i, profile.radius[0], profile.radius[1])*100)/100,
+      starRadius:type==='radio'?num(seed,1400+i,...profile.radius):Math.round(num(seed,1400+i,...profile.radius)*100)/100,
       planets,
     });
   }

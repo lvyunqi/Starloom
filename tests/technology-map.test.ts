@@ -4,13 +4,13 @@ import {enqueue} from '../src/game/inventory';
 import {portBudget} from '../src/game/logistics';
 import {reserves} from '../src/game/deposits';
 import type {TechId} from '../src/game/types';
-import {RECIPES,INDUSTRY_RECIPE_TIER,INDUSTRY_UPGRADE_COST,TECHS,TECH_REQUIRES} from '../src/game/data';
+import {BUILDINGS,START_INV,RECIPES,INDUSTRY_RECIPE_TIER,INDUSTRY_UPGRADE_COST,TECHS,TECH_REQUIRES} from '../src/game/data';
 import {positions} from '../src/technology';
 import {worldSurface} from '../src/render3d/launchShaders';
 
 describe('research branches and surface terminator',()=>{
-  it('lays out forty research nodes without collisions and keeps prerequisites earlier',()=>{
-    expect(TECHS).toHaveLength(40);
+  it('lays out the research nodes without collisions and keeps prerequisites earlier',()=>{
+    expect(TECHS).toHaveLength(44);
     const rows=Array.from(new Set(Array.from(positions.values(),p=>p.y))).sort((a,b)=>a-b);
     expect(rows.length).toBeGreaterThanOrEqual(5);
     for(let i=1;i<rows.length;i++)expect(rows[i]-rows[i-1]).toBeGreaterThanOrEqual(120);
@@ -36,20 +36,27 @@ describe('research branches and surface terminator',()=>{
       }
       TECH_REQUIRES[t.id].forEach(add);
       const available=unlocked(s);
-      const have=new Set(Object.keys(reserves));
+      const have=new Set([...Object.keys(reserves).filter(k=>k!=='oil'),...Object.keys(START_INV)]);
       let tier=1;
       for(let i=0;i<=available.recipes.size+2;i++){
+        if(available.buildings.has('well')&&Object.keys(BUILDINGS.well.cost).every(k=>have.has(k)))have.add('oil');
+        if(available.buildings.has('relay')&&Object.keys(BUILDINGS.relay.cost).every(k=>have.has(k))&&
+           s.done.includes('warp_engineering')&&have.has('warp')&&have.has('rod')&&have.has('freighter')){
+          have.add('lodestone');have.add('prism_ore');
+        }
         for(const next of [2,3] as const){
           if(tier===next-1&&s.done.includes(next===2?'industrial_2':'industrial_3')&&
              Object.keys(INDUSTRY_UPGRADE_COST[next]).every(k=>have.has(k)))tier=next;
         }
         for(const id of available.recipes){
           const r=RECIPES[id];
-          if(available.buildings.has(r.building)&&tier>=(INDUSTRY_RECIPE_TIER[id]??1)&&Object.keys(r.in).every(k=>have.has(k)))
+          if(available.buildings.has(r.building)&&Object.keys(BUILDINGS[r.building].cost).every(k=>have.has(k))&&tier>=(INDUSTRY_RECIPE_TIER[id]??1)&&Object.keys(r.in).every(k=>have.has(k)))
             Object.keys(r.out).forEach(k=>have.add(k));
         }
       }
       for(const k of Object.keys(t.cost))expect(have.has(k),t.id+' needs '+k).toBe(true);
+      for(const b of t.unlocks.buildings??[])for(const k of Object.keys(BUILDINGS[b].cost))
+        expect(have.has(k)||t.unlocks.recipes?.some(id=>Object.hasOwn(RECIPES[id].out,k)),b+' needs '+k).toBe(true);
     }
   });
 

@@ -2,9 +2,15 @@ import {pitch,snapColumn} from './rings';
 import { DIRS, MAP_W, MAP_H } from './data';
 import type { Direction, GameState, GeneratedMap, ItemId } from './types';
 
-type Head = {x:number; y:number; facing?:Direction};
+type Head = {x:number; y:number; facing?:Direction;type?:string};
 const cache = new WeakMap<GeneratedMap, Map<number, ReturnType<typeof scan>>>();
 function scan(map:GeneratedMap, t:Head) {
+  if(t.type==='well'){
+    const i=t.y*MAP_W+t.x,oil=map.res[i]==='oil';
+    const depleted=oil&&map.amounts?.[i]===0;
+    const ore:ItemId|null=oil&&!depleted?'oil':null;
+    return {ore,cells:ore?[{x:t.x,y:t.y}]:[],depleted,rate:ore?1:0};
+  }
   const [dx,dy] = DIRS[t.facing ?? 1];
   const cells: { x:number; y:number }[] = [];
   let depleted=false;
@@ -17,7 +23,7 @@ function scan(map:GeneratedMap, t:Head) {
       const y=t.y-dy*depth+dx*side;
       if (y<0 || y>=MAP_H) continue;
       const id=map.res[y*MAP_W+x];
-      if (!id || (ore && ore!==id)) continue;
+      if (!id || id==='oil' || (ore && ore!==id)) continue;
       if(map.amounts?.[y*MAP_W+x]===0) {depleted=true;continue;}
       ore=id;
       cells.push({x,y});
@@ -28,7 +34,7 @@ function scan(map:GeneratedMap, t:Head) {
 export function harvest(map:GeneratedMap,t:Head) {
   let rows=cache.get(map);
   if(!rows) { rows=new Map(); cache.set(map,rows); }
-  const key=(t.x+t.y*MAP_W)*4+(t.facing ?? 1);
+  const key=(t.x+t.y*MAP_W)*5+(t.type==='well'?4:t.facing ?? 1);
   if(!rows.has(key)) rows.set(key,scan(map,t));
   return rows.get(key)!;
 }

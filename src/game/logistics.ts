@@ -1,8 +1,10 @@
+import {isTower,room,supplies,specs,bayFor,type Supply} from './freight';
 import {gridNeighbor} from './rings';
 import { beltOwner,wrap,socket,offset } from './layout';
-import { canReturn,bins,receiving,used,BOX } from './inventory';
+import { equipment,canReturn,bins,receiving,used,BOX } from './inventory';
 import { harvest } from './mining';
-import { BELT_GAP, BELT_SPEED, DIRS, EJECTOR_CAP, INDUSTRY_RATE, MACHINE_IN_CAP, MAP_W, MAP_H, RECIPES } from './data';
+import {recipeRate} from './rates';
+import { DIRS, EJECTOR_CAP, MACHINE_IN_CAP, MAP_W, MAP_H, RECIPES } from './data';
 import type { BeltTile, Direction, GameState, ItemId, Sorter, Tile } from './types';
 
 export function adjacent(s: GameState, t: Tile, d: number) {
@@ -11,8 +13,13 @@ export function adjacent(s: GameState, t: Tile, d: number) {
 }
 
 export function accepts(t: Tile, item?: ItemId) {
-  if (t.type === 'depot') return true;
+  if(isTower(t)){
+    if(!item)return t.bays.some(b=>room(b)>0);
+    const b=bayFor(t,item);
+    return b?room(b)>0:supplies.includes(item as Supply)&&(t.dock[item]??0)<specs[t.type][item as Supply];
+  }
   if(t.type==='storage') return item?!!receiving(t,item):bins(t).some(b=>used(b)<BOX);
+  if(t.type==='launchpad')return !item||item==='rocket'&&(t.inbuf.rocket??0)<4||item==='panel'&&(t.inbuf.panel??0)<24;
   if (t.type === 'ejector') return (!item || item === 'solar_sail') && (t.inbuf.solar_sail ?? 0) < EJECTOR_CAP;
   if (!('recipe' in t) || !t.recipe) return false;
   const r = RECIPES[t.recipe];
@@ -21,9 +28,10 @@ export function accepts(t: Tile, item?: ItemId) {
 }
 
 export function outputs(s: GameState, t: Tile): ItemId[] {
+  if(isTower(t))return t.bays.map(b=>b.id);
   if(t.type==='storage') return bins(t).flatMap(bin=>Object.keys(bin).filter(k=>bin[k as ItemId]) as ItemId[]);
   if(t.type==='pump') return ['water'];
-  if (t.type === 'miner') {
+  if (t.type === 'miner'||t.type==='well') {
     const ore = s._map && harvest(s._map,t).ore;
     return ore ? [ore] : Object.keys(t.outbuf).filter(k=>t.outbuf[k as ItemId]) as ItemId[];
   }
@@ -98,19 +106,19 @@ export function lane(b: BeltTile, dir: number) {
 // One lane per distinct feed, with extra lanes when a single belt cannot keep up.
 // Assembly lines mirror the feed bank on the output side for balanced fan-out.
 export function portBudget(t: Tile) {
-  if (t.type === 'pump'||t.type === 'miner') return { inputs: 0, outputs: 1 };
-  if (t.type === 'depot') return { inputs: 4, outputs: 0 };
+  if (t.type === 'well'||t.type === 'pump'||t.type === 'miner') return { inputs: 0, outputs: 1 };
+  if(isTower(t))return {inputs:7,outputs:5};
   if (t.type === 'storage') return { inputs: 4, outputs: 4 };
+  if (t.type==='launchpad')return {inputs:2,outputs:0};
   if (t.type === 'ejector') return { inputs: 1, outputs: 0 };
   const r = 'recipe' in t && t.recipe && RECIPES[t.recipe];
   if (!r) return { inputs: 0, outputs: 0 };
-  const lanes = (flow: typeof r.in) => Object.values(flow).reduce((sum, n) =>
-    sum + Math.ceil(n * BELT_GAP / (r.time / INDUSTRY_RATE[('tier' in t ? t.tier??1 : 1) as 1|2|3] * BELT_SPEED)), 0);
-  const inputs = lanes(r.in);
-  return { inputs, outputs: Math.max(lanes(r.out), t.type === 'assembler' ? inputs : 1) };
+  if(!('recipe' in t)||!t.recipe)return {inputs:0,outputs:0};
+  const {feeds,exits}=recipeRate(t.recipe,t.tier??1);
+  return {inputs:feeds,outputs:Math.max(exits,t.type==='assembler'?feeds:1)};
 }
 
-export const sorterCost = { gear:1, iron_ingot:1 };
+export const sorterCost = equipment.sorter.cost;
 export function sorterError(s:GameState, from:string, to:string) {
   const a=s.tiles[from], b=s.tiles[to];
   if (!a || !b || a===b) return '选择两个不同的端点';
@@ -127,12 +135,12 @@ export function sorterError(s:GameState, from:string, to:string) {
   }
   if ((a.type==='belt'&&(a.level||a.rise))||(b.type==='belt'&&(b.level||b.rise))) return '分拣器只能接地面带';
   if (a.type==='storage'||b.type==='storage') return '储存箱四边中央直接接带';
-  if (a.type==='miner' || b.type==='miner'||a.type==='pump'||b.type==='pump') return '采集设备只从固定出口直连传送带';
+  if (a.type==='well'||b.type==='well'||a.type==='miner' || b.type==='miner'||a.type==='pump'||b.type==='pump') return '采集设备只从固定出口直连传送带';
   if (a.type==='belt' && b.type==='belt') return '至少一端需要建筑';
   if (s.sorters?.some(f=>f.from===from && f.to===to || f.from===to && f.to===from)) return '已有分拣器';
   if (a.type!=='belt' && (s.sorters?.filter(f=>f.from===from).length ?? 0)>=portBudget(a).outputs) return '起点无可用出口';
   if (b.type!=='belt' && (s.sorters?.filter(f=>f.to===to).length ?? 0)>=portBudget(b).inputs) return '终点无可用入口';
-  if (a.type!=='belt' && b.type!=='belt' && !outputs(s,a).some(id=>b.type==='depot'||(b.type==='ejector'?id==='solar_sail':'recipe' in b && b.recipe && RECIPES[b.recipe].in[id]))) return '两端配方不匹配';
+  if (a.type!=='belt' && b.type!=='belt' && !outputs(s,a).some(id=>isTower(b)&&accepts(b,id)||(b.type==='launchpad'?id==='rocket'||id==='panel':b.type==='ejector'?id==='solar_sail':'recipe' in b && b.recipe && RECIPES[b.recipe].in[id]))) return '两端配方不匹配';
   if(s.kits) return s.kits.sorter?'':'请先制造分拣器';
   if (!s.inv.gear || !s.inv.iron_ingot) return '需要齿轮和铁锭各 1';
   return '';
@@ -141,7 +149,18 @@ export function installSorter(s:GameState,from:string,to:string) {
   const reason=sorterError(s,from,to);
   if(reason) return {ok:false,reason};
   if(s.kits) s.kits.sorter!--; else { s.inv.gear!--; s.inv.iron_ingot!--; }
-  (s.sorters ??= []).push({from,to});
+  const source=s.tiles[from],target=s.tiles[to];
+  const link:Sorter={from,to};
+  if(isTower(source))link.filter=source.bays.find(b=>target.type==='belt'||accepts(target,b.id))?.id;
+  if(source.type==='refinery'&&source.recipe){
+    const products=Object.keys(RECIPES[source.recipe].out) as ItemId[];
+    if(source.swapOutputs)products.reverse();
+    const free=([0,1] as const).filter(i=>!s.sorters?.some(f=>f.from===from&&f.outlet===i));
+    const match=free.find(i=>target.type==='belt'||isTower(target)&&accepts(target,products[i])||
+      ('recipe' in target&&target.recipe&&RECIPES[target.recipe].in[products[i]]));
+    link.outlet=match??free[0];
+  }
+  (s.sorters ??= []).push(link);
   invalidateLinks(s);
   return {ok:true};
 }
@@ -195,7 +214,7 @@ export function connections(s: GameState): Network {
       if(b.dir===d || (b.feed===d && b.dir%2!==d%2)) connect({source,target:b,entry:(d+2)%4 as Direction});
       if(b.dir===(d+2)%4) connect({source:b,target:source,entry:d});
     }
-    if(source.type!=='miner' && source.type!=='pump') continue;
+    if(source.type!=='well' && source.type!=='miner' && source.type!=='pump') continue;
     const d=source.facing ?? 1;
     const target=adjacent(s,source,d);
     if(target?.type==='belt' && !target.level && !target.rise) {
@@ -205,7 +224,7 @@ export function connections(s: GameState): Network {
   }
   for (const f of s.sorters ?? []) {
     const source=s.tiles[f.from], target=s.tiles[f.to];
-    if(!source || !target || source.type==='pump'||target.type==='pump'||source.type==='miner'||target.type==='miner') continue;
+    if(!source || !target || source.type==='well'||target.type==='well'||source.type==='pump'||target.type==='pump'||source.type==='miner'||target.type==='miner') continue;
     const entry=target.type==='belt' ? (target.dir+2)%4 as Direction : 0;
     connect({source,target,entry,sorter:f});
   }

@@ -101,7 +101,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     if (x - tx > MAP_W/2) tx += MAP_W;
     if (a.type === 'belt') { x -= d[0]*stride/2; y -= d[1]/2; }
     if (b.type === 'belt') { tx += d[0]*stride/2; ty += d[1]/2; }
-    if(a.type==='storage'||a.type==='pump'||a.type==='miner') {
+    if(a.type==='storage'||a.type==='well'||a.type==='pump'||a.type==='miner') {
       const reach=a.type==='storage'?.8:.43;
       x-=d[0]*reach*stride; y-=d[1]*reach;
     }

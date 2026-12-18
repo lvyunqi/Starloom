@@ -33,6 +33,14 @@ it('accepts shipped data and changes to values without changing the engine finge
   expect(contract(next)).not.toEqual(contract(catalog));
   expect(()=>validateCatalog(next)).toThrow();
 });
+it('preserves the battery energy budget and outlet order',()=>{
+  const next=structuredClone(catalog);
+  next.recipes.battery_charge.time=1;
+  expect(()=>validateCatalog(next)).toThrow();
+  next.recipes.battery_charge.time=catalog.recipes.battery_charge.time;
+  next.recipes.naphtha.out={hydrogen:1,naphtha:2};
+  expect(()=>validateCatalog(next)).toThrow();
+});
 it('rejects unsafe fields, excessive sizes and incorrect inputs',()=>{
   const next=structuredClone(catalog);
   next.items.coal.name='<img>';

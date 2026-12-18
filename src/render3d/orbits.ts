@@ -3,7 +3,7 @@ import type {PlanetSeed, EcologyMode} from '../game/galaxy';
 import {MAP_W,MAP_H} from '../game/data';
 import {landscape} from '../game/coast';
 import {worldSurface} from './launchShaders';
-import {orbitPhase,sunDirection,spinAngle,axialTilt} from '../game/astronomy';
+import {orbitPosition,sunDirection,spinAngle,axialTilt} from '../game/astronomy';
 import type {StarSystem} from '../game/galaxy';
 
 // Schematic radii for the atlas only. Rank keeps close orbits apart, while
@@ -26,8 +26,7 @@ export function atlasLayout(system:StarSystem) {
 }
 
 export function orbitAt(planet:PlanetSeed, seconds:number, out:T.Vector3, system?:StarSystem) {
-  const au=planet.orbitAU??planet.orbit,angle=orbitPhase(planet,seconds,system);
-  return out.set(Math.cos(angle),0,Math.sin(angle)).multiplyScalar(au);
+  return out.set(...orbitPosition(planet,seconds,system));
 }
 
 export function poseGlobe(body:ReturnType<typeof globe>,p:PlanetSeed,seconds:number,system?:StarSystem){

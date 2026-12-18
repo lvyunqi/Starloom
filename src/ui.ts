@@ -1,7 +1,10 @@
+import {bindTower,patchTower} from './towerPanel';
+import {isTower,specs} from './game/freight';
 import {upgradeTech} from './game/data';
+import {logisticsRates,machinePower,EJECTOR_TIME,PAD_TIME,MINER_TIME} from './game/rates';
 import {explored} from './game/expedition';
 import {bindResearch,researchView,patchResearch} from './technology';
-import {industryPanel,fuelPanel,survey} from './survey';
+import {industryPanel,patchIndustry,bindIndustry,fuelPanel,survey} from './survey';
 import { Quaternion, Vector3 } from 'three';
 // DOM UI layer: HUD, build bar, inspector, tech tree, inventory, save panel, help, toasts.
 import {
@@ -9,7 +12,7 @@ import {
   unlocked, powerStats, canResearch, summarize, FLIGHT_TIERS, HAND_RECIPES, handcraftInfo,
 } from './index-reexports';
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary, WorldSettings } from './index-reexports';
-import { BAG,BOX,STACK,bag,bins,equipment,isKit,used } from './game/inventory';
+import { BAG,BOX,STACK,bag,bins,equipment,isKit,used,kitSeconds } from './game/inventory';
 import type {Kit,Inventory} from './game/types';
 const glyph=(id:string)=>id==='sorter'?'<svg class="ico" viewBox="0 0 32 32"><path fill="#68ddc5" d="M3 24h7v4H3zm19-20h7v4h-7zM5 20l17-13 4 5L9 25z"/><circle cx="16" cy="16" r="5" fill="#ffbe63" stroke="#172b39" stroke-width="2"/></svg>':isKit(id)?buildingIcon(id as BuildingId):itemIcon(id as ItemId);
 function slots(inv:Record<string,number|undefined>,capacity:number,action='',suffix='') {
@@ -74,12 +77,13 @@ function costChips(cost: Partial<Record<ItemId, number>>, inv: Partial<Record<It
   }).join('');
 }
 
-type Panel = 'atlas' | 'industry' | 'fuel' | 'stats' | 'tech' | 'inv' | 'menu' | 'save' | 'help' | 'victory' | 'bag' | null;
+type Panel = 'station' | 'atlas' | 'industry' | 'fuel' | 'stats' | 'tech' | 'inv' | 'menu' | 'save' | 'help' | 'victory' | 'bag' | null;
 
 export class UI {
   root: HTMLElement;
   handler: (action: string, id?: string, value?: string) => void;
   info: UIInfo | null = null;
+  private towerKey='';
   panel: Panel = null;
   private top!: HTMLElement; private buildbar!: HTMLElement; private inspectorWrap!: HTMLElement; private startScreen!: HTMLElement;
   private guideEl!: HTMLElement; private modal!: HTMLElement; private toastEl!: HTMLElement;
@@ -135,6 +139,7 @@ export class UI {
       if (!el) return;
       const action = el.dataset.action!;
       if (action === 'panel') { this.openPanel(el.dataset.panel as Panel); }
+      else if(action==='manage-tower'){this.towerKey=el.dataset.id!;this.previewGalaxy=undefined;this.openPanel('station');}
       else if (action === 'build-category') { const cat=el.dataset.id!;
         this.buildCategory=cat===this.buildCategory?'':cat;
         this.patchBuildbar(); }
@@ -547,11 +552,11 @@ export class UI {
       this.buildbarSig = BUILD_ORDER.join(',');
       const tools:Kit[]=[...BUILD_ORDER]; tools.splice(1,0,'sorter');
       const groups:Record<string,{name:string;ids:Kit[]}>= {
-        logistics:{name:'物流',ids:['belt','sorter','depot','storage']},
-        extraction:{name:'采集',ids:['miner','pump']},
-        production:{name:'生产',ids:['smelter','assembler','lab']},
-        power:{name:'能源',ids:['wind','solar']},
-        orbital:{name:'轨道',ids:['ejector']},
+        logistics:{name:'物流',ids:['belt','sorter','storage','tower','relay']},
+        extraction:{name:'采集',ids:['miner','pump','well']},
+        production:{name:'生产',ids:['smelter','assembler','refinery','chemical','separator','lab']},
+        power:{name:'能源',ids:['wind','solar','exchange']},
+        orbital:{name:'轨道',ids:['ejector','launchpad']},
       };
       const known=new Set(Object.values(groups).flatMap(g=>g.ids));
       groups.logistics.ids.push(...tools.filter(id=>!known.has(id)));
@@ -587,6 +592,8 @@ export class UI {
     // ---- panel refresh (tech only autoupdates) ----
     // the tech panel patches its own DOM in place; other panels are static while open (no rebuild → buttons stay clickable)
     if (this.panel === 'tech') patchResearch(this.modal,state,this.techSelected);
+    if(this.panel==='station')patchTower(this.modal,state,this.towerKey);
+    if (this.panel === 'industry') patchIndustry(this.modal,state);
     if (this.panel === 'bag') this.patchBag(state);
     if (this.panel === 'stats') this.patchStats(state);
   }
@@ -607,7 +614,7 @@ export class UI {
     const b = BUILDINGS[t.type as BuildingId];
     const root=state.tiles[t.x+','+t.y];
     const layers=root.type==='belt'?paths(root):[];
-    const key = [t.type, t.x, t.y, 'recipe' in t && t.recipe, 'tier' in t&&t.tier, state.done.length, info.copied, layers.length,info.selected?.layer,t.facing,(state.sorters??[]).map(f=>f.tier??1).join(','),state.sorters?.length].join(':');
+    const key = [t.type, t.x, t.y, 'recipe' in t && t.recipe,t.type==='refinery'&&t.swapOutputs, 'tier' in t&&t.tier, state.done.length, info.copied, layers.length,info.selected?.layer,t.facing,(state.sorters??[]).map(f=>f.tier??1).join(','),state.sorters?.length].join(':');
     const tierTools=(tier:number|undefined,action:string,id?:number)=>{
       const current=tier??1;
       if(current>=3)return '<span class="tag">III 级 · 已达上限</span>';
@@ -624,29 +631,32 @@ export class UI {
         const title=b.elevated?'跨线桥':level!==exit?level+' → '+exit:level?'高架 '+level:'地面';
         return '<button class="btn belt-layer" data-action="belt-layer" data-id="'+i+'" aria-pressed="'+(t===b)+'">'+title+'</button>';
       }).join('');
-      html = '<div class="ins-row"><span>'+choices+'</span><span>方向 <b class="amber">' + DIR_NAMES[t.dir as number] + '</b></span><span>Lv.'+(t.tier??1)+' · '+Math.round(90*INDUSTRY_RATE[t.tier??1])+' 件/分</span><span><span data-dyn="b0">' + t.items.length + '</span> 件物品</span></div>' +
+      html = '<div class="ins-row"><span>'+choices+'</span><span>方向 <b class="amber">' + DIR_NAMES[t.dir as number] + '</b></span><span>Lv.'+(t.tier??1)+' · '+Math.round(logisticsRates(t.tier??1).belt)+' 件/分</span><span><span data-dyn="b0">' + t.items.length + '</span> 件物品</span></div>' +
         '<div class="ins-actions">'+tierTools(t.tier,'upgrade-industry')+'<button class="btn" data-action="rotate-belt">↻</button><button class="btn good" data-action="select-segment">全段选择</button>' +
         (layers.length>1||t.level||t.rise?'':
           '<button class="btn" data-action="bridge" data-id="add">架桥</button>') + '<button class="btn danger" data-action="remove-building">删除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
-    } else if (t.type === 'miner'||t.type==='pump') {
-      html = '<div class="ins-row">Lv.'+(t.tier??1)+' · 采速 '+Math.round(66.7*INDUSTRY_RATE[t.tier??1])+'/分 · 功耗 '+Math.round(b.power*INDUSTRY_POWER[t.tier??1])+' kW</div><div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">开采中 · 0%</span><span data-dyn="out">出货 —</span></div>' +
+    } else if (t.type === 'miner'||t.type==='pump'||t.type==='well') {
+      html = '<div class="ins-row">Lv.'+(t.tier??1)+' · '+(t.type==='miner'?'单点采速 ':'采速 ')+Math.round((t.type==='miner'?60/MINER_TIME:60)*INDUSTRY_RATE[t.tier??1])+'/分 · 功耗 '+Math.round(b.power*INDUSTRY_POWER[t.tier??1])+' kW</div><div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">开采中 · 0%</span><span data-dyn="out">出货 —</span></div>' +
         '<div class="ins-actions">'+tierTools(t.tier,'upgrade-industry')+'<button class="btn" data-action="collect"> 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
-    } else if (t.type === 'depot') {
-      html = '<div class="ins-row"><span>累计入库 <b class="amber" data-dyn="b0">' + (t.count || 0) + '</b> 件</span><span>物品自动进入库存</span></div>' +
-        '<div class="ins-actions"><button class="btn danger" data-action="remove-building">删除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
+    } else if(isTower(t)){
+      html='<div class="ins-row" data-dyn="tower"></div><div class="ins-actions"><button class="btn primary" data-action="manage-tower" data-id="'+t.x+','+t.y+'">管理物流塔</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'storage') {
       html='<div class="ins-actions"><button class="btn" data-action="stack-storage">叠加一层</button><button class="btn danger" data-action="remove-building">删除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div><div data-dyn="bins"></div>';
     } else if (t.type === 'wind' || t.type === 'solar') {
       html = '<div class="ins-row"><span>发电 <b class="good">' + (-b.power) + ' kW</b></span><span>电网 ' + Math.round(ps.supply) + ' / ' + Math.round(ps.demand) + ' kW</span></div>' +
         '<div class="ins-actions"><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
+    } else if(t.type==='launchpad'){
+      html='<div class="ins-row">装填 '+fmt(PAD_TIME/INDUSTRY_RATE[t.tier??1])+' 秒 · '+machinePower(t.type,t.tier??1)+' kW</div>'+
+        '<div class="bar"><i data-dyn="bar"></i></div><div class="ins-row"><span data-dyn="in"></span><span data-dyn="state"></span></div>'+
+        '<div class="ins-actions">'+tierTools(t.tier,'upgrade-industry')+'<button class="btn good" data-action="deliver">装填发射台</button><button class="btn danger" data-action="remove-building">拆除</button></div>';
     } else if (t.type === 'ejector') {
       html = '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="in">太阳帆 0 / 40</span><span data-dyn="state">等待太阳帆</span></div>' +
         '<div class="ins-row"><span>星茧进度 <b class="amber">' + (state.dyson?.sails || 0) + ' / ' + SAIL_GOAL + '</b></span><span data-dyn="bag">背包 ' + (state.inv.solar_sail || 0) + ' 枚</span></div>' +
-        '<div class="ins-actions"><button class="btn good" data-action="load-sail-all">从背包装填</button><button class="btn" data-action="load-sail">+1</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
+        '<div class="ins-row">'+fmt(60/EJECTOR_TIME*INDUSTRY_RATE[t.tier??1]*(state.done.includes('sail_boost')?2:1))+' 帆/分</div><div class="ins-actions">'+tierTools(t.tier,'upgrade-industry')+'<button class="btn good" data-action="load-sail-all">从背包装填</button><button class="btn" data-action="load-sail">+1</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else {
       const mt = t as any;
       const machineTier=(mt.tier??1) as 1|2|3;
-      const recs = RECIPE_BY_BUILDING[t.type as 'smelter' | 'assembler' | 'lab'] || [];
+      const recs = RECIPE_BY_BUILDING[t.type] || [];
       const u = unlocked(state);
       const rec = mt.recipe ? RECIPES[mt.recipe as RecipeId] : null;
       const btns = recs.map(id => {
@@ -657,9 +667,16 @@ export class UI {
           Object.entries(r.out).map(([k]) => tinyItemIcon(k as ItemId)).join('') + esc(r.name) + requirement + '</button>';
       }).join('');
       const paste = info.copied && RECIPES[info.copied].building === t.type && info.copied !== mt.recipe;
+      const products=rec?Object.entries(rec.out):[];
+      if('swapOutputs' in t&&t.swapOutputs)products.reverse();
+      const outlets=products.length>1?'<div class="ins-row">'+products.map(([id,n],i)=>{
+        const link=state.sorters?.find(f=>f.from===t.x+','+t.y&&f.outlet===i);
+        return (i+1)+' · '+ITEMS[id as ItemId].name+' ×'+n+' → '+(link?.to??'未接');
+      }).join('　')+
+        ' <button class="btn" data-action="swap-outputs">交换出口</button></div>':'';
       const tools = (rec ? '<button class="btn" data-action="copy-recipe">复制配方</button>' : '') +
         (paste ? '<button class="btn good" data-action="paste-recipe">粘贴' + RECIPES[info.copied!].name + '</button>' : '')+tierTools(machineTier,'upgrade-industry');
-      html = '<div class="ins-row">Lv.'+machineTier+' · 加工速度 '+Math.round(100*INDUSTRY_RATE[machineTier])+'% · 功耗 '+Math.round(b.power*INDUSTRY_POWER[machineTier])+' kW</div><div class="recipes">' + btns + '</div>' +
+      html = '<div class="ins-row">Lv.'+machineTier+' · 加工速度 '+Math.round(100*INDUSTRY_RATE[machineTier])+'% · '+(mt.recipe==='discharge'?'最大供电 ':'功耗 ')+Math.round(machinePower(t.type,machineTier))+' kW</div><div class="recipes">' + btns + '</div>' + outlets +
         (rec ? '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">等待原料</span><span data-dyn="out">产出 —</span></div><div class="ins-row sub"><span data-dyn="in">进料 —</span></div>' : '') +
         '<div class="ins-actions">' + tools + '<button class="btn" data-action="collect"> 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     }
@@ -683,13 +700,13 @@ export class UI {
       if(buffers.innerHTML!==content) buffers.innerHTML=content;
       const network = connections(state);
       const limits = portBudget(t);
-      const h=t.type==='miner'?harvest(getMap(state),t):null;
+      const h=t.type==='miner'||t.type==='well'?harvest(getMap(state),t):null;
       const r = t.recipe && RECIPES[t.recipe];
-      const perMin = r ? Object.entries(r.in).map(([id, n]) => ITEMS[id as ItemId].name + ' ' + fmt(60*n/r.time)).join(' · ') : '';
+      const perMin = r ? Object.entries(r.in).map(([id, n]) => ITEMS[id as ItemId].name + ' ' + fmt(60*n*INDUSTRY_RATE[t.tier??1]/r.time)).join(' · ') : '';
       set('ports', '入口 ' + (network.incoming.get(t)?.length || 0) + '/' + limits.inputs +
         '　出口 ' + (network.outgoing.get(t)?.length || 0) + '/' + limits.outputs + (perMin ? '　每分需 ' + perMin : '') +
-        (t.type==='pump'?'　水 · 无限 · '+fmt(60*ps.eff*INDUSTRY_RATE[t.tier??1])+'/分':h?.ore?'　'+ITEMS[h.ore].name+' ×'+h.cells.length+' · 余 '+h.cells.reduce((n,p)=>n+getMap(state).amounts![p.y*getMap(state).W+p.x],0).toLocaleString()+' · '+fmt(60*h.rate*ps.eff/0.9)+'/分':''));
-      const status = diagnose(t, getMap(state), ps.eff);
+        (t.type==='pump'?'　水 · 无限 · '+fmt(60*ps.eff*INDUSTRY_RATE[t.tier??1])+'/分':h?.ore?'　'+ITEMS[h.ore].name+' ×'+h.cells.length+' · 余 '+h.cells.reduce((n,p)=>n+getMap(state).amounts![p.y*getMap(state).W+p.x],0).toLocaleString()+' · '+fmt(60*h.rate*ps.eff*INDUSTRY_RATE[t.tier??1]/(t.type==='well'?1:MINER_TIME))+'/分':''));
+      const status = diagnose(t, getMap(state), ps.eff,state);
       set('state', status.label + ' · ' + Math.floor(t.progress * 100) + '%');
       set('hint', status.code === 'noRecipe' ? status.label + ' · ' + status.hint : status.hint);
     } else if (t.type === 'belt') {
@@ -697,19 +714,25 @@ export class UI {
       const cell = adjacent(state,t,t.dir);
       const next = cell?.type === 'belt' ? downstream(t,cell) : cell;
       const id = t.items[0]?.id;
-      set('hint', connections(state).outgoing.has(t) ? '已接出料分拣器' : !next ? '末端悬空 · 接入下一格或货栈' : next.type === 'belt' ?
+      set('hint', connections(state).outgoing.has(t) ? '已接出料分拣器' : !next ? '末端悬空 · 接入下一格或储存箱' : next.type === 'belt' ?
         (next.dir === (t.dir + 2) % 4 ? '相向传送带 · 旋转其中一段' : '') :
         !connections(state).outgoing.has(t) ? '未连接 · 检查入口数量和配方' :
         (!accepts(next, id) ? '下游不接收' + (id ? ITEMS[id]?.name : '来料') + ' · 检查配方与容量' : ''));
-    } else if (t.type === 'depot') set('b0', String(t.count));
+    } else if(isTower(t))set('tower','储能 '+fmt(t.energy)+' / '+specs[t.type].mj+' MJ　货仓 '+t.bays.length+' / '+specs[t.type].slots);
     else if (t.type === 'storage') {
       const pane=this.inspectorWrap.querySelector<HTMLElement>('[data-dyn=bins]')!;
       this.storage.update(pane,state,t,slots);
     }
-    if (t.type === 'miner'||t.type==='pump') {
+    if (t.type === 'miner'||t.type==='pump'||t.type==='well') {
       const p = Math.round(t.progress * 100);
       const bar = this.inspectorWrap.querySelector('[data-dyn="bar"]') as HTMLElement | null; if (bar) bar.style.width = p + '%';
       set('out', '出货 ' + Object.entries(t.outbuf).map(([k, n]) => ITEMS[k as ItemId].name + ' ' + n).join(' '));
+    } else if(t.type==='launchpad'){
+      const bar=this.inspectorWrap.querySelector<HTMLElement>('[data-dyn=bar]')!;
+      bar.style.width=t.progress*100+'%';
+      set('in','火箭 '+(t.inbuf.rocket??0)+' / 4 · 集光板 '+(t.inbuf.panel??0)+' / 24');
+      if(state.dyson.sails<SAIL_GOAL)set('state','等待首层完成');
+      else if((state.project?.rockets??0)+(state.rocketsInFlight?.length??0)>=goal.rockets)set('state','发射完成');
     } else if (t.type === 'ejector') {
       const p = Math.round((t.progress || 0) * 100);
       const bar = this.inspectorWrap.querySelector('[data-dyn="bar"]') as HTMLElement | null; if (bar) bar.style.width = p + '%';
@@ -718,7 +741,7 @@ export class UI {
     } else if (t.type === 'belt') {
       const el = this.inspectorWrap.querySelector('[data-dyn="b0"]'); if (el) el.textContent = String(t.items.length);
       const dirEl = this.inspectorWrap.querySelector('.ins-row b.amber'); if (dirEl) dirEl.textContent = DIR_NAMES[t.dir as number];
-    } else if (t.type === 'smelter' || t.type === 'assembler' || t.type === 'lab') {
+    } else if ('recipe' in t) {
       const mt = t as any; const rec = mt.recipe ? RECIPES[mt.recipe as RecipeId] : null;
       const p = Math.round((mt.progress || 0) * 100);
       const bar = this.inspectorWrap.querySelector('[data-dyn="bar"]') as HTMLElement | null; if (bar) bar.style.width = p + '%';
@@ -747,6 +770,10 @@ export class UI {
       this.showSurvey(0,0);
       return;
     }
+    if(p==='station'){
+      bindTower(this.modal,state,this.towerKey,msg=>this.toast(msg),()=>this.handler('tower-dirty'));
+      return;
+    }
     if(p==='industry') html=industryPanel(state);
     else if(p==='fuel') html=fuelPanel(state);
     else if (p === 'tech') {
@@ -764,8 +791,7 @@ export class UI {
     else if (p === 'help') html = this.helpHtml();
     else if (p === 'victory') html = this.victoryHtml(state);
     this.modal.innerHTML = html;
-    const search=this.modal.querySelector<HTMLInputElement>('.formula-search');
-    if(search) search.oninput=()=>this.modal.querySelectorAll<HTMLElement>('.formula').forEach(row=>row.hidden=!row.textContent?.includes(search.value.trim()));
+    if(p==='industry')bindIndustry(this.modal,state);
     if (p === 'stats') this.patchStats(state);
   }
 
@@ -790,8 +816,8 @@ export class UI {
     const map = getMap(state);
     for (const t of Object.values(state.tiles)) {
       if (!('inbuf' in t)) continue;
-      const d = diagnose(t, map, ps.eff);
-      if (d.code === 'running') continue;
+      const d = diagnose(t, map, ps.eff,state);
+      if (d.code === 'running'||d.code==='standby'||d.code==='complete') continue;
       const k = t.type + d.code + d.hint;
       const group = groups.get(k);
       if (group) group.count++;
@@ -811,7 +837,7 @@ export class UI {
     el?.scrollIntoView({block:'center'}); el?.classList.add('focus-kit');
   }
   private bagHtml(state: GameState, info: UIInfo): string {
-    const catalog=[...Object.entries(equipment).map(([id,d])=>({id,name:d.name,in:d.cost,time:['belt','sorter'].includes(id)?.45:1.5})),...HAND_RECIPES.filter(r=>!Object.hasOwn(INDUSTRY_RECIPE_TIER,r.id))];
+    const catalog=[...Object.entries(equipment).map(([id,d])=>({id,name:d.name,in:d.cost,time:kitSeconds(id as Kit)})),...HAND_RECIPES.filter(r=>!Object.hasOwn(INDUSTRY_RECIPE_TIER,r.id))];
     const recipes=catalog.map(r=>{
       const id=r.id;
       const ok=isKit(id)?id==='sorter'||unlocked(state).buildings.has(id):handcraftInfo(state,id as ItemId)?.unlocked;
@@ -842,7 +868,7 @@ export class UI {
 
   private invHtml(state: GameState, info: UIInfo): string {
     const groups: { title: string; kinds: string[] }[] = [
-      { title: '原料', kinds: ['ore'] }, { title: '锭与材料', kinds: ['ingot'] }, { title: '零件', kinds: ['part', 'sail'] }, { title: '科技矩阵', kinds: ['matrix'] },
+      { title: '原料与流体', kinds: ['ore','fluid'] }, { title: '锭与材料', kinds: ['ingot'] }, { title: '零件', kinds: ['part', 'sail'] }, { title: '科技矩阵', kinds: ['matrix'] },
     ];
     let rows = '';
     const inv = state.inv;
@@ -889,10 +915,13 @@ export class UI {
 
   private helpHtml(): string {
     return '<div class="sheet modal-sheet"><div class="sheet-head"><h2> 玩法帮助</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body help">' +
-      '<p><b> 目标</b>：在星球上搭建自动化工厂，造出 100 枚太阳帆并发射升空，完成首层。研究恒星工程后，通过图谱交付火箭与集光板。</p>' +
+      '<p><b>从蓝到红</b>　用 8 蓝矩阵与 4 钢材研究油气精炼。油点放采油井，接带送往炼油厂。第一条出料线送轻质油去裂解，第二条送氢气去研究站。两种产物都要接走，可随时交换出口。</p>'+
+      '<p><b>物流塔</b>　同星球两塔设置同一种物料，一端发货、一端收货，任一端装入运输机。火箭需要聚变棒和塔内储能。通过星图部署外站，添加当地矿物并开启随船采集，母星接收同类物料。跨星系两端均须星际塔。</p>'+
+      '<p><b>深空采运</b>　研究曲率引擎后先勘探射电脉冲星和蓝巨星。分别运回天然磁石和辉光晶矿，才能完成外层。</p>'+
+      '<p><b> 目标</b>：在星球上搭建自动化工厂，造出 100 枚太阳帆并发射升空，完成首层。研究行星际运载器后，每枚运载火箭携带 6 块集光板，40 枚全部达轨完成外层。</p>' +
       '<p><b> 第三人称操作</b><br>· 左下任意处按住拖动：摇杆会出现在手指下方，只动内圈（跟手摇杆）；也支持 WASD / 方向键<br>· 拖动屏幕：抓住星球转动视角；双指捏合：缩放 · 轻点建筑：打开面板<br>· 底部小图标：选建筑 → 点地图预览 → 旋转或微调 → 确认。绿色可建，红色表示冲突<br>· 传送带：按住并拖动连续铺设，自动拐弯；方向键切换朝向<br>·  初始可飞行，研究矢量加速后可加力。离子推进与光帆翼提升速度、峰值功率和容量</p>' +
       '<p><b> 背包 · 随身合成（F 键）</b>：点右上背包打开；矿石直接炼成锭、齿轮、线圈、电路板；前期大部分材料都能在背包里手搓，不用先建厂。点底栏的空库存设备可定位到制造配方。背包有 40 格，顶部显示制造队列。小储存箱每层 24 格，四边中央可直接接地面带，下层满后向上存放。</p>' +
-      '<p><b> 怎么开始</b><br>点星图查看矿点坐标与剩余量，油井由采矿机采集，水由岸边抽水机无限抽取。点 MJ 能源表装填燃料。<br>① 在铁矿外围放<b>采矿机</b>，让扇区朝向矿脉，出口朝外<br>② 放一台<b>风机</b>（没有电机器不动）<br>③ 从出口顺向铺带，旁边建<b>电弧熔炉</b>，选铁锭配方，用分拣器从带拖向熔炉<br>④ 分拣器从熔炉拖向另一条带出料，再从带拖向货栈入库<br>⑤ 造出电路板等零件后，打开「科技」研究新配方（矩阵需要矩阵研究站）</p>' +
+      '<p><b> 怎么开始</b><br>点星图查看矿点坐标与剩余量，原油由采油井采集，水由岸边抽水机无限抽取。点 MJ 能源表装填燃料。<br>① 在铁矿外围放<b>采矿机</b>，让扇区朝向矿脉，出口朝外<br>② 放一台<b>风机</b>（没有电机器不动）<br>③ 从出口顺向铺带，旁边建<b>电弧熔炉</b>，选铁锭配方，用分拣器从带拖向熔炉<br>④ 分拣器从熔炉拖向另一条带出料，传送带直连储存箱，取出材料后研究科技<br>⑤ 造出电路板等零件后，打开「科技」研究新配方（矩阵需要矩阵研究站）</p>' +
       '<p><b>电力</b>：风机 300 kW、光伏 600 kW；采矿机 120、熔炉 180、装配机 150、研究站 240、弹射器 400。供电不足时全场按比例减速。</p>' +
       '<p><b> 戴森球</b>：研究「戴森球理论」后解锁装配机「太阳帆」配方和<b>电磁弹射器</b>；把太阳帆送进弹射器，它会自动发射。右上角 ☀ 可进入星茧视图看球体成形。</p>' +
       '<p><b> 存档</b>：每 3 秒自动保存到浏览器（App 为设备本地）。菜单 → 存档管理可导出 JSON 备份，也可以导入恢复。</p>' +
@@ -902,7 +931,7 @@ export class UI {
   private victoryHtml(state: GameState): string {
     const complete=state.project?.panels===goal.panels;
     return '<div class="victory"><div class="v-glow"></div><div class="v-ico"></div><h2>'+(complete?'双层星茧建成':'首层星茧合拢')+'</h2>' +
-      '<p>'+(complete?'40 枚火箭已将 240 块集光板送入轨道，恒星采能壳已全面运行。':'100 枚太阳帆已入轨。研究恒星工程，在工程图谱交付火箭与集光板来扩建外层。')+'</p>' +
+      '<p>'+(complete?'40 枚火箭已将 240 块集光板送入轨道，恒星采能壳已全面运行。':'100 枚太阳帆已入轨。研究恒星工程，建造轨道发射台，每枚火箭装载 6 块集光板。')+'</p>' +
       '<div class="v-stats"><div><b>' + Math.floor(state.time / 60) + '</b><span>分钟</span></div><div><b>' + Object.keys(state.tiles).length + '</b><span>建筑</span></div><div><b>' + state.stats.delivered + '</b><span>入库物品</span></div></div>' +
       '<div class="v-actions"><button class="btn primary" data-action="view-dyson"> 看星茧视图</button><button class="btn" data-action="dismiss-victory">继续经营</button></div></div>';
   }

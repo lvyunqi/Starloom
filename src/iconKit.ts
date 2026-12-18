@@ -68,6 +68,13 @@ function itemGlyphs(tiny: boolean): Record<ItemId, string> {
     )]),
     ...Object.entries(processes).map(([id,r],i)=>{
       const c=tones[r.stage];
+      if(id==='hydrogen'||id==='naphtha'||id==='acid'||id==='sulfuric'||id==='deuterium'){
+        const fluid={hydrogen:ice,naphtha:amber,acid:mint,sulfuric:'#ede365',deuterium:'#9990ff'}[id];
+        return [id,wrap(path(fluid,'M16 2Q5 16 5 20A11 11 0 0027 20Q27 16 16 2'),line(ink,'M11 22Q13 27 19 26',2),circle(light,13,16,2))];
+      }
+      if(id==='graphene')return [id,wrap(...[0,8,16].map(y=>path(mint,`M2 ${8+y}l14 -6l14 6l-14 6Z`)),line(ink,'M8 7L16 11L23 7',1.6))];
+      if(id==='drone'||id==='airframe')return [id,wrap(path(id==='drone'?mint:c,'M2 19L13 11L16 2L19 11L30 19V24L19 20L18 29H14L13 20L2 24Z'),line(light,'M16 10V22',2))];
+      if(id==='freighter'||id==='hold')return [id,wrap(path(gold,'M8 7L16 3L24 7V25H8Z'),path(ink,'M10 10H22V21H10Z'),line(light,'M13 11V20M19 11V20',2),id==='freighter'?path(mint,'M2 25V15L7 10V27ZM30 25V15L25 10V27ZM10 27H22L16 31Z'):'')];
       if(id==='rocket') return [id,wrap(path(c,'M10 16V11Q11 6 16 1Q21 6 22 11V16L28 24L21 22H11L4 24Z'),circle(ink,16,12,4),circle(light,15,11,2),path('#ff9355','M12 24H20L16 31Z'))];
       if(id==='lens') return [id,wrap(circle(c,16,16,13),circle(ink,16,16,10),circle('#6b91da',16,16,8),line(light,'M11 15Q11 10 17 10M2 22L30 10',2))];
       if(id==='warp') return [id,wrap(path(c,'M1 17L18 2L13 13L31 10L13 30L18 19Z'),line(light,'M8 16L23 14',2))];
@@ -207,6 +214,12 @@ const buildings: Record<BuildingId, string> = {
     path(ice, 'M9 11L13 10.5L16 14L11 18L7 18.5L12 14Z M17 10L20 9.5L23 13L19 17L15 17.5L19 13Z'),
     circle(steel, 6, 24, 1.5), circle(steel, 21, 22, 1.5),
   ),
+  launchpad:wrap(path(silver,'M11 20V10L16 2L21 10V20L26 26L18 23H14L6 26Z'),circle(ink,16,13,3),line(amber,'M14 25V29M18 25V29M3 29H29',2)),
+  exchange:wrap(path(steel,'M5 5H13V2H19V5H27V29H5Z'),path(ink,'M8 8H24V26H8Z'),path(amber,'M18 8L10 18H15L13 25L22 14H17Z')),
+  well:wrap(line(silver,'M4 28L13 4H19L28 28M10 12L23 20H9L20 12Z',2),line(amber,'M16 5V25M3 28H29',3),circle(ice,16,5,2)),
+  refinery:wrap(path(slate,'M3 29V8H12V29ZM18 29V3H26V29Z'),line(silver,'M7 7V4H22V7M11 18H19M2 29H30',2),line(amber,'M3 13H12M3 21H12M18 9H26M18 16H26M18 23H26',3)),
+  chemical:wrap(path(silver,'M10 2H22V6H20V12L30 26L28 30H4L2 26L12 12V6H10Z'),path(mint,'M11 19H21L26 26H6Z'),circle(ink,16,15,2)),
+  separator:wrap(circle(slate,16,16,14),circle(ink,16,16,10),line(ice,'M6 16H26M16 6V26M8 9L24 23M24 9L8 23',2),circle(light,16,16,4)),
   pump: wrap(
     path(steel,'M4 26V12H9V21H25V26Z M15 8V4H28V10H22V17H15Z'),
     circle(slate,15,16,10),circle(ice,15,16,8),
@@ -284,17 +297,8 @@ const buildings: Record<BuildingId, string> = {
     line('#152C55', 'M7 16L26 14M19.5 9L13.5 21'),
     path(light, 'M10 5L11.5 9L15 10L11 11.5L10 15L8.5 11L5 10L9 9Z'),
   ),
-  depot: wrap(
-    path('#263244', 'M3 27V8L9 4H29V24L24 28Z'),
-    path(mint, 'M3 28V8L9 4H29V24L24 28H21V11H7V28Z'),
-    path('#B3F8DE', 'M3 8L9 4H29L24 8Z'),
-    shade('M24 8L29 4V24L24 28Z'),
-    path('#F4C676', 'M8 21L13 18H24V26L19 30H8Z'),
-    path(gold, 'M8 21L13 18H24L19 21Z'),
-    shade('M19 21L24 18V26L19 30Z'),
-    path('#AC723C', 'M12 21H15V26H12Z'),
-    path(light, 'M13 10H17V15H21L15 21L9 15H13Z', '#263244'),
-  ),
+  tower: wrap(path('#7892ab','M10 27L13 5H19L22 27Z'),path(mint,'M3 8H29L24 13H8Z M3 16H29L24 21H8Z M5 25H27V29H5Z'),circle(light,16,4,2)),
+  relay: wrap(path('#95acc9','M10 29L14 3H18L22 29Z'),path(gold,'M4 6H28L23 10H9Z M3 13H29L24 17H8Z M2 20H30L25 24H7Z M4 27H28V30H4Z'),circle(light,16,2,2)),
   storage: wrap(path('#7A91A8', 'M4 7H28V27H4Z'), path('#B9E6F7','M7 10H25V24H7Z'), line('#263244','M4 14H28M16 7V27')),
   ejector: wrap(
     path(slate, 'M3 25Q3 20 14 20Q25 20 25 25V27Q14 33 3 27Z'),

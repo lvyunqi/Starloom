@@ -75,11 +75,11 @@ export class PortHints {
     const color=new THREE.Color();
     for(const t of Object.values(s.tiles)) {
       if(t.type==='belt'||t.type==='wind'||t.type==='solar'||Math.abs(offset(x,t.x))>18*(t.pitch??1)||Math.abs(y-t.y)>14) continue;
-      const direct=(t.type==='miner'||t.type==='pump')||t.type==='storage';
+      const direct=(t.type==='well'||t.type==='miner'||t.type==='pump')||t.type==='storage';
       if(type==='sorter' && direct) continue;
       const selected=a && address(t)===address(a)?b:b && address(t)===address(b)?a:undefined;
       for(const [side,[dx,dy]] of DIRS.entries()) {
-        if((t.type==='miner'||t.type==='pump') && side!==(t.facing??1)) continue;
+        if((t.type==='well'||t.type==='miner'||t.type==='pump') && side!==(t.facing??1)) continue;
         const lanes=t.wide&&!direct&&t.type!=='smelter'?[-1,0,1]:[0];
         for(const i of lanes) {
           if(count>=this.pads.instanceMatrix.count) break;
@@ -308,6 +308,9 @@ export class Blueprint {
         }
         const socket=mesh(base,block,this.edge);
         socket.position.set(0,2.2,5); socket.scale.set(5,0.55,0.65);
+      } else if(type==='well'||type==='pump'){
+        const outlet=mesh(base,block,this.edge);
+        outlet.position.set(0,2,5);outlet.scale.set(4,.5,.65);
       } else if(type!=='wind' && type!=='solar') {
         if(type==='smelter'||type==='assembler'||type==='storage') {
           const half=type==='assembler'?20:10;

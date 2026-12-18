@@ -1,7 +1,9 @@
 import {pitch,snapColumn} from './game/rings';
+import {STEP} from './game/rates';
 import {MineralHUD} from './mineralHUD';
 import {flightTier,walkSpeed} from './game/data';
-import { goal,burn,refuel,fuelMJ,deliver,dispatch,scout } from './game/expedition';
+import {scout,deploy} from './game/freight';
+import { goal,burn,refuel,fuelMJ,deliver } from './game/expedition';
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
 import './console.css';
@@ -105,7 +107,7 @@ async function boot() {
   function tileAtPoint(x: number, y: number): Tile | undefined { return owner(state,{x,y}); }
 
   function defaultRecipeFor(type: BuildingId): RecipeId | undefined {
-    const list = RECIPE_BY_BUILDING[type as 'smelter' | 'assembler' | 'lab'] || [];
+    const list = RECIPE_BY_BUILDING[type] || [];
     const u = unlocked(state).recipes;
     const pref = lastRecipe[type];
     if (pref && u.has(pref)) return pref;
@@ -115,13 +117,17 @@ async function boot() {
   function guideText(): string {
     const tiles = Object.values(state.tiles);
     if(state.scouting) return '星际勘探 · '+Math.ceil(state.scouting.left)+' 秒';
-    if(state.voyage) return state.voyage.left?'采运返航 · '+ITEMS[state.voyage.id].name+' ×'+state.voyage.amount+' · '+Math.ceil(state.voyage.left)+' 秒':'采运已到达 · 请腾出背包空间';
-    if (state.flags.victory) return state.project?.panels===goal.panels?'双层星茧建成':'首层星茧完成 · 在工程图谱中扩建集光层';
+    if(state.deploying)return '物流塔部署中 · '+Math.ceil(state.deploying.left)+' 秒';
+    if (state.flags.victory) return state.project?.panels===goal.panels?'双层星茧建成':'首层星茧完成 · 系外采运后建造发射台，装填火箭与集光板';
     const task = factoryGuide(state);
     if (task) return task;
     const u = unlocked(state);
-    if (u.buildings.has('assembler') && !tiles.some(t => t.type === 'assembler')) return '⑥ 建装配机做齿轮和电路板，再用传送带送进货栈';
+    if (u.buildings.has('assembler') && !tiles.some(t => t.type === 'assembler')) return '⑥ 建装配机做齿轮和电路板，再用传送带送进储存箱';
     if (u.buildings.has('lab') && !tiles.some(t => t.type === 'lab')) return '⑦ 建「矩阵研究站」，造蓝色电磁矩阵来研究下一步';
+    if (!state.done.includes('petroleum'))return '⑧ 用 8 蓝矩阵、4 钢材研究油气精炼';
+    if (!tiles.some(t=>t.type==='well'))return '⑨ 原油点上放采油井，出口接地面传送带';
+    if (!tiles.some(t=>t.type==='refinery'&&t.recipe==='naphtha'))return '⑩ 炼油厂选择油气联产，分别用分拣器送走轻质油和氢';
+    if (!state.done.includes('chemistry'))return '轻质油可裂解 · 2 石墨和 2 氢气合成红矩阵';
     if (!u.buildings.has('ejector')) return '🌱 继续研究科技，最终解锁戴森球理论';
     const ejectors = tiles.filter(t => t.type === 'ejector');
     if (!ejectors.length) return '🚀 建一台电磁弹射器，再装配「太阳帆」送进去';
@@ -212,7 +218,7 @@ async function boot() {
       // when the save has opted into kit inventory.
       if (state.kits && !state.kits[id]) { buildMode=null; refreshUI(); ui.openPanel('bag'); ui.focusKit(id); return; }
       buildMode = id; selected = null;
-      if (id === 'assembler' || id === 'lab' || id === 'smelter') {
+      if (RECIPE_BY_BUILDING[id]) {
         const rec = defaultRecipeFor(id);
         if (rec) ui.toast('已选择 ' + BUILDINGS[id].short + '（' + RECIPES[rec].name + '），点地图放置');
       }
@@ -289,7 +295,7 @@ async function boot() {
           const n=neighbor(p.x,p.y,d,state.geology?.rings);
           const target=n && owner(state,n,p);
           if(p.level || p.rise || !target) return null;
-          if((target.type==='miner'||target.type==='pump')) return (target.facing??1)===(d+2)%4 && d!==p.dir?target:null;
+          if((target.type==='well'||target.type==='miner'||target.type==='pump')) return (target.facing??1)===(d+2)%4 && d!==p.dir?target:null;
           if(target.type!=='storage') return null;
           const port=socket(target,p);
           return n && coord(port)===coord(n)?target:null;
@@ -316,9 +322,9 @@ async function boot() {
         if(head) {
           fromMachine=head.source;
           beltDir=head.dir;
-        } else if(belt && !height && hit && ((hit.type==='miner'||hit.type==='pump')||hit.type==='storage')) {
+        } else if(belt && !height && hit && ((hit.type==='well'||hit.type==='miner'||hit.type==='pump')||hit.type==='storage')) {
           fromMachine=hit;
-          const dir=(hit.type==='miner'||hit.type==='pump')?hit.facing??1:socket(hit,t).side;
+          const dir=(hit.type==='well'||hit.type==='miner'||hit.type==='pump')?hit.facing??1:socket(hit,t).side;
           const p=socket(hit,t);
           anchor=neighbor(p.x,p.y,dir,state.geology?.rings)??t;
           beltDir=dir;
@@ -331,7 +337,7 @@ async function boot() {
           for(let d=0;d<4;d++) {
             const p=neighbor(t.x,t.y,(d+2)%4,state.geology?.rings);
             const m=p && owner(state,p);
-            if(((m?.type==='miner'||m?.type==='pump') && (m.facing??1)===d) || (m?.type==='storage' && p && coord(socket(m,t))===coord(p) && socket(m,t).side===d)) {fromMachine=m; beltDir=d;break;}
+            if(((m?.type==='well'||m?.type==='miner'||m?.type==='pump') && (m.facing??1)===d) || (m?.type==='storage' && p && coord(socket(m,t))===coord(p) && socket(m,t).side===d)) {fromMachine=m; beltDir=d;break;}
           }
         }
         const first:Draft={...anchor,dir:beltDir as Direction,level:height};
@@ -343,7 +349,7 @@ async function boot() {
       const tail=path[path.length-1];
       if(belt && hit && hit.type!=='belt') {
         if(hit===fromMachine) return;
-        if((hit.type==='miner'||hit.type==='pump')) {stopped='采集设备仅出料';strokeDirty=true;return;}
+        if((hit.type==='well'||hit.type==='miner'||hit.type==='pump')) {stopped='采集设备仅出料';strokeDirty=true;return;}
         if(hit.type==='wind'||hit.type==='solar'||height) {stopped=hit.type==='wind'||hit.type==='solar'?'无物流口':'需分拣器';strokeDirty=true;return;}
         const p=socket(hit,tail);
         const outer=hit.type==='smelter'&&hit.wide?{x:p.x,y:p.y}:neighbor(p.x,p.y,p.side,state.geology?.rings);
@@ -527,8 +533,12 @@ async function boot() {
         break;
       }
       case 'deliver': {
-        if(deliver(state)) {save.markDirty();ui.openPanel(state.project?.panels===goal.panels?'victory':'industry'); refreshUI();}
-        else ui.toast((state.project?.rockets??0)*6>(state.project?.panels??0)?'请在背包中准备集光板':'请先交付运载火箭，每枚可部署 6 块板','warn');
+        if(deliver(state,ui.panel==='industry'||!selected?undefined:coord(selected))) {
+          save.markDirty();
+          ui.toast('发射台已装填');
+          refreshUI();
+        }
+        else ui.toast('需要发射台和成套物资，每枚火箭配 6 块集光板，请检查空位','warn');
         break;
       }
       case 'scout': {
@@ -537,13 +547,14 @@ async function boot() {
         }
         break;
       }
-      case 'dispatch': {
-        const [i,j,k]=(id??'').split(',');
-        if(dispatch(state,+i,+j,k as ItemId)) {
-          save.markDirty();ui.closePanel();ui.toast('采运已出发 · 返航后自动入包','good'); refreshUI();
-        }
+      case 'deploy': {
+        const [i,j,kind]=(id??'').split(',');
+        const reason=deploy(state,+i,+j,kind as 'tower'|'relay');
+        if(reason)ui.toast(reason,'warn');
+        else {save.markDirty();ui.closePanel();ui.toast('物流塔升空 · 抵达后在星图配置货仓','good');refreshUI();}
         break;
       }
+      case 'tower-dirty': save.markDirty();refreshUI();break;
       case 'build-button': toggleBuild(id as BuildingId); break;
       case 'upgrade-industry':
       case 'upgrade-sorter': {
@@ -687,6 +698,14 @@ async function boot() {
         orient(path,buildMode==='belt'?path.length-1:focus,beltDir as Direction);
         refreshUI(); break;
       case 'research': await doResearch(id!); break;
+      case 'swap-outputs': {
+        const machine=inspected();
+        if(machine?.type==='refinery'){
+          machine.swapOutputs=!machine.swapOutputs;
+          save.markDirty();refreshUI();
+        }
+        break;
+      }
       case 'paste-recipe':
       case 'recipe': {
         if (action === 'paste-recipe') id = copied ?? undefined;
@@ -697,7 +716,7 @@ async function boot() {
         const r = setRecipe(state, selected.x, selected.y, id as RecipeId);
         if (!r.ok) { ui.toast(r.reason || '不能生产该配方', 'warn'); break; }
         stage.signature = '';
-        if (['smelter', 'assembler', 'lab'].includes(t.type)) lastRecipe[t.type as BuildingId] = id as RecipeId;
+        if (RECIPE_BY_BUILDING[t.type]) lastRecipe[t.type as BuildingId] = id as RecipeId;
         save.markDirty(); refreshUI();
         break;
       }
@@ -899,13 +918,13 @@ async function boot() {
       } else if (ev.kind === 'power') {
         if (state.time - lastPowerToast > 12) { lastPowerToast = state.time; ui.toast('⚡ 电力不足：增加风机或光伏', 'warn'); }
       } else if (ev.kind === 'victory') {
-        if (!victoryShown) { victoryShown = true; ui.openPanel('victory'); }
+        if (!victoryShown || state.project?.panels===goal.panels) { victoryShown = true; ui.openPanel('victory'); }
       }
     }
   }
 
   // ---------- loop ----------
-  const STEP = 1 / 30;
+  // Fixed timestep shared with throughput forecasts.
   let acc = 0, uiAcc = 0, autoAcc = 0, lastT = performance.now(), raf = 0;
   let lastSig = '';
   // panels that must freeze the world: destructive/save dialogs. Bag / tech / inventory keep the factory + handcraft running.

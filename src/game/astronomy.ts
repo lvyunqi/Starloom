@@ -9,6 +9,17 @@ export function orbitalPeriod(p:PlanetSeed,system?:StarSystem){
 export function orbitPhase(p:PlanetSeed,seconds:number,system?:StarSystem){
   return (p.phase??(2.45*(p.orbit-1)+Math.PI))+TAU*seconds/(orbitalPeriod(p,system)/365.25*ORBIT_YEAR_SECONDS);
 }
+/** Coplanar orbits within each system. The atlas compresses radii only after this calculation. */
+export function orbitPosition(p:PlanetSeed,seconds:number,system?:StarSystem){
+  const a=orbitPhase(p,seconds,system),r=orbitAU(p);
+  return [r*Math.cos(a),0,r*Math.sin(a)] as const;
+}
+export function planetDistanceAU(home:StarSystem,target:StarSystem,j:number,time:number){
+  const a=orbitPosition(home.planets[0],time,home);
+  const b=orbitPosition(target.planets[j],time,target);
+  const start=home.positionAU??home.position,end=target.positionAU??target.position;
+  return Math.hypot(end.x-start.x+b[0]-a[0],end.y-start.y,end.z-start.z+b[2]-a[2]);
+}
 export function isTidallyLocked(p:PlanetSeed,system?:StarSystem){
   return p.type==='lava'||(system?.starType==='red'&&orbitAU(p)<.65);
 }

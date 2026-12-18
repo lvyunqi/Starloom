@@ -1,3 +1,4 @@
+import {isTower,busy} from './freight';
 import {pitch} from './rings';
 import {onShore} from './coast';
 import {address,blocked,wrap} from './layout';
@@ -15,6 +16,7 @@ export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=fal
   for(const t of group) {
     const k=address(t),cell=s.tiles[k];
     if(cell!==t && !(cell?.type==='belt' && t.type==='belt' && paths(cell).includes(t))) return '选区已变化';
+    if(isTower(t)&&busy(s,k))return '物流塔有航班在途';
     if(visited.has(k)) continue;
     visited.add(k);
     if(cell.type==='belt') {
@@ -32,6 +34,7 @@ export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=fal
     const stack=dest?.type==='belt' && t.type==='belt' && !dest.bridge && !t.bridge;
     if(!stack && blocked(grid,p,t.size??(t.wide?t.type==='smelter'?2:3:1),t.type)) return '占地冲突';
     if(t.type==='pump' && (!s._map||!onShore(s._map,p.x,p.y,t.facing))) return '抽水机背面需要紧邻水域';
+    if(t.type==='well' && (!s._map||!harvest(s._map,{...p,type:'well'}).ore))return '采油井必须压在未耗尽的油点上';
     if(t.type==='miner' && s._map && !harvest(s._map,{...p,facing:t.facing}).ore) return '采集范围内无矿';
     const copy={...t,...p};
     if(step>1) copy.pitch=step; else delete copy.pitch;

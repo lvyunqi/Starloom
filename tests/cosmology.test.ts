@@ -17,7 +17,8 @@ describe('cosmology and portable utilities', () => {
   it('moves portable cells between empty and full inventory states', () => {
     const state = newGame();
     state.inv.battery_pack = 3;
-    expect(chargeBatteries(state, 2, 450).charged).toBe(3);
+    expect(chargeBatteries(state, 2, 450).charged).toBe(0);
+    expect(chargeBatteries(state, 2250, 450).charged).toBe(3);
     expect(state.inv.battery_charge).toBe(3);
     expect(dischargeBatteries(state, 2).energyMJ).toBe(2 * BATTERY_CAPACITY_MJ);
     expect(state.inv.battery_pack).toBe(2);
