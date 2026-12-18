@@ -5,7 +5,8 @@ import type {GeneratedMap} from '../game/types';
 import type {EcologyMode} from '../game/galaxy';
 // Three.js stage (v2): a whole-sphere planet with a third-person engineer robot, PBR materials, bloom lighting.
 import {sky,corona} from './launchShaders';
-import {globe,orbitAt} from './orbits';
+import {globe,orbitAt,poseGlobe} from './orbits';
+import {sunDirection,toPlanetFrame,spinAngle,axialTilt} from '../game/astronomy';
 import type {Galaxy} from '../game/galaxy';
 import {escapeBase,obstructed,slide} from '../game/walking';
 import type {GameState as WalkMap} from '../game/types';
@@ -305,8 +306,11 @@ export class Stage {
       this.skyPlanets.length=0;
       this.skyGalaxySeed=galaxy.seed;
     }
-    orbitAt(system.planets[0],seconds,this.homeOffset);
-    this.sunLight.position.copy(this.homeOffset).setLength(-650);
+    const home=system.planets[0];
+    orbitAt(home,seconds,this.homeOffset,system);
+    this.sunLight.position.set(...sunDirection(home,seconds,system)).multiplyScalar(650);
+    const frame=new THREE.Quaternion().setFromEuler(new THREE.Euler(0,spinAngle(home,seconds,system),axialTilt(home,system),'ZXY')).invert();
+    this.stars.quaternion.copy(frame);this.starDust.quaternion.copy(frame);this.galaxyPoints.quaternion.copy(frame);
     const sun=this.solarAxis.copy(this.sunLight.position).normalize();
     const up=this.skylight.position.copy(this.botGroup.position).normalize();
     const altitude=up.dot(sun);
@@ -314,13 +318,13 @@ export class Stage {
     const dusk=1-THREE.MathUtils.smoothstep(Math.abs(altitude),0,.38);
     this.sunLight.color.setRGB(1,.88-.42*dusk,.68-.49*dusk);
     this.sunLight.intensity=3.25;
-    this.skylight.intensity=.62+.61*day;
+    this.skylight.intensity=.2+.84*day;
     this.moon.position.copy(sun).negate();
-    this.moon.intensity=.57;
+    this.moon.intensity=.17;
     this.lamp.position.copy(this.botGroup.position).addScaledVector(up,16);
     this.lamp.intensity=130*(1-day);
-    (this.stars.material as THREE.PointsMaterial).opacity=.53-day*.45;
-    (this.starDust.material as THREE.PointsMaterial).opacity=.28-day*.24;
+    (this.stars.material as THREE.PointsMaterial).opacity=.23-day*.21;
+    (this.starDust.material as THREE.PointsMaterial).opacity=.09-day*.085;
     (this.clouds.material as THREE.MeshStandardMaterial).opacity=(.09+.13*day)*THREE.MathUtils.smoothstep(this.cam.dist,115,410);
     this.sunSprite.position.copy(this.camera.position).addScaledVector(this.sunLight.position,5);
     this.sunSprite.quaternion.copy(this.camera.quaternion);
@@ -332,11 +336,13 @@ export class Stage {
         this.scene.add(body);
       }
       const body=this.skyPlanets[i];
-      orbitAt(p,seconds,body.position).sub(this.homeOffset);
+      orbitAt(p,seconds,body.position,system).sub(this.homeOffset);
       const au=body.position.length();
-      body.scale.setScalar(47*Math.sqrt(p.radius)/Math.max(.7,Math.sqrt(au*.32)));
+      body.position.set(...toPlanetFrame(home,seconds,body.position.toArray(),system));
+      body.scale.setScalar(8*p.radius/Math.max(.3,au));
       body.position.setLength(2900).add(this.camera.position);
-      body.rotation.y=this.time*.04;
+      poseGlobe(body,p,seconds,system);
+      body.quaternion.premultiply(frame);
     }
     const systems=galaxy.systems;
     const signature=galaxy.seed+':'+systems.length;
@@ -917,7 +923,7 @@ export class Stage {
   botFlying = false;
   /** set true when a landing was refused because a building is below; main shows a toast. */
   landDenied = false;
-  /** Unlocked flight tier 0..3 (0 = walking only). */
+  /** Unlocked flight tier 0..3 (0 = base cruise). */
   flightTier = 0;
   /** Horizontal flight speed currently built up (world units/s). */
   flightSpeed = 0;
@@ -999,6 +1005,7 @@ export class Stage {
       this.botFy=free.y;
       this.checkFooting=false;
     }
+    boost=boost && this.botFlying && this.flightTier>0;
     this.boosting = boost;
     let mag = Math.hypot(mx, my);
     // ---------- altitude (lift / hover / land) ----------
@@ -1015,7 +1022,7 @@ export class Stage {
     const sb = this.screenBasis();
     if (airborne) {
       const cap = Math.max(1, this.flightCap());
-      const cruise = cap * (0.42 + 0.06 * Math.max(0, this.flightTier - 1));   // tier 1: 0.42, tier 2: 0.48, tier 3: 0.54
+      const cruise = FLIGHT_TIERS[this.flightTier].cruise;
       let dir: THREE.Vector3;
       if (mag < 0.08 && boost) {
         // boost without joystick: surge forward along the current heading
@@ -1130,8 +1137,9 @@ export class Stage {
       poseRobot(model, this.botWalkPhase, 0, this.time, 'fly');
       const burn = this.boosting ? 1.55 : 1;
       const flick = 0.88 + Math.sin(this.time * 31) * 0.07 + Math.sin(this.time * 47) * 0.05;
-      model.jet.visible = true; model.jet.scale.set(1, flick * burn, 1);
-      model.glow.material.opacity = 0.3 + Math.sin(this.time * 9) * 0.06;
+      model.jet.visible = true;model.jet.scale.setScalar(1);
+      for(const plume of model.jet.children)plume.scale.y=flick*burn;
+      model.glow.material.opacity = 0.09 + Math.sin(this.time * 9) * 0.02;
     } else {
       poseRobot(model, this.botWalkPhase, this.botMoving ? 1 : 0, this.time, 'ground');
       model.jet.visible = false;

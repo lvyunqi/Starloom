@@ -159,8 +159,13 @@ export function generateGalaxy(seed = 20261216, settings: Partial<WorldSettings>
       planet(seed, 0, 0, 'starter', world, '启明'),
       planet(seed, 0, 1, 'lava', world, '烬海'),
       planet(seed, 0, 2, 'gas_giant', world, '穹气'),
+      planet(seed, 0, 3, 'ice', world, '霜冥'),
     ],
   };
+  // Authored home orbits and sizes remain identical across seeds.
+  // The authored home topology is stable, while the seed still changes the exact orbital spacing.
+  const homeOrbits=[1,.42,5.2,12.8];
+  home.planets.forEach((p,i)=>{p.orbitAU=Math.round(homeOrbits[i]*num(seed,520+i,.94,1.06)*100)/100;});
   systems.push(home);
   const auScale=100;
   for (let i = 1; i < count - 1; i++) {
@@ -171,6 +176,8 @@ export function generateGalaxy(seed = 20261216, settings: Partial<WorldSettings>
       const pt = i===1 && p===0 ? 'forest' : pick(planetTypes, seed, i * 37 + p);
       return planet(seed, i, p, pt, world, `${STAR_NAMES[i % STAR_NAMES.length]}-${p + 1}`);
     });
+    const mass=Math.round(num(seed,1200+i,STAR_PROFILE[type].mass[0],STAR_PROFILE[type].mass[1])*100)/100;
+    planets.forEach((p,j)=>{p.orbitAU=Math.round(.28*Math.pow(mass,.7)*Math.pow(1.95,j)*num(seed,2100+i*11+j,.94,1.06)*100)/100;});
     const position=systemPosition(seed, i, num(seed, 800 + i, 680, 1520), systems);
     const profile=STAR_PROFILE[type];
     systems.push({

@@ -58,7 +58,7 @@ describe('handcraft (backpack)', () => {
 
 describe('flight progression techs', () => {
   it('has 3 tier techs with increasing caps and prerequisites', () => {
-    expect(FLIGHT_TIERS.map(t => t.speed)).toEqual([0, 34, 56, 84]);
+    expect(FLIGHT_TIERS.map(t => t.speed)).toEqual([22, 34, 56, 84]);
     expect(TECHS.filter(t => t.unlocks.effect?.startsWith('flight_')).map(t => t.id)).toEqual(['jetpack', 'ion_drive', 'solar_wing']);
     expect(TECH_REQUIRES.jetpack).toContain('assembly');
     expect(TECH_REQUIRES.ion_drive).toContain('jetpack');

@@ -25,8 +25,8 @@ export const sky = noise + `
     vec3 amber = vec3(.048,.028,.032) + vec3(.12,.05,.011)*exp(-r*.67)
                + mix(vec3(.19,.32,.53),vec3(.66,.34,.13),smoothstep(-1.7,.45,p.x))*cloud;
     amber += vec3(.16,.088,.026)*exp(-abs(r-1.)*6.);
-    vec3 mapSky = mix(night,amber,.38)+vec3(.33,.15,.045)*cloud;
-    mapSky += vec3(.095,.042,.009)*exp(-r*1.5);
+    vec3 mapSky = mix(night,amber,.2)*.25+vec3(.045,.025,.008)*cloud;
+    mapSky += vec3(.012,.006,.002)*exp(-r*1.5);
     gl_FragColor = vec4(mix(amber,mapSky,preview),1.);
   }
 `;
@@ -62,13 +62,13 @@ export const corona = solarLight + `
 
 export const worldSurface = noise + `
   uniform float time, kind, opacity;
+  uniform vec3 sun;
   varying vec3 surface, eye;
   varying float altitude;
   void main(){
     vec3 n=normalize(eye);
     float rim=1.-max(0.,n.z);
-    vec3 sun=normalize(vec3(-.75,.52,.39));
-    float day=dot(n,sun);
+    float day=dot(normalize(surface),normalize(sun));
     vec2 p=surface.xy+surface.z*vec2(.4,.24);
     float grain=noise2(p*33.)*.55+noise2(p*89.)*.45;
     vec3 air=vec3(.24,.72,1.);
@@ -81,7 +81,7 @@ export const worldSurface = noise + `
       vec2 wind=p*5.+vec2(time*.042,0.);
       float clouds=noise2(wind)*.53+noise2(wind*3.+grain*.5)*.27+grain*.2;
       base=mix(base,vec3(.95,.98,1.),smoothstep(.5,.77,clouds)*.84);
-      base+=vec3(.82,.93,1.)*pow(max(0.,dot(n,normalize(sun+vec3(0.,0.,1.)))),38.)*.45;
+      base+=vec3(.82,.93,1.)*pow(max(0.,dot(normalize(surface),normalize(sun+normalize(surface)))),38.)*.45;
     }else if(kind<1.5){
       air=vec3(1.,.26,.04);
       base=mix(vec3(.37,.09,.04),vec3(1.,.54,.06),grain);
@@ -101,8 +101,8 @@ export const worldSurface = noise + `
         base=(kind<6.5?vec3(.92,.61,.32):vec3(.56,.49,.45))*(.44+rock);
       }
     }
-    vec3 light=base*(.16+.98*smoothstep(-.26,1.,day));
-    light+=air*(.18*rim+.85*pow(rim,3.))*(.62+.38*day);
+    vec3 light=base*(.035+1.08*smoothstep(-.08,.7,day));
+    light+=air*(.18*rim+.85*pow(rim,3.))*smoothstep(-.2,.45,day);
     gl_FragColor=vec4(light,opacity);
   }
 `;

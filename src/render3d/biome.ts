@@ -28,6 +28,10 @@ function treeShape(pine:boolean) {
     parts.push(geom);
   }
   branch(new T.CylinderGeometry(.14,.33,3,6),0x6b4730,0,1.4,0);
+  for(let j=0;j<5;j++) {
+    const a=j*2.4,g=new T.CylinderGeometry(.06,.16,1.45,5).rotateZ(.7).rotateY(a);
+    branch(g,0x514333,Math.cos(a)*.52,2+j*.3,Math.sin(a)*.52);
+  }
   if(pine) {
     for(let j=0;j<3;j++) branch(new T.ConeGeometry(1.7-j*.36,3,7),[0x16453c,0x277054,0x6f9d56][j],0,2.7+j*1.2,0);
   } else {
@@ -123,6 +127,15 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
       water+=vec3(.29,.56,.52)*smoothstep(.9,.99,ripple);
       water+=vec3(.22,.3,.26)*(1.-smoothstep(.0,.009,abs(shore+.005*sin(bioTime*1.5+ripple*4.))));
       diffuseColor.rgb=mix(water,diffuseColor.rgb*(.54+.86*textureNoise),smoothstep(-.003,.006,shore));
+    `).replace('#include <normal_fragment_maps>',`
+      #include <normal_fragment_maps>
+      // Derivative bump detail gives soil and waves light response without changing the build surface.
+      float detailHeight=surfaceNoise(vec2(.36),0.)*.035+surfaceNoise(vec2(1.8),bioTime*.035)*.009;
+      vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+      vec3 r1=cross(dy,normal),r2=cross(normal,dx);
+      float det=dot(dx,r1);
+      vec3 gradient=sign(det)*(dFdx(detailHeight)*r1+dFdy(detailHeight)*r2);
+      normal=normalize(abs(det)*normal-gradient);
     `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(.24,roughnessFactor,smoothstep(-.01,.0,land));');
   };
   const group=new T.Group();

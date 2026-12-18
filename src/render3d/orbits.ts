@@ -3,11 +3,17 @@ import type {PlanetSeed, EcologyMode} from '../game/galaxy';
 import {MAP_W,MAP_H} from '../game/data';
 import {landscape} from '../game/coast';
 import {worldSurface} from './launchShaders';
+import {orbitPhase,sunDirection,spinAngle,axialTilt} from '../game/astronomy';
+import type {StarSystem} from '../game/galaxy';
 
-export function orbitAt(planet:PlanetSeed, seconds:number, out:T.Vector3) {
-  const au=planet.orbitAU ?? planet.orbit;
-  const angle=2.45*(planet.orbit-1)+Math.PI+.018*seconds/Math.pow(au,1.5);
+export function orbitAt(planet:PlanetSeed, seconds:number, out:T.Vector3, system?:StarSystem) {
+  const au=planet.orbitAU??planet.orbit,angle=orbitPhase(planet,seconds,system);
   return out.set(Math.cos(angle),0,Math.sin(angle)).multiplyScalar(au);
+}
+
+export function poseGlobe(body:ReturnType<typeof globe>,p:PlanetSeed,seconds:number,system?:StarSystem){
+  body.rotation.set(0,spinAngle(p,seconds,system),axialTilt(p,system),"ZXY");
+  body.material.uniforms.sun.value.set(...sunDirection(p,seconds,system));
 }
 
 export function globe(p:PlanetSeed, seed:number, time:{value:number}, mode:EcologyMode='varied') {
@@ -25,7 +31,7 @@ export function globe(p:PlanetSeed, seed:number, time:{value:number}, mode:Ecolo
   }
   geo.setAttribute('height',new T.BufferAttribute(height,1));
   const mat=new T.ShaderMaterial({
-    uniforms:{time,kind:{value:({starter:0,lava:1,gas_giant:2,ocean:3,forest:4,ice:5,desert:6,barren:7})[p.type]},opacity:{value:1}},
+    uniforms:{time,sun:{value:new T.Vector3(-1,0,0)},kind:{value:({starter:0,lava:1,gas_giant:2,ocean:3,forest:4,ice:5,desert:6,barren:7})[p.type]},opacity:{value:1}},
     transparent:true,
     vertexShader:`
       attribute float height;

@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type { Galaxy, StarType, EcologyMode } from '../game/galaxy';
-import {globe, orbitAt} from './orbits';
+import {globe, orbitAt,poseGlobe} from './orbits';
 import { dysonBuild } from '../game/dyson';
 import { SAIL_GOAL } from '../game/data';
 import { collectors, corona, sky, stellarLight } from './launchShaders';
@@ -190,7 +190,8 @@ export class StellarScene {
       this.systems.add(point);
       if (this.target.known && system===galaxy.systems[this.target.system]) {
         for (const p of system.planets) {
-          const radius = .095+p.orbit*.053;
+          // Linear AU spacing inside this system. Planet radii are enlarged for legibility.
+          const radius = .31*(p.orbitAU??p.orbit)/Math.max(...system.planets.map(p=>p.orbitAU??p.orbit));
           const ring = new T.EllipseCurve(0,0,radius,radius).getPoints(128);
           for (const [i,v] of ring.entries()) {
             if (i) marks.push(new T.Vector3(ring[i-1].x,0,ring[i-1].y),new T.Vector3(v.x,0,v.y));
@@ -252,7 +253,7 @@ export class StellarScene {
     const starFocus=this.markers[this.target.system];
     const home=this.planets[this.target.planet]??starFocus;
     for(const planet of this.planets) {
-      orbitAt(planet.userData.body,seconds,planet.position).setLength(planet.userData.radius).add(starFocus.position);
+      orbitAt(planet.userData.body,seconds,planet.position,this.galaxy!.systems[this.target.system]).setLength(planet.userData.radius).add(starFocus.position);
       planet.visible=far<1 && (planet===home || focus<1);
       planet.material.uniforms.opacity.value=(1-far)*(planet===home?1:1-focus);
     }
@@ -334,7 +335,7 @@ export class StellarScene {
       this.dust.rotation.y = -.013*t;
       this.dust.material.uniforms.time.value = t;
       this.dust.material.uniforms.scale.value = renderer.getPixelRatio()*.72;
-      for(const planet of this.planets) planet.rotation.y=.035*t;
+      for(const planet of this.planets) poseGlobe(planet,planet.userData.body,seconds,this.galaxy!.systems[this.target.system]);
     } else {
       const build = dysonBuild(sails);
       this.outer.visible=!!project?.rockets;
