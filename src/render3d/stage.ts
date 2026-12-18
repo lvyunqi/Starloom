@@ -259,7 +259,13 @@ export class Stage {
     };
     this.stars = mk(3450, 1.4, 1500, 12345); this.scene.add(this.stars);
     this.starDust = mk(1850, 1.0, 900, 991); (this.starDust.material as THREE.PointsMaterial).opacity = 0.18; this.scene.add(this.starDust);
-    this.galaxyPoints = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 8, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: .9, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const galaxyGlow = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      vertexColors: true,
+      vertexShader: 'attribute float pointSize; varying vec3 tint; void main(){tint=color; gl_PointSize=pointSize; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: 'varying vec3 tint; void main(){vec2 p=gl_PointCoord-.5; float r=length(p)*2.; float halo=1.-smoothstep(.12,1.,r); float core=1.-smoothstep(.0,.42,r); gl_FragColor=vec4(tint*(halo*.7+core*1.8),halo*.86+core*.14);}',
+    });
+    this.galaxyPoints = new THREE.Points(new THREE.BufferGeometry(), galaxyGlow);
     this.galaxyPoints.frustumCulled = false; this.scene.add(this.galaxyPoints);
     // distant sun glow (off to the side, purely decorative)
     const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d')!;
@@ -278,7 +284,7 @@ export class Stage {
     const signature = String(galaxy.seed ?? '') + ':' + systems.map((s: any) => s.id + ':' + (s.positionAU?.x ?? s.position?.x)).join('|');
     if (signature === this.galaxySignature) return;
     this.galaxySignature = signature;
-    const pos: number[] = [], colors: number[] = [];
+    const pos: number[] = [], colors: number[] = [], sizes: number[] = [];
     const palette: Record<string, [number, number, number]> = {
       yellow: [1, .78, .42], red: [1, .34, .23], blue_giant: [.42, .72, 1], radio: [.68, .5, 1], black_hole: [.95, .82, .58],
     };
@@ -288,10 +294,12 @@ export class Stage {
       const v = new THREE.Vector3(p.x, p.y, p.z).normalize().multiplyScalar(4200);
       pos.push(v.x, v.y, v.z);
       colors.push(...(palette[system.starType] ?? palette.yellow));
+      sizes.push(system.starType==='blue_giant'?22:system.starType==='black_hole'?19:system.starType==='radio'?17:14);
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.setAttribute('pointSize', new THREE.Float32BufferAttribute(sizes, 1));
     this.galaxyPoints.geometry.dispose(); this.galaxyPoints.geometry = geo;
   }
 
@@ -1176,6 +1184,10 @@ export class Stage {
       this.stars.position.copy(this.camera.position);
       this.starDust.position.copy(this.camera.position);
       this.galaxyPoints.position.copy(this.camera.position);
+      const solarPulse = 1 + Math.sin(this.time * .72) * .035 + Math.sin(this.time * 1.93) * .014;
+      this.sunSprite.scale.set(620 * solarPulse, 620 * solarPulse, 1);
+      this.sunSprite.rotation.z = this.time * .004;
+      (this.sunSprite.material as THREE.SpriteMaterial).opacity = .84 + Math.sin(this.time * .9) * .06;
       if (this.quality === 'high' && !this.composer) this.setupComposer();
       if (this.quality === 'high' && this.composer && this.bloomPass) {
         this.composer.render(dt);

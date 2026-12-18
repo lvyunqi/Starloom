@@ -176,7 +176,7 @@ export class StellarScene {
         transparent:true, depthWrite:false, premultipliedAlpha:true,
         uniforms:{ time:this.time, tint:{value:new T.Color(colors[system.starType]).convertLinearToSRGB()},
           phase:{value:this.markers.length*5}, home:{value:Number(home)}, hole:{value:Number(hole)},
-          radio:{value:Number(system.starType==='radio')} },
+          radio:{value:Number(system.starType==='radio')}, visibility:{value:1} },
         vertexShader:planeVertex, fragmentShader:stellarLight,
       }));
       point.position.set(x,y,z).multiplyScalar(1/2000);
@@ -191,7 +191,7 @@ export class StellarScene {
           for (const [i,v] of ring.entries()) {
             if (i) marks.push(new T.Vector3(ring[i-1].x,0,ring[i-1].y),new T.Vector3(v.x,0,v.y));
           }
-          const planet = new T.Mesh(new T.SphereGeometry(.012*p.radius,12,8),
+          const planet = new T.Mesh(new T.SphereGeometry(.012*p.radius,32,20),
             new T.MeshBasicMaterial({color:p.hasLife ? 0x77deff : p.type==='lava' ? 0xff7540 : 0xffd596,toneMapped:false}));
           planet.userData.radius = radius;
           this.planets.push(planet);
@@ -238,13 +238,33 @@ export class StellarScene {
     this.map.quaternion.copy(rotation).multiply(this.initialRotation);
     const camera = this.mapCamera, distance = camera.position.z;
     const v = new T.Vector3();
-    let size = Math.min(width,height)*.74;
-    for (const marker of this.markers) {
-      v.copy(marker.position).applyQuaternion(this.map.quaternion);
-      const perspective = distance/(distance-v.z);
-      size = Math.min(size,width*.43/Math.abs(v.x*perspective),height*.41/Math.abs(v.y*perspective));
+    // Zoom is a semantic scale. High values stay over the home planet, the
+    // middle range reveals its star system, and low values open the complete
+    // 3D galaxy. Remote stars fade instead of popping in as a flat overlay.
+    const localFocus = T.MathUtils.smoothstep(zoom,1.15,2.75);
+    const homeMarker = this.markers.find(point => point.userData.size>1.5);
+    for (const point of this.markers) {
+      const material = point.material as T.ShaderMaterial;
+      const isHome = point===homeMarker;
+      if (material.uniforms.visibility) material.uniforms.visibility.value = isHome ? 1 : 1-localFocus;
+      // At the starting planet view, remote star sprites are outside the
+      // semantic layer and must not leave a clipped plane at the viewport edge.
+      point.visible = isHome || localFocus < .82;
     }
-    size *= zoom;
+    let size = Math.min(width,height)*.74;
+    const fit = localFocus>.18
+      ? this.planets.map(planet => new T.Vector3(planet.userData.radius,0,0))
+      : this.markers.map(marker => marker.position);
+    for (const point of fit) {
+      v.copy(point).applyQuaternion(this.map.quaternion);
+      const perspective = distance/(distance-v.z);
+      size = Math.min(size,width*.43/Math.max(.001,Math.abs(v.x*perspective)),height*.41/Math.max(.001,Math.abs(v.y*perspective)));
+    }
+    // Keep the authored home system fully inside the first viewport. Extra
+    // wheel distance still tightens the view after the home-system layer.
+    size *= localFocus>.18
+      ? 1 + localFocus*1.15 + Math.max(0,zoom-2.4)*.15
+      : Math.max(.58,zoom);
     camera.aspect = width/height;
     camera.fov = T.MathUtils.radToDeg(2*Math.atan(height/(2*size*distance)));
     camera.updateProjectionMatrix();
@@ -256,7 +276,7 @@ export class StellarScene {
       const scale = Math.min(.29, 82/size) * point.userData.size;
       point.scale.setScalar(scale/Math.sqrt(depth));
       v.project(camera);
-      return {x:v.x*width/2, y:-v.y*height/2, index, home:point.userData.size>1.5};
+      return {x:v.x*width/2, y:-v.y*height/2, index, home:point.userData.size>1.5, hidden:!point.userData.size || (localFocus>.82 && point!==homeMarker)};
     });
     this.placeLabels(slot,labels);
   }
@@ -332,7 +352,7 @@ export class StellarScene {
     }
   }
 
-  private placeLabels(slot:HTMLElement, points:{x:number;y:number;index:number;home:boolean}[]) {
+  private placeLabels(slot:HTMLElement, points:{x:number;y:number;index:number;home:boolean;hidden?:boolean}[]) {
     const width=slot.clientWidth, height=slot.clientHeight;
     const labels=Array.from(slot.children) as HTMLElement[];
     if (labels.length!==this.labelElements.length||labels.some((label,i)=>label!==this.labelElements[i])) {
@@ -347,7 +367,7 @@ export class StellarScene {
       const label=labels[point.index];
       if (!label) continue;
       label.dataset.mx=String(point.x);label.dataset.my=String(point.y);
-      label.hidden = Math.abs(point.x)>width/2 || Math.abs(point.y)>height/2;
+      label.hidden = Boolean(point.hidden) || Math.abs(point.x)>width/2 || Math.abs(point.y)>height/2;
       if (label.hidden) continue;
       const {width:w,height:h}=this.labelSizes[point.index];
       let best:{left:number;top:number;score:number;dx:number;dy:number}|undefined;

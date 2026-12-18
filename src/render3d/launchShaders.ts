@@ -51,13 +51,16 @@ const solarLight = noise + `
 export const corona = solarLight + `
   varying vec2 pos;
   uniform float time;
-  void main() { gl_FragColor = vec4(sunlight(pos,time),1.); }
+  void main() {
+    float edge=1.-smoothstep(.9,2.05,length(pos));
+    gl_FragColor = vec4(sunlight(pos,time),edge);
+  }
 `;
 
 export const stellarLight = solarLight + `
   varying vec2 pos;
   uniform vec3 tint;
-  uniform float time, phase, hole, radio, home;
+  uniform float time, phase, hole, radio, home, visibility;
   void main() {
     float t = time+phase;
     float r = length(pos);
@@ -70,14 +73,15 @@ export const stellarLight = solarLight + `
       color = tint*exp(-r*3.)*.38;
       color += vec3(1.,.53,.21)*(exp(-abs(disk-.24)*9.)*swirl+exp(-abs(r-.15)*44.));
       color += vec3(1.,.87,.73)*exp(-abs(r-.14)*115.);
-      if (r<.128) { gl_FragColor=vec4(0.,0.,0.,1.); return; }
+      if (r<.128) { gl_FragColor=vec4(0.,0.,0.,visibility); return; }
     }
     if (radio>.5) {
       float axis = abs(pos.x+.28*pos.y);
       color += tint*exp(-axis*52.-r*2.8)*(.75+.45*sin(t*4.));
     }
-    color *= 1.-smoothstep(1.,1.6,r);
-    gl_FragColor = vec4(color,0.);
+    float edge=1.-smoothstep(1.12,1.58,r);
+    color *= edge;
+    gl_FragColor = vec4(color,edge*visibility);
   }
 `;
 
