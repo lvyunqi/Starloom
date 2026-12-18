@@ -1,6 +1,7 @@
 import { ATMOSPHERE_HEIGHT } from './game/flight';
 import { type Orbit, gravity, escapeSpeed, orbitalProfile, parcelDistance } from './game/orbit';
 import {bindTower,patchTower} from './towerPanel';
+import type { Music } from './music/player';
 import {isTower,specs} from './game/freight';
 import {upgradeTech} from './game/data';
 import {logisticsRates,machinePower,EJECTOR_TIME,PAD_TIME,MINER_TIME} from './game/rates';
@@ -97,7 +98,7 @@ export class UI {
   private techSelected: string | null = null;
   private onImportFile?: (file: File) => void;
 
-  constructor(root: HTMLElement, handler: (action: string, id?: string, value?: string) => void, onImportFile: (file: File) => void) {
+  constructor(root: HTMLElement, handler: (action: string, id?: string, value?: string) => void, onImportFile: (file: File) => void, private music: Music) {
     this.root = root; this.handler = handler; this.onImportFile = onImportFile;
     root.innerHTML = `
       <div id="topbar"></div>
@@ -147,7 +148,12 @@ export class UI {
       const el = (ev.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
       if (!el) return;
       const action = el.dataset.action!;
-      if (action === 'panel') { this.openPanel(el.dataset.panel as Panel); }
+      if (action === 'music-toggle') {
+        this.music.setVolume(this.music.volume || 55, !this.music.silent);
+        this.music.save();
+        this.updateMusic();
+      }
+      else if (action === 'panel') { this.openPanel(el.dataset.panel as Panel); }
       else if(action==='pick-chamber'||action==='cancel-chamber'){
         const picker=this.modal.querySelector<HTMLElement>('.mech-picker')!;
         picker.hidden=action==='cancel-chamber';
@@ -182,8 +188,18 @@ export class UI {
       if (ev.code === 'KeyF' || ev.code === 'KeyE') { if (this.panel) this.closePanel(); else this.openPanel('bag'); this.handler('panel-refresh'); }
       if (ev.code === 'KeyT') { if (this.panel) this.closePanel(); else this.openPanel('tech'); this.handler('panel-refresh'); }
     });
+    root.addEventListener('input', ev => {
+      const el = ev.target as HTMLInputElement;
+      if (el.id !== 'music-volume') return;
+      this.music.setVolume(el.valueAsNumber);
+      this.updateMusic();
+    });
+    root.addEventListener('keydown', ev => {
+      if ((ev.target as HTMLElement).closest('.music-control')) ev.stopPropagation();
+    });
     root.addEventListener('change', (ev) => {
       const t = ev.target as HTMLInputElement;
+      if (t.id === 'music-volume') this.music.save();
       if (t?.id === 'save-slot-select') {
         const slot = t.value;
         t.value = String(this.info?.saveSlot);
@@ -241,6 +257,7 @@ export class UI {
           <button data-action="start-settings">世界设定</button>
         </nav>
         <div class="start-scene" aria-hidden="true"></div>
+        ${this.musicControl(true)}
       </section>`;
     this.startScene = this.startScreen.querySelector('.start-scene')!;
   }
@@ -933,9 +950,38 @@ export class UI {
     return '<div class="sheet modal-sheet"><div class="sheet-head"><h2> 库存</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body">' + rows + '</div></div>';
   }
 
+  private musicControl(compact = false) {
+    const {silent, volume, title} = this.music;
+    return `<div class="music-control">
+      <button data-action="music-toggle" aria-pressed="${!silent}" aria-label="背景音乐">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="sound-on" d="M16 8q4 4 0 8m3-11q7 7 0 14"/><path class="sound-off" d="m16 10 5 5m0-5-5 5"/>
+        </svg>${compact ? '' : '音乐'}
+      </button>
+      ${compact ? '' : `<span>${title}</span>
+        <input id="music-volume" aria-label="音乐音量" type="range" min="0" max="100" value="${volume}">
+        <output for="music-volume">${silent ? '静音' : volume + '%'}</output>`}
+    </div>`;
+  }
+
+  updateMusic() {
+    const el = this.root.querySelector('.music-control');
+    if (!el) return;
+    const { silent, volume, title } = this.music;
+    const button = el.querySelector('button')!;
+    if (button.getAttribute('aria-pressed') !== String(!silent)) button.setAttribute('aria-pressed',String(!silent));
+    const slider = el.querySelector('input');
+    if (!slider) return;
+    if (slider.valueAsNumber !== volume) slider.valueAsNumber = volume;
+    const label = el.querySelector('span')!, output = el.querySelector('output')!;
+    if (label.textContent !== title) label.textContent = title;
+    const value = silent ? '静音' : volume + '%';
+    if (output.value !== value) output.value = value;
+  }
+
   private menuHtml(state: GameState, info: UIInfo): string {
     return '<div class="sheet modal-sheet"><div class="sheet-head"><h2>☰ 菜单</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body">' +
-      '<div class="menu-grid">' +
+      this.musicControl() + '<div class="menu-grid">' +
       '<button class="menu-btn" data-action="panel" data-panel="save"><b>存档管理</b><span>导出 · 导入 · 重置</span></button>' +
       '<button class="menu-btn" data-action="panel" data-panel="help"><b>玩法帮助</b><span>操作与目标</span></button>' +
       '<button class="menu-btn" data-action="toggle-dyson"><b>' + (info.dysonMode ? '返回星球' : '星茧视图') + '</b><span>' + (state.dyson?.sails || 0) + ' / ' + SAIL_GOAL + ' 枚太阳帆</span></button>' +
@@ -973,6 +1019,7 @@ export class UI {
       '<p><b>背包与仓储</b><br>背包 F · 40 格　　储存箱 24 格 / 层<br>整组转移　拖放　　拆分　长按物品 → 调整数目</p>' +
       '<p><b>运输</b><br>行星内　运输机　　行星间　货运火箭<br>跨星系　星际物流塔 + 曲率芯</p>' +
       '<p><b>星茧工程</b><br>首层　太阳帆 ×100<br>外层　火箭 ×40 · 集光板 ×240</p>' +
+      '<p><b>背景音乐</b><br>在菜单里调整音量或静音。音乐会随建造、航行和发射自动变化。<br>钢琴采样　Alexander Holm · Salamander Grand Piano V2（CC BY 3.0）<br>管弦乐采样　Versilian Studios · VSCO 2 CE（CC0）<br>采样均经过调音、剪辑和混音。<a href="./music-credits.txt" target="_blank" rel="noopener">采样来源与许可</a></p>' +
       '</div></div>';
   }
 

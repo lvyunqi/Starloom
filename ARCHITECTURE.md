@@ -1,4 +1,4 @@
-# 星茧 Starloom · 架构说明（1.24）
+# 星茧 Starloom · 架构说明（1.26）
 
 > 玩法灵感来自《戴森球计划》，非官方项目。代码主要由 AI 生成，仅供学习参考。
 
@@ -100,6 +100,12 @@
 - 输入：`input/gestures.ts`（触控手势）、`input/joystick.ts`（虚拟摇杆与键盘）、`input/demolition.ts`（范围拆除）、`input/storage.ts`（储存箱拖放与拆分）。
 - 开始界面、更新弹窗以及存档 / 帮助 / 胜利面板打开时暂停模拟，其余面板不暂停；Android 返回键依次关闭更新弹窗、拆除、面板、建造或选中。
 
+### 场景配乐
+
+`src/music/score.ts` 读取当前视图、飞行高度、自动入库增量和发射事件。短暂查看星图不会切歌，首层完成后多余的太阳帆也不会再触发庆典。切换存档会重置事件计时。
+
+`src/music/player.ts` 在首次交互时创建两个可复用的音频通道，以 Web Audio 控制增益。新曲播放成功后，在旧曲的小节边界开始交叉渐变。音频文件由 Vite 生成带哈希的地址，PWA 按需缓存。音量与静音保存在 `starloom.settings`，独立于世界存档。构建后运行 `node tests/e2e/music.mjs` 可检查实际解码、换曲、前后台和离线播放。
+
 ## 6. 存档与平台
 
 ### 6.1 存档
@@ -129,7 +135,7 @@
 | `npm run cap:sync` | 构建网页并同步到 Android 工程 |
 | `npm run android:apk` | 本地尝试打包 debug APK（本机需 JDK 21 与 Android SDK） |
 
-版本号维护在两处：`release-notes.txt` 与 `android/app/build.gradle` 的 `versionName`（当前 1.24）；`versionCode` 由工作流用 `GITHUB_RUN_NUMBER` 注入。
+版本号维护在两处：`release-notes.txt` 与 `android/app/build.gradle` 的 `versionName`（当前 1.26）；`versionCode` 由工作流用 `GITHUB_RUN_NUMBER` 注入。
 
 ### 7.1 GitHub Actions
 
@@ -139,12 +145,12 @@
 
 ## 8. 测试
 
-- 单测：`tests/` 下 34 个 `.test.ts` 文件，覆盖模拟、球面几何、存档、布局、物流、石化、能源、星系、科技图、配平等；`npm test` 末尾还会校验 `docs/industry-balance.md` 是否与当前数据一致。
-- E2E：`tests/e2e/` 下按功能拆分的脚本（`run-e2e.mjs`、`factory.mjs`、`character.mjs`、`research.mjs`、`planet.mjs`、`cargo.mjs`、`launch.mjs`、`layers.mjs`、`outlets.mjs` 等），使用 playwright-core 连接本机 Chrome，在 844×390 横屏视口运行，需先构建并设置 `CHROMIUM_PATH`。目前 `npm run test:e2e` 只指向 `run-e2e.mjs`，其余脚本需要单独执行。
+- 单测：`tests/` 下 36 个 `.test.ts` 文件，覆盖模拟、球面几何、存档、布局、物流、石化、能源、星系、科技图、配平等；`npm test` 末尾还会校验 `docs/industry-balance.md` 是否与当前数据一致。
+- E2E：`tests/e2e/` 下按功能拆分的脚本（`run-e2e.mjs`、`factory.mjs`、`character.mjs`、`research.mjs`、`planet.mjs`、`cargo.mjs`、`launch.mjs`、`layers.mjs`、`outlets.mjs`、`music.mjs` 等），使用 playwright-core 连接本机 Chrome，在 844×390 横屏视口运行，需先构建并设置 `CHROMIUM_PATH`。`music.mjs` 还会检查实际音频输出、四首曲目缓存、切换过渡、前后台恢复和离线启动。
 
 ## 9. 已知限制
 
-- 没有音频、多人或服务器。
+- 还没有独立操作音效、多人模式或游戏服务器。
 - 地表是光滑球面，机器人没有脚印 IK 和建造动作；云层与贴图由脚本程序化生成，整体为低多边形风格。
 - 外层星茧是进度驱动的壳层展示，不是逐块装配模拟。
 - 单文件较大：`render3d/stage.ts`、`game/sim.ts`、`main.ts`、`ui.ts` 都在千行左右。

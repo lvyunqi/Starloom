@@ -26,7 +26,16 @@ export default defineConfig({
           { src: 'icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
-      workbox: { globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'], maximumFileSizeToCacheInBytes: 6 * 1024 * 1024, navigateFallback: 'index.html' },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}', 'music-credits.txt'],
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+        navigateFallback: 'index.html',
+        runtimeCaching: [{
+          urlPattern: /\/assets\/[^/]+\.ogg$/,
+          handler: 'CacheFirst',
+          options: { cacheName: 'starloom-music', expiration: { maxEntries: 4 } },
+        }],
+      },
     }),
   ],
   test: { environment: 'node', include: ['tests/**/*.test.ts'] },
