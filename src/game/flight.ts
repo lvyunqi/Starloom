@@ -26,6 +26,11 @@ export function flightPower(previous:number,current:number,dt:number,tier:number
   return base + (drive.peak-base)*Math.min(1,acceleration/(drive.speed*.9));
 }
 
+/** A stable circular orbit is ballistic. Only an explicit orbit burn uses propulsion. */
+export function orbitalFlightPower(boosting:boolean,previous:number,current:number,dt:number,tier:number) {
+  return boosting ? flightPower(previous,current,dt,tier,true) : 0;
+}
+
 /** Flight velocities are relative to the local tangent frame. Outside the well
  * steering preserves speed until boost or a drive change commands a new one. */
 export function flightStep(v:Velocity, input:Velocity, tier:number, dt:number, fast:boolean, burst:boolean, alt=0, escaped=false) {

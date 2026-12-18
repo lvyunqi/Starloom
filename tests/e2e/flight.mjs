@@ -74,12 +74,18 @@ try {
     s.setFlying(true);
     for(let i=0;i<2000&&!s.orbit;i++) {g.state.time+=.05;s.updateBot(.05,0,0,false,1)}
     if(!s.orbit) throw Error('Failed to reach orbit from ground');
-    const speed=s.flightSpeed,alt=s.botAlt;
+    const speed=s.flightSpeed,alt=s.botAlt,charge=g.state.charge;
+    for(let i=0;i<1200;i++){
+      g.state.time+=.05;s.updateBot(.05,0,0);
+      if(s.flightSpeed!==speed || s.botAlt!==alt || s.flightPower!==0 || !s.orbit)
+        throw Error('Unpowered synchronous orbit drifted');
+    }
+    if(g.state.charge!==charge) throw Error('Sync orbit consumed fuel without thrust');
     s.updateBot(.05,0,0,true);
     if(s.flightSpeed<=speed || s.flightPower<=.06) throw Error('No boost');
     for(let i=0;i<100;i++) {g.state.time+=.05;s.updateBot(.05,0,0)}
-    if(!s.orbit || s.botAlt!==alt || s.flightSpeed!==speed || Math.abs(s.flightPower-(.02+.04*speed/22))>1e-8)
-      throw Error('Unstable orbital cruise');
+    if(!s.orbit || s.botAlt!==alt || s.flightSpeed!==speed || s.flightPower!==0)
+      throw Error('Unstable zero-thrust orbital cruise');
     s.updateBot(.1,0,0,false,-1);
     if(s.orbit || s.botAlt>=alt || s.flightPower<=0) throw Error('Orbit descent failed');
     s.restoreFlight(alt,true);
@@ -92,6 +98,8 @@ try {
   await p.waitForFunction(()=>{const s=window.__starloom.stage;return Math.abs(s.botGroup.position.length()-640.32-s.botAlt)<1});
   assert.ok(await p.locator('#btn-burst').isDisabled());
   assert.ok(!/(入轨|离轨|脱轨)/.test(await p.locator('#actions').innerText()));
+  await p.waitForFunction(()=>window.__starloom.stage.jetIntensity<.01);
+  assert.match(await p.locator('#speed').innerText(),/0 kW/);
   await shot('orbit');
   assert.equal(await p.locator('#actions button').count(),5);
   await tap('[data-panel=bag]');
