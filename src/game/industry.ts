@@ -7,15 +7,21 @@ export const materials = {
 export const stages = {
   chemistry: ['流体化工','硅晶与能量矩阵开启油水分离、金属提纯与燃料加工。'],
   precision: ['精密工业','合成钛合金、运算芯片与光学元件，组装深空探测设备。'],
-  fusion: ['聚变动力','分离重氢，制造聚变棒与行星间航行所需的推进器。'],
-  curvature: ['曲率航行','用引力透镜制造曲率芯，解锁星图中的跨星系往返。'],
-  orbital: ['恒星工程','制造运载火箭与集光板，扩建第二层恒星采能壳。'],
+  fusion: ['聚变动力','解锁氘分离，为聚变燃料提供原料。'],
+  curvature: ['曲率航行','解锁干涉仪、奇异凝聚体和星载总线。跨星系往返需另造曲率芯。'],
+  orbital: ['恒星工程','制造桁架与反射薄膜，开启外壳建设。'],
 } as const;
 type Stage=keyof typeof stages;
 function batch(stage:Stage,name:string,time:number,input:Record<string,number>,building:'assembler'|'smelter'|'lab'='assembler'){
   return {stage,name,time,in:input,building};
 }
 export const processes={
+  nanotube:batch('precision','碳纳米管',4,{"carbon":2,"titanium":1}),
+  radiator:batch('precision','散热翼',4,{"ceramic":1,"copper_ingot":2,"carbon":1}),
+  resonator:batch('fusion','谐振腔',6,{"optics":1,"supercoil":1,"ceramic":1}),
+  bus:batch('curvature','星载总线',5,{"processor":1,"fiber":2,"capacitor":1}),
+  cell:batch('orbital','光电薄片',4,{"wafer":1,"fiber":1,"glass":2}),
+  fairing:batch('orbital','整流罩',7,{"nanotube":2,"alloy":1,"radiator":1}),
   titanium:batch('chemistry','钛锭',3,{titanium_ore:2},'smelter'),
   naphtha:batch('chemistry','轻质油',3,{oil:2},'smelter'),
   carbon:batch('chemistry','碳纤维',4,{graphite:2,naphtha:1}),
@@ -44,19 +50,19 @@ export const processes={
   containment:batch('fusion','磁约束环',6,{supercoil:2,capacitor:1}),
   rod:batch('fusion','聚变棒',6,{deuterium:2,alloy:1,containment:1}),
   plasma:batch('fusion','等离子芯',4,{hydrogen:2,capacitor:1}),
-  drive:batch('fusion','聚变引擎',8,{thruster:1,plasma:2,containment:1}),
+  drive:batch('fusion','聚变引擎',8,{"thruster":1,"plasma":2,"containment":1,"radiator":1}),
   interferometer:batch('curvature','干涉仪',5,{fiber:2,optics:1,processor:1}),
   exotic:batch('curvature','奇异凝聚体',6,{plasma:2,diamond:1,supercoil:1},'lab'),
-  lens:batch('curvature','引力透镜',8,{exotic:1,optics:2,containment:1}),
-  warp:batch('curvature','曲率芯',10,{lens:1,processor:1}),
+  lens:batch('curvature','引力透镜',8,{"exotic":1,"resonator":1,"containment":1}),
+  warp:batch('curvature','曲率芯',10,{"lens":1,"phase":1,"processor":1}),
   phase:batch('curvature','相位阵列',6,{interferometer:1,chip:2}),
   green_matrix:batch('curvature','时空矩阵',8,{lens:1,phase:1},'lab'),
-  truss:batch('orbital','碳钛桁架',4,{carbon:2,alloy:1}),
+  truss:batch('orbital','碳钛桁架',4,{"nanotube":2,"alloy":1}),
   anchor:batch('orbital','轨道锚',5,{truss:2,containment:1}),
-  node:batch('orbital','控制节点',6,{anchor:1,phase:1,processor:1}),
+  node:batch('orbital','控制节点',6,{"anchor":1,"phase":1,"bus":1}),
   membrane:batch('orbital','反射薄膜',3,{solar_sail:2,fiber:1}),
-  panel:batch('orbital','集光板',6,{membrane:1,truss:1,chip:1}),
-  rocket:batch('orbital','运载火箭',10,{node:1,drive:1,rod:2}),
+  panel:batch('orbital','集光板',6,{"membrane":1,"truss":1,"cell":2}),
+  rocket:batch('orbital','运载火箭',10,{"node":1,"drive":1,"rod":2,"fairing":1}),
 };
 export type Product=keyof typeof processes;
 export type ExtraItem=Product|keyof typeof materials;

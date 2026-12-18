@@ -1,3 +1,4 @@
+import {upgradeTech} from './game/data';
 import {explored} from './game/expedition';
 import {researchView,patchResearch} from './technology';
 import {industryPanel,fuelPanel,survey} from './survey';
@@ -610,10 +611,10 @@ export class UI {
     const tierTools=(tier:number|undefined,action:string,id?:number)=>{
       const current=tier??1;
       if(current>=3)return '<span class="tag">III 级 · 已达上限</span>';
-      const next=current+1,tech=next===2?'industrial_2':'industrial_3',cost=INDUSTRY_UPGRADE_COST[next as 2|3];
-      const ready=state.done.includes(tech as any);
+      const next=current+1,tech=upgradeTech(id!==undefined||t.type==='belt',next),cost=INDUSTRY_UPGRADE_COST[next as 2|3];
+      const ready=state.done.includes(tech);
       const price=Object.entries(cost).map(([k,n])=>ITEMS[k as ItemId].name+' ×'+n).join(' · ');
-      return '<button class="btn '+(ready?'good':'locked')+'" data-action="'+action+'"'+(id===undefined?'':' data-id="'+id+'"')+' '+(ready?'':'disabled')+' title="'+price+'">升级至 '+(next===2?'II':'III')+' 级 · '+price+'</button>';
+      return '<button class="btn '+(ready?'good':'locked')+'" data-action="'+action+'"'+(id===undefined?'':' data-id="'+id+'"')+' '+(ready?'':'disabled')+' title="'+price+'">升级至 '+(next===2?'II':'III')+' 级 · '+(ready?price:'需'+TECHS.find(v=>v.id===tech)!.name)+'</button>';
     };
     let html = '';
     // dynamic fields are marked with data-dyn and updated in place (avoids rebuilding buttons every 0.2 s)
@@ -811,7 +812,7 @@ export class UI {
     el?.scrollIntoView({block:'center'}); el?.classList.add('focus-kit');
   }
   private bagHtml(state: GameState, info: UIInfo): string {
-    const catalog=[...Object.entries(equipment).map(([id,d])=>({id,name:d.name,in:d.cost,time:['belt','sorter'].includes(id)?.45:1.5})),...HAND_RECIPES];
+    const catalog=[...Object.entries(equipment).map(([id,d])=>({id,name:d.name,in:d.cost,time:['belt','sorter'].includes(id)?.45:1.5})),...HAND_RECIPES.filter(r=>!Object.hasOwn(INDUSTRY_RECIPE_TIER,r.id))];
     const recipes=catalog.map(r=>{
       const id=r.id;
       const ok=isKit(id)?id==='sorter'||unlocked(state).buildings.has(id):handcraftInfo(state,id as ItemId)?.unlocked;

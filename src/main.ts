@@ -1,6 +1,6 @@
 import {pitch,snapColumn} from './game/rings';
 import {MineralHUD} from './mineralHUD';
-import {flightTier} from './game/data';
+import {flightTier,walkSpeed} from './game/data';
 import { goal,burn,refuel,fuelMJ,deliver,dispatch,scout } from './game/expedition';
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
@@ -192,7 +192,7 @@ async function boot() {
   }
   function flightTierNow() {return flightTier(state.done);}
   function canBoost() {return stage.botFlying && flightTierNow()>0 && (boosting||joystick.boostHeld);}
-  function syncFlightTier() { stage.setFlightTier(flightTierNow()); }
+  function syncFlightTier() { stage.setFlightTier(flightTierNow());stage.walkSpeed=walkSpeed(state.done); }
 
   function clampSelection() {
     if (selected && !state.tiles[selected.x + ',' + selected.y]) selected = null;

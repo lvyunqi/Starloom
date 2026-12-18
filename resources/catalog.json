@@ -1,5 +1,11 @@
 {
   "items": {
+    "nanotube": {"name":"碳纳米管","color":"#7ab6ff","kind":"part","desc":"恒星工程中间件"},
+    "radiator": {"name":"散热翼","color":"#7ab6ff","kind":"part","desc":"恒星工程中间件"},
+    "resonator": {"name":"谐振腔","color":"#ffaa70","kind":"part","desc":"恒星工程中间件"},
+    "bus": {"name":"星载总线","color":"#bda2ff","kind":"part","desc":"恒星工程中间件"},
+    "cell": {"name":"光电薄片","color":"#ffda91","kind":"part","desc":"恒星工程中间件"},
+    "fairing": {"name":"整流罩","color":"#ffda91","kind":"part","desc":"恒星工程中间件"},
     "titanium_ore": {"name":"钛矿","color":"#c6b8fd","kind":"ore","desc":"行星资源"},
     "oil": {"name":"原油","color":"#ab88de","kind":"ore","desc":"行星资源"},
     "water": {"name":"水","color":"#65d6fa","kind":"ore","desc":"行星资源"},
@@ -63,6 +69,12 @@
     "purple_matrix": {"name":"信息矩阵","color":"#c68bff","kind":"matrix","desc":"紫色的科技矩阵。"}
   },
   "recipes": {
+    "nanotube": {"stage":"precision","name":"碳纳米管","time":4,"in":{"carbon":2,"titanium":1},"building":"assembler","out":{"nanotube":1}},
+    "radiator": {"stage":"precision","name":"散热翼","time":4,"in":{"ceramic":1,"copper_ingot":2,"carbon":1},"building":"assembler","out":{"radiator":1}},
+    "resonator": {"stage":"fusion","name":"谐振腔","time":6,"in":{"optics":1,"supercoil":1,"ceramic":1},"building":"assembler","out":{"resonator":1}},
+    "bus": {"stage":"curvature","name":"星载总线","time":5,"in":{"processor":1,"fiber":2,"capacitor":1},"building":"assembler","out":{"bus":1}},
+    "cell": {"stage":"orbital","name":"光电薄片","time":4,"in":{"wafer":1,"fiber":1,"glass":2},"building":"assembler","out":{"cell":1}},
+    "fairing": {"stage":"orbital","name":"整流罩","time":7,"in":{"nanotube":2,"alloy":1,"radiator":1},"building":"assembler","out":{"fairing":1}},
     "smelt_iron": {"name":"铁锭","building":"smelter","time":2,"in":{"iron_ore":1},"out":{"iron_ingot":1}},
     "smelt_copper": {"name":"铜锭","building":"smelter","time":2,"in":{"copper_ore":1},"out":{"copper_ingot":1}},
     "smelt_magnet": {"name":"磁铁","building":"smelter","time":2.4,"in":{"iron_ore":2},"out":{"magnet":1}},
@@ -104,18 +116,18 @@
     "containment": {"stage":"fusion","name":"磁约束环","time":6,"in":{"supercoil":2,"capacitor":1},"building":"assembler","out":{"containment":1}},
     "rod": {"stage":"fusion","name":"聚变棒","time":6,"in":{"deuterium":2,"alloy":1,"containment":1},"building":"assembler","out":{"rod":1}},
     "plasma": {"stage":"fusion","name":"等离子芯","time":4,"in":{"hydrogen":2,"capacitor":1},"building":"assembler","out":{"plasma":1}},
-    "drive": {"stage":"fusion","name":"聚变引擎","time":8,"in":{"thruster":1,"plasma":2,"containment":1},"building":"assembler","out":{"drive":1}},
+    "drive": {"stage":"fusion","name":"聚变引擎","time":8,"in":{"thruster":1,"plasma":2,"containment":1,"radiator":1},"building":"assembler","out":{"drive":1}},
     "interferometer": {"stage":"curvature","name":"干涉仪","time":5,"in":{"fiber":2,"optics":1,"processor":1},"building":"assembler","out":{"interferometer":1}},
     "exotic": {"stage":"curvature","name":"奇异凝聚体","time":6,"in":{"plasma":2,"diamond":1,"supercoil":1},"building":"lab","out":{"exotic":1}},
-    "lens": {"stage":"curvature","name":"引力透镜","time":8,"in":{"exotic":1,"optics":2,"containment":1},"building":"assembler","out":{"lens":1}},
-    "warp": {"stage":"curvature","name":"曲率芯","time":10,"in":{"lens":1,"processor":1},"building":"assembler","out":{"warp":1}},
+    "lens": {"stage":"curvature","name":"引力透镜","time":8,"in":{"exotic":1,"resonator":1,"containment":1},"building":"assembler","out":{"lens":1}},
+    "warp": {"stage":"curvature","name":"曲率芯","time":10,"in":{"lens":1,"phase":1,"processor":1},"building":"assembler","out":{"warp":1}},
     "phase": {"stage":"curvature","name":"相位阵列","time":6,"in":{"interferometer":1,"chip":2},"building":"assembler","out":{"phase":1}},
     "green_matrix": {"stage":"curvature","name":"时空矩阵","time":8,"in":{"lens":1,"phase":1},"building":"lab","out":{"green_matrix":1}},
-    "truss": {"stage":"orbital","name":"碳钛桁架","time":4,"in":{"carbon":2,"alloy":1},"building":"assembler","out":{"truss":1}},
+    "truss": {"stage":"orbital","name":"碳钛桁架","time":4,"in":{"nanotube":2,"alloy":1},"building":"assembler","out":{"truss":1}},
     "anchor": {"stage":"orbital","name":"轨道锚","time":5,"in":{"truss":2,"containment":1},"building":"assembler","out":{"anchor":1}},
-    "node": {"stage":"orbital","name":"控制节点","time":6,"in":{"anchor":1,"phase":1,"processor":1},"building":"assembler","out":{"node":1}},
+    "node": {"stage":"orbital","name":"控制节点","time":6,"in":{"anchor":1,"phase":1,"bus":1},"building":"assembler","out":{"node":1}},
     "membrane": {"stage":"orbital","name":"反射薄膜","time":3,"in":{"solar_sail":2,"fiber":1},"building":"assembler","out":{"membrane":1}},
-    "panel": {"stage":"orbital","name":"集光板","time":6,"in":{"membrane":1,"truss":1,"chip":1},"building":"assembler","out":{"panel":1}},
-    "rocket": {"stage":"orbital","name":"运载火箭","time":10,"in":{"node":1,"drive":1,"rod":2},"building":"assembler","out":{"rocket":1}}
+    "panel": {"stage":"orbital","name":"集光板","time":6,"in":{"membrane":1,"truss":1,"cell":2},"building":"assembler","out":{"panel":1}},
+    "rocket": {"stage":"orbital","name":"运载火箭","time":10,"in":{"node":1,"drive":1,"rod":2,"fairing":1},"building":"assembler","out":{"rocket":1}}
   }
 }

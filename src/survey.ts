@@ -1,4 +1,4 @@
-import {BUILDINGS,ITEMS,RECIPES,SAIL_GOAL,TECHS} from './game/data';
+import {BUILDINGS,ITEMS,RECIPES,SAIL_GOAL,TECHS,INDUSTRY_RECIPE_TIER,INDUSTRY_RATE,INDUSTRY_POWER} from './game/data';
 import {explored,scoutPlan,cargoLimit,distanceAU,fuelMJ,flightProfile,goal,requirements,route} from './game/expedition';
 import type {GameState,Inventory,ItemId,RecipeId} from './game/types';
 import {hasWater,type Galaxy} from './game/galaxy';
@@ -26,12 +26,15 @@ export function fuelPanel(s:GameState) {
 export function industryPanel(s:GameState){
   const rockets=s.project?.rockets??0,panels=s.project?.panels??0;
   const pending={solar_sail:Math.max(0,SAIL_GOAL-s.dyson.sails),rocket:goal.rockets-rockets,panel:goal.panels-panels};
+  const bill=requirements(pending);
   const rows=Object.entries(RECIPES).map(([key,r])=>{
     const tech=TECHS.find(t=>t.unlocks.recipes?.includes(key as RecipeId));
+    const tier=INDUSTRY_RECIPE_TIER[key as RecipeId]??1;
+    const seconds=r.time/INDUSTRY_RATE[tier];
     const id=Object.keys(r.out)[0] as ItemId;
-    return `<details class="formula"><summary><b>${sku(id)}</b><small>${tech?(s.done.includes(tech.id)?'✓ ':'')+tech.name:BUILDINGS[r.building].name}</small><strong>${num(60/r.time)}/分</strong></summary>
-      <p>${BUILDINGS[r.building].name} · ${r.time} 秒 / 件 · ${BUILDINGS[r.building].power} kW</p>
-      <div class="materials">${line(r.in)}</div><p>每分钟满速供料</p><div class="materials">${line(Object.fromEntries(Object.entries(r.in).map(([k,n])=>[k,60*n/r.time])))}</div>
+    return `<details class="formula"><summary><b>${sku(id)}</b><small>${tech?(s.done.includes(tech.id)?'✓ ':'')+tech.name:BUILDINGS[r.building].name}</small><strong>${num(60/seconds)}/分</strong></summary>
+      <p>${BUILDINGS[r.building].name} · ${['','I','II','III'][tier]} 级 · ${+seconds.toFixed(2)} 秒 / 件 · ${Math.round(BUILDINGS[r.building].power*INDUSTRY_POWER[tier])} kW</p>
+      <div class="materials">${line(r.in)}</div><p>每分钟满速供料</p><div class="materials">${line(Object.fromEntries(Object.entries(r.in).map(([k,n])=>[k,60*n/seconds])))}</div>
       <p>单件折算原矿</p><div class="materials">${line(requirements({[id]:1}).raw)}</div></details>`;
   }).join('');
   return sheet('工程图谱',`<div class="project">
@@ -39,9 +42,10 @@ export function industryPanel(s:GameState){
     <p>首层帆 ${Math.min(s.dyson.sails,100)} / 100　火箭 ${rockets} / 40　集光板 ${panels} / 240</p>
     <p>首层完工并研究恒星工程后，每枚火箭可部署 6 块集光板。</p>
     <button class="btn primary" data-action="deliver" ${s.dyson.sails<100||!s.done.includes('orbital')||panels===goal.panels?'disabled':''}>交付背包物资 · 火箭 ${s.inv.rocket??0} / 集光板 ${s.inv.panel??0}</button>
+    <p>待建部分共需太阳帆 ${bill.totals.solar_sail??0} 枚 · 碳钛桁架 ${bill.totals.truss??0} 件 · 光电薄片 ${bill.totals.cell??0} 件</p>
     <p>待建部分折算原矿 · 未扣库存，不含科研及设备</p>
-    <div class="materials">${line(requirements(pending).raw)||'交付完成'}</div></div>
-    <h3>自动化配方 · ${Object.keys(RECIPES).length}</h3><input class="formula-search" type="search" placeholder="按产物、原料或科技搜索" aria-label="筛选配方">${rows}`);
+    <div class="materials">${line(bill.raw)||'交付完成'}</div></div>
+    <h3>自动化配方 · ${Object.keys(RECIPES).length}　按最低设备等级满电计算</h3><input class="formula-search" type="search" placeholder="按产物、原料或科技搜索" aria-label="筛选配方">${rows}`);
 }
 
 export function survey(g:Galaxy,i:number,j:number,state?:GameState) {

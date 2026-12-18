@@ -144,11 +144,12 @@ describe('stellar engineering',()=>{
       s.done.push(t.id);
     }
     learn();
-    expect(unlocked(s).recipes.size).toBe(54);
+    expect(unlocked(s).recipes.size).toBe(60);
     for(const id of Object.keys(ITEMS)) expect(have.has(id),id).toBe(true);
     const bill=requirements({solar_sail:100,rocket:40,panel:240});
-    expect(bill.raw).toEqual({iron_ore:9260,copper_ore:3940,stone:6400,coal:5280,oil:5040,titanium_ore:2400,water:2160});
-    expect(bill.times).toEqual({smelter:53984,assembler:29456,lab:0});
+    expect(bill.totals).toMatchObject({solar_sail:580,truss:320,cell:480,radiator:80});
+    expect(bill.raw).toEqual({iron_ore:8420,copper_ore:3460,stone:12320,coal:9800,oil:8720,titanium_ore:4000,water:2440});
+    expect(bill.times).toEqual({smelter:71336,assembler:41576,lab:0});
     for(const [k,v] of Object.entries(bill.raw)) if(k!=='water') expect(initialStock(123,1)[k as ItemId]).toBeGreaterThan(v);
     expect(requirements({panel:0}).raw).toEqual({});
   });

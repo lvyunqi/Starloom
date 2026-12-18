@@ -61,6 +61,12 @@ export const corona = solarLight + `
 `;
 
 export const worldSurface = noise + `
+  // Two neighbouring slices of a continuous 3D lattice, sampled on the unit sphere.
+  float field(vec3 v) {
+    vec2 xy=v.xy+floor(v.z)*vec2(37.,17.);
+    float t=fract(v.z);
+    return mix(noise2(xy),noise2(xy+vec2(37.,17.)),t*t*(3.-2.*t));
+  }
   uniform float time, kind, opacity;
   uniform vec3 sun;
   varying vec3 surface, eye;
@@ -68,9 +74,9 @@ export const worldSurface = noise + `
   void main(){
     vec3 n=normalize(eye);
     float rim=1.-max(0.,n.z);
-    float day=dot(normalize(surface),normalize(sun));
-    vec2 p=surface.xy+surface.z*vec2(.4,.24);
-    float grain=noise2(p*33.)*.55+noise2(p*89.)*.45;
+    vec3 p=normalize(surface);
+    float day=dot(p,normalize(sun));
+    float grain=field(p*33.)*.55+field(p*89.)*.45;
     vec3 air=vec3(.24,.72,1.);
     vec3 base;
     if(kind<.5){
@@ -78,20 +84,20 @@ export const worldSurface = noise + `
       vec3 land=mix(vec3(.68,.68,.39),vec3(.13,.44,.24),smoothstep(.0,.1,altitude));
       base=mix(sea,land,smoothstep(-.015,.01,altitude))*(.72+.55*grain);
       base=mix(base,vec3(.87,.96,1.),smoothstep(.91,.99,abs(surface.y)+grain*.04));
-      vec2 wind=p*5.+vec2(time*.042,0.);
-      float clouds=noise2(wind)*.53+noise2(wind*3.+grain*.5)*.27+grain*.2;
-      base=mix(base,vec3(.95,.98,1.),smoothstep(.5,.77,clouds)*.84);
-      base+=vec3(.82,.93,1.)*pow(max(0.,dot(normalize(surface),normalize(sun+normalize(surface)))),38.)*.45;
+      vec3 wind=p*5.+vec3(time*.026,0.,0.);
+      float cloud=field(wind)*.48+field(wind*2.8+grain*.6)*.32+grain*.2;
+      base=mix(base,vec3(.9,.95,1.),smoothstep(.54,.78,cloud)*.82);
+      base+=vec3(.72,.88,1.)*pow(max(day,0.),24.)*.25*(1.-smoothstep(-.06,.01,altitude));
     }else if(kind<1.5){
       air=vec3(1.,.26,.04);
       base=mix(vec3(.37,.09,.04),vec3(1.,.54,.06),grain);
     }else{
       air=vec3(1.,.7,.36);
-      float band=sin(surface.y*38.+noise2(p*4.+time*.04)*3.);
+      float band=sin(surface.y*38.+field(p*4.+time*.04)*3.);
       base=mix(vec3(.68,.32,.18),vec3(1.,.85,.62),.52+.32*band+.14*grain);
     }
     if(kind>2.5) {
-      float rock=noise2(p*5.)*.66+.34*grain;
+      float rock=field(p*5.)*.66+.34*grain;
       air=vec3(.31,.73,.94);
       if(kind<3.5) base=mix(vec3(.012,.1,.28),vec3(.07,.69,.73),rock);
       else if(kind<4.5) base=mix(vec3(.02,.29,.53),vec3(.23,.58,.24),smoothstep(.39,.47,rock));
@@ -101,8 +107,12 @@ export const worldSurface = noise + `
         base=(kind<6.5?vec3(.92,.61,.32):vec3(.56,.49,.45))*(.44+rock);
       }
     }
-    vec3 light=base*(.035+1.08*smoothstep(-.08,.7,day));
-    light+=air*(.18*rim+.85*pow(rim,3.))*smoothstep(-.2,.45,day);
+    float daylight=smoothstep(-.12,.10,day);
+    float diffuse=daylight*(.31+.73*sqrt(max(0.,day)));
+    vec3 light=base*(vec3(.041,.059,.095)+diffuse);
+    float dusk=1.-smoothstep(0.,.22,abs(day));
+    light+=dusk*vec3(.10,.046,.022)*(.5+rim);
+    light+=air*(.12*rim+.74*pow(rim,3.))*smoothstep(-.25,.32,day);
     gl_FragColor=vec4(light,opacity);
   }
 `;
