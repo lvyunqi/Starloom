@@ -72,7 +72,10 @@ export function validateEnvelope(raw: unknown): ValidationResult {
       (sys.starMass!==undefined&&(typeof sys.starMass!=='number'||!Number.isFinite(sys.starMass)||sys.starMass<=0))||
       (sys.starRadius!==undefined&&(typeof sys.starRadius!=='number'||!Number.isFinite(sys.starRadius)||sys.starRadius<=0))||
       !Array.isArray(sys.planets)||sys.planets.some(p=>!isObj(p)||typeof p.name!=='string'||typeof p.type!=='string'||typeof p.orbit!=='number'||
-        (p.orbitAU!==undefined&&(typeof p.orbitAU!=='number'||!Number.isFinite(p.orbitAU)||p.orbitAU<=0))||(p.radius!==undefined&&(typeof p.radius!=='number'||!Number.isFinite(p.radius)||p.radius<=0))||typeof p.ecology!=='string'||!isObj(p.resources)||
+        (p.orbitAU!==undefined&&(typeof p.orbitAU!=='number'||!Number.isFinite(p.orbitAU)||p.orbitAU<=0))||(p.radius!==undefined&&(typeof p.radius!=='number'||!Number.isFinite(p.radius)||p.radius<=0))||
+        (p.phase!==undefined&&(typeof p.phase!=='number'||!Number.isFinite(p.phase)))||
+        (p.axialTilt!==undefined&&(typeof p.axialTilt!=='number'||!Number.isFinite(p.axialTilt)||p.axialTilt<0||p.axialTilt>Math.PI))||
+        (p.rotationHours!==undefined&&(typeof p.rotationHours!=='number'||!Number.isFinite(p.rotationHours)||p.rotationHours<=0))||typeof p.ecology!=='string'||!isObj(p.resources)||
         Object.entries(p.resources).some(([id,n])=>!Object.hasOwn(ITEMS,id)||typeof n!=='number'||!Number.isSafeInteger(n)||n<0)))) return {ok:false,reason:'星图储量无效'};
   }
   if(g.project!==undefined && (!isObj(g.project)||typeof g.project.rockets!=='number'||typeof g.project.panels!=='number'||

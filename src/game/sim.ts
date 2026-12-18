@@ -32,7 +32,7 @@ import { beltRun,downstream,paths,remainingLanes } from './logistics';
 import { BAG,bag,bins,canReturn,fits,receiving,work } from './inventory';
 import { machineStatus, record, startWindow } from './production.js';
 import { migrateGeology, generateMap } from './mapgen.js';
-import { generateGalaxy, type WorldSettings } from './galaxy.js';
+import { generateGalaxy, upgradeGalaxy, type WorldSettings } from './galaxy.js';
 export { generateMap } from './mapgen.js';
 import type {
   BeltTile,
@@ -85,6 +85,7 @@ export function getMap(state: GameState): GeneratedMap {
     const factor=Math.min(3,Math.max(.25,settings?.resourceMultiplier??1));
     const galaxy=generateGalaxy(state.seed, settings);
     if(!state.galaxy?.systems?.[0]?.planets?.[0]) state.galaxy=galaxy;
+    else state.galaxy=upgradeGalaxy(state.galaxy, galaxy);
     if(!state.geology) {
       state.geology=migrateGeology(state);
       // Old saves contain indicative survey figures only. Keep star positions.

@@ -24,6 +24,10 @@ export interface PlanetSeed {
   water: number;
   ecology: string;
   resources: Partial<Record<ItemId | 'water', number>>;
+  /** Seeded presentation and rotation details. Older saves may omit these. */
+  phase?: number;
+  axialTilt?: number;
+  rotationHours?: number;
 }
 
 export interface StarSystem {
@@ -101,11 +105,12 @@ function planet(seed: number, systemIndex: number, planetIndex: number, type: Pl
   const radiusRange: Record<PlanetType, [number, number]> = {
     // The home system is authored below, while remote systems use these
     // seeded ranges to keep gas worlds visibly larger than rocky worlds.
-    starter: [1.12, 1.12], lava: [.72, 1.14], gas_giant: [4.2, 8.6], ocean: [.9, 1.45],
+    starter: [1.04, 1.42], lava: [.72, 1.14], gas_giant: [4.2, 8.6], ocean: [.9, 1.45],
     desert: [.72, 1.28], forest: [.92, 1.5], ice: [.68, 1.2], barren: [.55, 1.1],
   };
   const [rMin,rMax]=radiusRange[type];
   const radius=Math.round(num(seed,index,rMin,rMax)*100)/100;
+  const tidal = type==='lava';
   return {
     id: `s${systemIndex}-p${planetIndex}`,
     name,
@@ -113,6 +118,9 @@ function planet(seed: number, systemIndex: number, planetIndex: number, type: Pl
     orbit: planetIndex + 1,
     orbitAU: type==='gas_giant' ? Math.round(num(seed,index+91,5.2,14.5)*100)/100 : Math.round(num(seed,index+91,.45,3.8)*100)/100,
     radius,
+    phase: Math.round(num(seed,index+121,-Math.PI,Math.PI)*1000)/1000,
+    axialTilt: tidal ? 0 : Math.round(num(seed,index+131,.05,.42)*1000)/1000,
+    rotationHours: tidal ? undefined : Math.round(num(seed,index+141,type==='gas_giant'?8:18,type==='gas_giant'?15:type==='starter'?29:42)*100)/100,
     hasLife: life,
     water: type==='ocean'?1:type==='starter'?({varied:.32,abundant:.46,frontier:.17})[settings.ecology]:type==='forest'?.56:0,
     ecology,
@@ -155,15 +163,16 @@ export function generateGalaxy(seed = 20261216, settings: Partial<WorldSettings>
   const systems: StarSystem[] = [];
   const home: StarSystem = {
     id: 'home', name: '启明星系', starType: 'yellow', position: { x: 0, y: 0, z: 0 },
-    positionAU: { x: 0, y: 0, z: 0 }, starMass: 1, starRadius: 1, planets: [
+    positionAU: { x: 0, y: 0, z: 0 },
+    starMass: Math.round(num(seed, 501, .86, 1.16)*100)/100,
+    starRadius: Math.round(num(seed, 502, .86, 1.2)*100)/100, planets: [
       planet(seed, 0, 0, 'starter', world, '启明'),
       planet(seed, 0, 1, 'lava', world, '烬海'),
       planet(seed, 0, 2, 'gas_giant', world, '穹气'),
       planet(seed, 0, 3, 'ice', world, '霜冥'),
     ],
   };
-  // Authored home orbits and sizes remain identical across seeds.
-  // The authored home topology is stable, while the seed still changes the exact orbital spacing.
+  // The home topology is stable. Spacing, star properties and planetary details are seeded.
   const homeOrbits=[1,.42,5.2,12.8];
   home.planets.forEach((p,i)=>{p.orbitAU=Math.round(homeOrbits[i]*num(seed,520+i,.94,1.06)*100)/100;});
   systems.push(home);
@@ -195,5 +204,29 @@ export function generateGalaxy(seed = 20261216, settings: Partial<WorldSettings>
     positionAU: { x: holePosition.x*auScale, y: holePosition.y*auScale, z: holePosition.z*auScale },
     starMass: Math.round(num(seed, 1700, 8, 32)*100)/100, starRadius: .04, planets: [] });
   return { seed, systems, blackHoleId: 'black-hole', homeSystemId: 'home' };
+}
+
+/** Bring a pre-1.20 save up to the current seeded home-system topology.
+ * Existing depletion and visited state stay untouched. */
+export function upgradeGalaxy(existing: Galaxy, generated: Galaxy): Galaxy {
+  const home = existing.systems.find(s => s.id === generated.homeSystemId) ?? existing.systems[0];
+  const generatedHome = generated.systems.find(s => s.id === generated.homeSystemId)!;
+  if (!home) return generated;
+  if (!existing.systems.includes(home)) existing.systems.unshift(home);
+  for (let i = 0; i < generatedHome.planets.length; i++) {
+    const source = generatedHome.planets[i];
+    const current = home.planets[i];
+    if (!current) {
+      home.planets.push(structuredClone(source));
+      continue;
+    }
+    // Optional seeded fields were introduced after the first save format.
+    if (current.phase === undefined) current.phase = source.phase;
+    if (current.axialTilt === undefined) current.axialTilt = source.axialTilt;
+    if (current.rotationHours === undefined) current.rotationHours = source.rotationHours;
+  }
+  if (home.starMass === undefined) home.starMass = generatedHome.starMass;
+  if (home.starRadius === undefined) home.starRadius = generatedHome.starRadius;
+  return existing;
 }
 
