@@ -6,7 +6,7 @@
 
 - 在线试玩：<https://lvyunqi.github.io/Starloom/>（手机请横屏）
 - Android 安装包：<https://lvyunqi.github.io/Starloom/starloom.apk>
-- 当前版本：1.28
+- 当前版本：1.29
 - 架构说明：[ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## 关于

@@ -160,6 +160,15 @@ describe('synchronous flight',()=>{
   it('balances gravity and centripetal acceleration for different seeds',()=>{
     const a=newGame(47),b=newGame(111);
     expect(orbitalProfile(a).period).not.toBe(orbitalProfile(b).period);
+    for(const hours of [18,20,24,27,29]){
+      const game=newGame(2468);
+      game.galaxy!.systems[0].planets[0].rotationHours=hours;
+      const profile=orbitalProfile(game);
+      expect(profile.altitude).toBeGreaterThan(0);
+      expect(profile.altitude).toBeLessThan(600);
+      expect(profile.period).toBeCloseTo(25*hours,8);
+      expect(profile.speed**2/profile.radius).toBeCloseTo(gravity(profile.altitude),9);
+    }
     for(const s of [a,b]){
       const profile=orbitalProfile(s);
       expect(profile.period).toBeCloseTo(25*s.galaxy!.systems[0].planets[0].rotationHours!);
