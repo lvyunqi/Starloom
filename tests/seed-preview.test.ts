@@ -14,6 +14,12 @@ describe('seed preview home system',()=>{
     expect(a.systems[0].planets.map(p=>p.phase)).not.toEqual(b.systems[0].planets.map(p=>p.phase));
   });
 
+  it('shows seed-specific orbital spacing in the atlas preview',()=>{
+    const a=generateGalaxy(31415),b=generateGalaxy(92653);
+    const layoutA=atlasLayout(a.systems[0]),layoutB=atlasLayout(b.systems[0]);
+    expect(layoutA.bodies.map(body=>body.orbit)).not.toEqual(layoutB.bodies.map(body=>body.orbit));
+  });
+
   it('reserves a readable star disc and non-overlapping orbit lanes without changing AU or planet order',()=>{
     for(let seed=1;seed<=24;seed++){
       for(const system of generateGalaxy(seed).systems){
