@@ -101,12 +101,16 @@ async function boot() {
     stage.cam.yaw = v.yaw; stage.cam.pitch = Math.min(stage.cam.maxPitch, Math.max(stage.cam.minPitch, v.pitch));
     stage.cam.dist = Math.min(stage.cam.maxDist, Math.max(stage.cam.minDist, v.dist));
   };
-  const rebuildTerrain = () => { stage.buildTerrain(getMap(state), state.world?.ecology??'varied'); stage.signature = ''; };
+  const rebuildTerrain = () => {
+    // Restoring an orbit needs the loaded planet's rotation before the first frame.
+    stage.setGround(state);
+    stage.buildTerrain(getMap(state), state.world?.ecology??'varied');
+    stage.signature = '';
+  };
 
   rebuildTerrain();
   syncFlightTier();
   if (outcome.view) { applyView(outcome.view); if (typeof (outcome.view as any).bx === 'number') { stage.setBot((outcome.view as any).bx, (outcome.view as any).by); } else { stage.cam.yaw = 0; } }
-  stage.setGround(state);
 
   // ---------- helpers ----------
   function tileAt(px: number, py: number): { x: number; y: number } | null {
@@ -195,7 +199,7 @@ async function boot() {
       buildMode, beltDir, selected, hoverTile, ghostOk, guide: guideText(), dysonMode: stage.mode === 'dyson',
       lastSavedISO: save.lastSavedISO, storageKind: adapter.kind, showVictory: state.flags.victory,
       saveSlots, saveSlot: save.activeSlot,
-      flight: { escaped:stage.escaped, power: stage.flightPower, vertical: stage.verticalSpeed, orbit: stage.orbit, inserting: stage.enteringOrbit, burst: stage.bursting, flying: stage.botFlying, airborne: stage.isAirborne(), alt:stage.botAlt,speed: stage.flightSpeed, cap: stage.flightCap(), boost: stage.boosting },
+      flight: { escaped:stage.escaped, power: stage.flightPower, vertical: stage.verticalSpeed, orbit: stage.orbit, burst: stage.bursting, flying: stage.botFlying, airborne: stage.isAirborne(), alt:stage.botAlt,speed: stage.flightSpeed, cap: stage.flightCap(), boost: stage.boosting },
       hand: state.hand ? { id: state.hand.recipe, remaining: state.hand.remaining, total: state.hand.total, queue: state.hand.queue } : null,
     };
   }
@@ -449,7 +453,6 @@ async function boot() {
     }
     if(e.code==='KeyR' && buildMode && !bridging && !stack) void onAction('dir-button',String((beltDir+1)%4));
     if(stage.botFlying && !buildMode && !sorting && stage.mode==='planet' && !e.ctrlKey && !e.metaKey) {
-      if(e.code==='KeyO') void onAction('orbit');
       if(e.code==='KeyV') void onAction('burst');
     }
     if (e.code === 'Space' && stage.mode==='planet' && !buildMode && !sorting) { e.preventDefault(); void onAction('fly'); }
@@ -914,11 +917,6 @@ async function boot() {
         ui.closePanel(); ui.toast('已重置，新世界已建立'); break;
       }
       case 'toggle-dyson': setDyson(stage.mode !== 'dyson'); break;
-      case 'orbit':
-        if (stage.orbit) ui.openPanel('bag');
-        else stage.toggleOrbit();
-        refreshUI();
-        break;
       case 'orbit-drop':
       case 'orbit-pick': {
         if (!stage.orbit || !id) break;
@@ -1042,8 +1040,8 @@ async function boot() {
       const wasFree = stage.escaped;
       stage.updateBot(dtReal, steer ? j.x : 0, steer ? j.y : 0, boost, pilot ? controls.lift : 0, hasCell());
       if (stage.escaped && !wasFree) { ui.haptic(); refreshUI(); }
-      if (stage.botFlying && stage.flightPower>0 && !burn(state,dtReal,stage.flightPower,stage.bursting)) {
-        stage.setFlying(false);ui.toast('能源耗尽 · 自动降落','warn');
+      if (stage.isAirborne() && stage.flightPower>0 && !burn(state,dtReal,stage.flightPower,stage.bursting)) {
+        if(stage.botFlying){stage.setFlying(false);ui.toast('能源耗尽 · 自动降落','warn');}
       }
       if (stage.bursting && !state.boostLeft) stage.bursting=false;
       if (stage.landDenied) { stage.landDenied = false; controls.reset(); ui.toast('下方有建筑 · 无法降落', 'warn'); }
