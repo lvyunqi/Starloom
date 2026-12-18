@@ -1,4 +1,4 @@
-# 星茧 Starloom · 架构说明（1.27）
+# 星茧 Starloom · 架构说明（1.28）
 
 > 玩法灵感来自《戴森球计划》，非官方项目。代码主要由 AI 生成，仅供学习参考。
 
@@ -136,7 +136,7 @@
 | `npm run cap:sync` | 构建网页并同步到 Android 工程 |
 | `npm run android:apk` | 本地尝试打包 debug APK（本机需 JDK 21 与 Android SDK） |
 
-版本号维护在两处：`release-notes.txt` 与 `android/app/build.gradle` 的 `versionName`（当前 1.27）；`versionCode` 由工作流用 `GITHUB_RUN_NUMBER` 注入。
+版本号维护在两处：`release-notes.txt` 与 `android/app/build.gradle` 的 `versionName`（当前 1.28）；`versionCode` 由工作流用 `GITHUB_RUN_NUMBER` 注入。
 
 ### 7.1 GitHub Actions
 

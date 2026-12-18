@@ -2,7 +2,7 @@ import {describe,expect,it} from 'vitest';
 import {newGame} from '../src/game/sim';
 import {burn} from '../src/game/expedition';
 import {FLIGHT_TIERS} from '../src/game/data';
-import {ATMOSPHERE_HEIGHT, BURST_FACTOR, baseFlightPower, flightPower, clearsGravity, coastDirection, CRUISE_MW, descentSpeed, flightStep, stopped} from '../src/game/flight';
+import {ATMOSPHERE_HEIGHT, BURST_FACTOR, baseFlightPower, flightPower, orbitalFlightPower, clearsGravity, coastDirection, CRUISE_MW, descentSpeed, flightStep, stopped} from '../src/game/flight';
 import {escapeSpeed, gravity, MAX_PARCELS, orbitalProfile, orbitPoint, parcelDistance, recoverParcel, releaseParcel} from '../src/game/orbit';
 import {makeEnvelope,parseEnvelope,validateEnvelope} from '../src/save/envelope';
 
@@ -98,6 +98,20 @@ describe('powered flight',()=>{
       expect(step.power).toBeCloseTo(baseFlightPower(24,0,false),8);
     }
     expect(v.east).toBeCloseTo(-24,5);
+  });
+
+  it('coasts at synchronous orbital speed without thrust or fuel burn',()=>{
+    const profile=orbitalProfile(newGame());
+    const cruise=profile.speed;
+    for(const speed of [cruise,cruise+8,FLIGHT_TIERS[0].speed]){
+      expect(orbitalFlightPower(false,speed,cruise,.05,0)).toBe(0);
+    }
+    expect(orbitalFlightPower(true,cruise,cruise+.5,.05,0))
+      .toBeCloseTo(flightPower(cruise,cruise+.5,.05,0,true),10);
+    const game=newGame();
+    const charge=game.charge;
+    for(let i=0;i<1200;i++)expect(burn(game,.05,orbitalFlightPower(false,cruise,cruise,.05,0))).toBe(true);
+    expect(game.charge).toBe(charge);
   });
 
   it('keeps speed after release and restores outward flight from save',()=>{

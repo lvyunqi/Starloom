@@ -1,5 +1,5 @@
 import { orbitalProfile, escapeSpeed, orbitPoint, type Orbit } from '../game/orbit';
-import { ATMOSPHERE_HEIGHT, TAKEOFF_HEIGHT, BURST_FACTOR, clearsGravity, coastDirection, baseFlightPower, flightPower, descentSpeed, flightStep, stopped } from '../game/flight';
+import { ATMOSPHERE_HEIGHT, TAKEOFF_HEIGHT, BURST_FACTOR, clearsGravity, coastDirection, baseFlightPower, flightPower, orbitalFlightPower, descentSpeed, flightStep, stopped } from '../game/flight';
 import {FleetView} from './fleet';
 import {pitch,snapColumn} from '../game/rings';
 import {biosphere} from './biome';
@@ -1088,9 +1088,8 @@ export class Stage {
       const tier = FLIGHT_TIERS[this.flightTier];
       const previousSpeed=this.flightSpeed;
       const impulse=tier.speed*.56*dt;
-      this.flightSpeed=boost ? Math.min(tier.speed,previousSpeed+impulse)
-        : Math.max(profile.speed,previousSpeed-impulse);
-      this.flightPower=flightPower(previousSpeed,this.flightSpeed,dt,this.flightTier,true);
+      this.flightSpeed=boost ? Math.min(tier.speed,previousSpeed+impulse) : profile.speed;
+      this.flightPower=orbitalFlightPower(boost,previousSpeed,this.flightSpeed,dt,this.flightTier);
       this.botMoving = false;
       const phase = ((this.ground?.time??0) - this.orbit.epoch) * profile.omega;
       const north = -Math.sin(this.orbit.lat)*Math.sin(phase);
