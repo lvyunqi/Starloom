@@ -20,20 +20,30 @@ export function fuelPanel(s:GameState) {
   const charge=s.charge??60;
   const {capacity:cap,cruise,speed,peak}=flightProfile(s);
   const chambers=s.chambers??Array.from({length:6},()=>null);
+  const fuelChoices=(index:number)=>Object.entries(fuelMJ).filter(([id])=>(s.inv[id as ItemId]??0)>0).map(([id])=>
+    `<button class="mech-choice" data-action="fuel-load-to" data-id="${id}" data-value="${index}">${sku(id as ItemId)}<small>×${num(s.inv[id as ItemId]??0)}</small></button>`).join('');
   const cells=chambers.map((slot,index)=>slot?
-    `<button class="fuel-row" data-action="fuel-unload" data-id="${index}" title="取出该燃料格">${sku(slot.id)}<span>燃烧舱 ${slot.count} / 99</span><b>取出</b></button>`:
-    `<div class="fuel-row empty"><span>燃烧舱 ${index+1}</span><span>空槽 · 可装入一种燃料</span></div>`).join('');
-  const fuels=Object.entries(fuelMJ).map(([key,value])=>{
-    const id=key as ItemId,n=s.inv[id]??0;
-    return `<div class="fuel-row">${sku(id)}<span>背包 ${n} · ${num(value)} MJ/件</span><button data-action="fuel-load" data-id="${key}" data-value="1" ${!n?'disabled':''}>+1</button><button data-action="fuel-load" data-id="${key}" data-value="99" ${!n?'disabled':''}>装入</button></div>`;
-  }).join('');
-  const burst=s.burstCell?`${sku(s.burstCell)} · ${s.burstCount??0} / 50 · ${num(s.boostLeft??0)} 秒${s.boostLeft?' · 正在燃烧':''}`:'空 · 解锁并制造矢量加速芯后装入';
-  return sheet('机甲状态与能源',`<h3>能源 ${num(charge)} / ${cap} MJ</h3><div class="bar"><i style="width:${Math.min(100,charge/cap*100)}%"></i></div>
-    <p>巡航 ${cruise} m/s · 最高 ${speed} m/s · 常规耗能 1 MJ/s · 峰值 ${peak} MJ/s<br>日照区太阳能额定回充 ${MECH_SOLAR_RECHARGE_MJ_PER_SECOND} MJ/s${s.core?` · 当前燃烧 ${sku(s.core.id)} · 剩余 ${num(s.core.mj)} MJ`:''}</p>
-    <h3>燃烧舱　${chambers.filter(Boolean).length} / 6 格</h3><p>每格单一燃料，最多 99 件。机甲能源不足时依次消耗燃烧舱燃料。</p>${cells}
-    <h3>速率飞行燃料　1 格</h3><div class="fuel-row">${burst}<button data-action="fuel-boost-unload" ${!s.burstCell?'disabled':''}>取出</button></div>
-    ${Object.entries(ITEMS).filter(([,item])=>!!item.boost).map(([id,item])=>`<div class="fuel-row">${sku(id as ItemId)}<span>${item.desc} · 背包 ${s.inv[id as ItemId]??0}</span><button data-action="fuel-boost-load" data-id="${id}" ${!s.inv[id as ItemId]?'disabled':''}>装入</button></div>`).join('')}
-    <h3>背包燃料</h3>${fuels}`);
+    `<button class="mech-slot occupied" data-action="fuel-unload" data-id="${index}" title="卸下燃料"><span class="slot-index">${String(index+1).padStart(2,'0')}</span>${itemIcon(slot.id)}<b>${slot.count}<small> / 99</small></b><span class="slot-name">${ITEMS[slot.id].name}</span></button>`:
+    fuelChoices(index)?`<details class="mech-slot-picker"><summary class="mech-slot empty"><span class="slot-index">${String(index+1).padStart(2,'0')}</span><span class="slot-plus">＋</span><span class="slot-name">空燃料格</span></summary><div class="mech-choice-list">${fuelChoices(index)}</div></details>`:
+    `<div class="mech-slot empty"><span class="slot-index">${String(index+1).padStart(2,'0')}</span><span class="slot-plus">＋</span><span class="slot-name">空燃料格</span></div>`).join('');
+  const boostChoices=Object.entries(ITEMS).filter(([id,item])=>!!item.boost&&(s.inv[id as ItemId]??0)>0).map(([id])=>
+    `<button class="mech-choice" data-action="fuel-boost-load" data-id="${id}">${sku(id as ItemId)}<small>×${num(s.inv[id as ItemId]??0)}</small></button>`).join('');
+  const boost=s.burstCell?
+    `<button class="mech-slot occupied" data-action="fuel-boost-unload" title="卸下速率燃料"><span class="slot-index">01</span>${itemIcon(s.burstCell)}<b>${s.burstCount??0}<small> / 50</small></b><span class="slot-name">${ITEMS[s.burstCell].name}</span></button>`:
+    boostChoices?`<details class="mech-slot-picker"><summary class="mech-slot empty"><span class="slot-index">01</span><span class="slot-plus">＋</span><span class="slot-name">速率燃料</span></summary><div class="mech-choice-list">${boostChoices}</div></details>`:
+    `<div class="mech-slot empty"><span class="slot-index">01</span><span class="slot-plus">＋</span><span class="slot-name">速率燃料</span></div>`;
+  const energyPct=Math.min(100,charge/cap*100);
+  const status=s.core?`燃烧核心 · ${ITEMS[s.core.id].name} · ${num(s.core.mj)} MJ`:charge<cap?'太阳能回充':'待机';
+  return `<div class="sheet character-sheet"><div class="sheet-head"><h2>工程师档案</h2><button class="x" data-action="close-panel" aria-label="关闭">×</button></div>
+    <div class="mech-layout"><aside class="mech-profile"><div class="mech-avatar" aria-hidden="true"><span></span><i></i><b></b></div>
+      <div class="mech-identity"><strong>工程机甲</strong><small>行星作业单元 · Mk-I</small></div>
+      <div class="mech-metrics"><div><small>巡航速度</small><b>${cruise} m/s</b></div><div><small>最高速度</small><b>${speed} m/s</b></div>
+        <div><small>常规功耗</small><b>1 MJ/s</b></div><div><small>峰值功耗</small><b>${peak} MJ/s</b></div></div>
+      <div class="mech-energy"><div><span>储能</span><b>${num(charge)} / ${cap} MJ</b></div><div class="mech-energy-bar"><i style="width:${energyPct}%"></i></div>
+        <small>${status} · 日照回充上限 ${MECH_SOLAR_RECHARGE_MJ_PER_SECOND} MJ/s</small></div>
+    </aside><div class="mech-systems"><section class="mech-module"><header><b>燃料舱</b><small>${chambers.filter(Boolean).length} / 6 · 单格上限 99</small></header><div class="mech-slots">${cells}</div></section>
+      <section class="mech-module speed-module"><header><b>速率飞行</b><small>1 格 · 上限 50</small></header><div class="mech-speed-slot">${boost}<div class="boost-state">${s.boostLeft?`燃烧中 · 剩余 ${num(s.boostLeft)} 秒`:s.burstCell?`${num(ITEMS[s.burstCell].boost?.duration??0)} 秒/件`: '待装填'}</div></div></section>
+    </div></div></div>`;
 }
 
 const rank=['','I','II','III'];
@@ -135,7 +145,7 @@ export function industryPanel(s:GameState){
     <details class="rate-sheet"><summary>货运舰队与物流塔</summary>
       <p>星系塔 · 25 架运输机、6 枚货运火箭，储能 300 MJ，充电上限 3 MW。<br>星际塔 · 50 架运输机、12 枚货运火箭，储能 1200 MJ，充电上限 12 MW。</p>
       <p>同星球每趟 50 件，12 格/秒。跨行星每趟 600 件，本星系 0.25 AU/秒，曲率航行 10,000 AU/秒。货运火箭可复用，工程火箭单次入轨。</p>
-      <p>派遣前按出发时刻的两星位置计算往返时间。点物流塔 → 管理物流塔 → 航线测算，查看各条航线的距离、往返秒数和每分钟运量。</p></details>
+      <p>往返时间按派遣时刻的行星位置计算。物流塔的航线测算面板列出距离、往返时间和每分钟运量。</p></details>
     <details class="rate-sheet" data-plan><summary>外层产线配平 · ${goal.rockets} 枚火箭与 ${goal.panels} 块集光板</summary>
       <div class="planner-select"><select aria-label="基础设备等级"><option>I 级起步</option><option>II 级起步</option><option>全 III 级</option></select>
       <select aria-label="目标发射速度">${[1,...tiers.map(t=>60*INDUSTRY_RATE[t]/PAD_TIME)].map(n=>`<option value="${n}">${n} 箭 / 分</option>`).join('')}</select></div>
@@ -188,7 +198,7 @@ export function survey(g:Galaxy,i:number,j:number,state?:GameState) {
     <p>${p.hasLife?'生命星球':'未探测到生命'} · ${p.type==='gas_giant'?'气态巨行星':'轨道 '+p.orbit}${p.orbitAU?` · ${num(p.orbitAU)} AU`:''} · ${au} · 半径 ${num(p.radius)} R⊕ · 剩余储量</p>
     <p>风力 ${Math.round(windEfficiency(p)*100)}% · 风机额定 300 kW，按星球风力折算为 ${num(300*windEfficiency(p))} kW<br>光伏额定 600 kW · 白昼按受光角度发电，夜间约 24 kW${isTidallyLocked(p,system)?' · 潮汐锁定使昼面持续受光、背面持续处于低发电状态':''}</p>
     <p>公转 ${num(orbitalPeriod(p,system))} 日 · 自转 ${num(rotationHours(p,system))} 小时${isTidallyLocked(p,system)?' · 潮汐锁定，同一面恒昼、背面恒夜':''}<br><small>星图采用示意比例，航行距离按实际 AU 计算。公转与自转时间分别压缩。</small></p>
-    ${local?'<p>点资源查看矿点坐标与余量。岸边可持续取水。</p>':state?'<p>每次往返消耗聚变棒 ×1'+(i?'、曲率芯 ×2':'')+'，最多带回 '+cargoLimit+' 份。航程按三维 AU 距离估算。</p>':''}
+    ${local?'<p>展开资源条目查看矿点坐标与余量。水域支持持续取水。</p>':state?'<p>往返消耗聚变棒 ×1'+(i?'、曲率芯 ×2':'')+'，载货上限 '+cargoLimit+' 份。航程按三维 AU 距离估算。</p>':''}
     ${trip?`<p>距启明 ${trip.distance.toFixed(2)} AU · ${trip.speed} AU/s · 往返 ${trip.seconds} 秒<br>出发时按两星位置确定航程，航行中保持本次时长。</p>`:''}
     ${stationUI}<div class="stock">${list}</div>`;
 }

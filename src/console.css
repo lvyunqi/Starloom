@@ -28,6 +28,12 @@
 #ui .sheet,#ui .ins-card,#ui .victory,body #updater {border:1px solid var(--brass);border-top:2px solid #deb57c;background:linear-gradient(125deg,#121b27fa,#070c14fa 70%);box-shadow:0 12px 44px #0006}
 #ui .sheet-head,#ui .ins-head {background:linear-gradient(90deg,#edb46712,transparent);color:#ffe1b3;border-bottom:1px solid var(--brass);padding:7px 14px;flex:none}
 #ui .sheet-head h2 {font-weight:500;letter-spacing:.1em}
+#ui .character-sheet .mech-module,#ui .character-sheet .mech-profile {border-color:var(--brass);background:linear-gradient(140deg,#141e28,#080e15)}
+#ui .character-sheet .mech-slot {border-color:#4f6371;background:#0b121b;color:#d9e5ee;border-radius:2px}
+#ui .character-sheet .mech-slot.occupied {border-color:#c39a5d;background:linear-gradient(145deg,#1b2a31,#0b131a)}
+#ui .character-sheet .mech-choice-list {border-color:#c49b62;background:#111a23}
+#ui .character-sheet .mech-choice {background:#121e28;color:#d9e5ee}
+#ui .character-sheet .mech-choice:hover {background:#25313a}
 #ui :is(.tech-card,.tech-active,.recipe,.menu-btn,.slot,.inv-cell,.workline,.bay,.rbtn,.btn,#plan button,#guide button,.x) {background:#14202d;border-color:var(--line);color:#d9e5ee}
 #ui .sheet .slot:empty {background:#0b121e}
 #ui .workline,#ui .bag-craft-head,#ui .tech-ic,#ui .bay,#ui .tech-name {color:var(--amber)}

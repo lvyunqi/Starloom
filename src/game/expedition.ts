@@ -34,13 +34,15 @@ export function refuel(s:GameState,id:ItemId) {
   return true;
 }
 
-export function loadFuelChamber(s:GameState,id:ItemId,requested=99){
+export function loadFuelChamber(s:GameState,id:ItemId,requested=99,targetIndex?:number){
   const available=Math.max(0,Math.floor(s.inv[id]??0));
   if(!fuelMJ[id]||!available)return {ok:false,loaded:0,reason:'背包里没有这种燃料'};
   const chambers=s.chambers??=(Array.from({length:6},()=>null));
-  const slot=chambers.findIndex(c=>c?.id===id);
-  const index=slot>=0?slot:chambers.findIndex(c=>c===null);
+  const slot=chambers.findIndex(c=>c?.id===id&&c.count<99);
+  const index=slot>=0?slot:targetIndex!==undefined&&targetIndex>=0&&targetIndex<chambers.length&&chambers[targetIndex]===null
+    ?targetIndex:chambers.findIndex(c=>c===null);
   if(index<0)return {ok:false,loaded:0,reason:'燃烧舱已满，请先腾出一个燃料格'};
+  if(chambers[index]&&chambers[index]!.id!==id)return {ok:false,loaded:0,reason:'该燃料格已装入其他燃料'};
   const current=chambers[index]?.count??0;
   const loaded=Math.min(available,Math.max(1,Math.floor(requested)),99-current);
   if(!loaded)return {ok:false,loaded:0,reason:'该燃料格已满 99 件'};

@@ -733,8 +733,8 @@ button.slot { background:linear-gradient(145deg,#244352,#142c36);opacity:1; }
 .recipe.focus-kit {border-color:#7affbd;background:#18413c;}
 .recipe:disabled {opacity:.42;}
 .ins-card {width:min(410px,92vw);}
-#inspector:has([data-dyn=bins]) {inset:var(--sat) var(--sar) var(--sab) var(--sal);transform:none;width:auto;max-width:none;max-height:none;align-items:center;z-index:12;}
-.ins-card:has([data-dyn=bins]) {display:flex;flex-direction:column;width:min(820px,96vw);max-width:100%;height:min(480px,94%);max-height:none;overflow:hidden;background:#071624f7;}
+#inspector:has([data-dyn=bins]) {position:fixed;inset:var(--sat) var(--sar) var(--sab) var(--sal);transform:none;width:auto;height:auto;max-width:none;max-height:none;display:grid;place-items:center;z-index:20;}
+.ins-card:has([data-dyn=bins]) {display:flex;flex-direction:column;width:min(860px,calc(100vw - var(--sal) - var(--sar) - 20px));max-width:none;height:min(540px,calc(100dvh - var(--sat) - var(--sab) - 20px));max-height:none;overflow:hidden;background:#071624f7;}
 .ins-card:has([data-dyn=bins]) :is(.diagnosis,.ins-row.sub) {display:none;}
 .ins-card [data-dyn=bins] {display:flex;flex-direction:column;min-height:0;flex:1;}
 .stock-pair {display:grid;grid-template-columns:1fr 1fr;gap:12px;min-height:0;flex:1;}
@@ -775,6 +775,63 @@ button.slot { background:linear-gradient(145deg,#244352,#142c36);opacity:1; }
  .bag-right {padding:0 8px 8px;}
  .bag-craft-head {padding:2px 0 5px;}
  .slot b {font-size:10px;}
+}
+
+/* Engineer profile and square equipment inventory */
+.character-sheet {width:min(860px,96vw);max-width:none;max-height:min(92dvh,720px);height:auto;border:1px solid #536f7c;border-radius:6px;background:#09131df7;}
+.character-sheet .sheet-head {flex:none;padding:10px 16px;border-bottom:1px solid #52667466;}
+.mech-layout {display:grid;grid-template-columns:minmax(210px,.78fr) minmax(0,1.22fr);gap:14px;padding:14px;overflow:auto;min-height:0;}
+.mech-profile,.mech-module {border:1px solid #657e8b48;background:linear-gradient(145deg,#17232d,#0c141d);padding:12px;min-width:0;}
+.mech-profile {display:grid;grid-template-columns:70px 1fr;align-content:start;gap:10px 12px;}
+.mech-avatar {position:relative;grid-row:span 2;display:grid;place-items:center;width:70px;height:78px;border:1px solid #d2a96a66;background:radial-gradient(ellipse,#d8a75e23,#090e14 72%);}
+.mech-avatar:before {content:"";position:absolute;top:12px;width:24px;height:23px;border:2px solid #e8c68f;background:linear-gradient(#60717c,#1d2b36);clip-path:polygon(24% 0,76% 0,100% 32%,82% 100%,18% 100%,0 32%);}
+.mech-avatar:after {content:"";position:absolute;top:38px;width:40px;height:30px;border:2px solid #d5b57f;background:linear-gradient(120deg,#32424a,#111a22);clip-path:polygon(20% 0,80% 0,100% 35%,78% 100%,22% 100%,0 35%);}
+.mech-avatar span {position:absolute;z-index:1;top:20px;width:14px;height:3px;background:#9ce6ee;box-shadow:0 0 8px #83dff5;}
+.mech-avatar i,.mech-avatar b {position:absolute;z-index:2;top:43px;width:4px;height:19px;background:#9caeae;}
+.mech-avatar i {left:12px}.mech-avatar b {right:12px}
+.mech-identity {align-self:center;display:grid;gap:4px;}
+.mech-identity strong {font-size:16px;color:#f2d09b;font-weight:600;}
+.mech-identity small,.mech-metrics small,.mech-energy small,.mech-module header small {color:#9eb0bd;font-size:11px;}
+.mech-metrics {grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:6px;}
+.mech-metrics div {display:grid;gap:3px;padding:7px;background:#0b141c;border:1px solid #ffffff0b;}
+.mech-metrics b {font-size:13px;font-variant-numeric:tabular-nums;color:#e0e8eb;}
+.mech-energy {grid-column:1/-1;display:grid;gap:6px;margin-top:2px;}
+.mech-energy>div:first-child,.mech-module header {display:flex;justify-content:space-between;align-items:center;gap:8px;}
+.mech-energy>div:first-child {font-size:12px;color:#d5e0e5;}
+.mech-energy b {font-variant-numeric:tabular-nums;color:#f1ce91;}
+.mech-energy-bar {height:7px;background:#03090f;border:1px solid #63717a55;}
+.mech-energy-bar i {display:block;height:100%;background:linear-gradient(90deg,#b57c3e,#f5d18a);box-shadow:0 0 8px #e4ad5a44;}
+.mech-systems {display:grid;align-content:start;gap:12px;min-width:0;}
+.mech-module header {margin-bottom:10px;color:#f1d2a4;font-size:13px;}
+.mech-slots {display:grid;grid-template-columns:repeat(3,minmax(64px,82px));gap:8px;}
+.mech-slot,.mech-slot-picker {position:relative;width:100%;aspect-ratio:1;min-width:0;}
+.mech-slot {display:grid;place-items:center;padding:5px;border:1px solid #516a77;background:#0b151e;color:#d9e6ec;}
+.mech-slot.occupied {background:linear-gradient(145deg,#1d3038,#0d171e);border-color:#c5a36b88;}
+.mech-slot .ico {width:48%;height:48%;margin:0;}
+.mech-slot b {position:absolute;right:5px;bottom:20px;font-size:12px;color:#ffe3a5;font-variant-numeric:tabular-nums;}
+.mech-slot b small {font-size:9px;color:#aab9c0;}
+.slot-index {position:absolute;top:4px;left:5px;font-size:9px;color:#7f97a3;letter-spacing:.08em;}
+.slot-name {position:absolute;left:3px;right:3px;bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-size:9px;color:#b8c7cf;}
+.slot-plus {font-size:26px;line-height:1;color:#8da6b0;}
+.mech-slot-picker[open] {z-index:30;}
+.mech-slot-picker summary {list-style:none;cursor:pointer;}
+.mech-slot-picker summary::-webkit-details-marker {display:none;}
+.mech-choice-list {position:absolute;z-index:32;top:calc(100% + 5px);left:0;width:min(280px,78vw);max-height:220px;overflow:auto;padding:5px;background:#101d27;border:1px solid #9f8055;box-shadow:0 8px 28px #000b;}
+.mech-slots .mech-slot-picker:nth-child(n+4) .mech-choice-list {top:auto;bottom:calc(100% + 5px);}
+.mech-choice {display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:5px 8px;text-align:left;background:#14232e;border:0;border-bottom:1px solid #ffffff13;color:#d9e6ec;}
+.mech-choice .ico {width:22px;height:22px;}
+.mech-choice small {margin-left:auto;color:#e8c98d;}
+.mech-speed-slot {display:flex;align-items:center;gap:12px;}
+.mech-speed-slot>.mech-slot,.mech-speed-slot>.mech-slot-picker {width:min(82px,30vw);flex:none;}
+.boost-state {color:#a9bac4;font-size:12px;font-variant-numeric:tabular-nums;}
+@media(max-width:620px) {
+ .character-sheet {width:min(620px,96vw);max-height:92dvh;}
+ .mech-layout {grid-template-columns:1fr;gap:8px;padding:9px;}
+ .mech-profile {grid-template-columns:58px 1fr;gap:8px;padding:9px;}
+ .mech-avatar {width:58px;height:66px;transform:scale(.9);transform-origin:top left;}
+ .mech-metrics {grid-column:1/-1;}
+ .mech-slots {grid-template-columns:repeat(3,minmax(58px,72px));gap:6px;}
+ .mech-module {padding:9px;}
 }
 @media(max-width:600px) {
   #plan .dirs button { min-width:35px; height:38px; }

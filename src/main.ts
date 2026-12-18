@@ -542,6 +542,12 @@ async function boot() {
         else ui.toast(result.reason??'无法装填燃料','warn');
         break;
       }
+      case 'fuel-load-to': {
+        const result=loadFuelChamber(state,id as ItemId,99,Number(_value));
+        if(result.ok){save.markDirty();ui.openPanel('fuel');refreshUI();}
+        else ui.toast(result.reason??'无法装填燃料','warn');
+        break;
+      }
       case 'fuel-unload': {
         const result=unloadFuelChamber(state,Number(id));
         if(result.ok){save.markDirty();ui.openPanel('fuel');refreshUI();}
@@ -898,7 +904,7 @@ async function boot() {
         await save.resetAll();
         applyLoaded(newGame());
         saveSlots=await save.listSlots();
-        ui.closePanel(); ui.toast('已重置，新的星球在等你'); break;
+        ui.closePanel(); ui.toast('已重置，新世界已建立'); break;
       }
       case 'toggle-dyson': setDyson(stage.mode !== 'dyson'); break;
       case 'fly': {
