@@ -28,6 +28,8 @@ export interface PlanetSeed {
   phase?: number;
   axialTilt?: number;
   rotationHours?: number;
+  /** Planet-wide rated surface wind as a percentage, capped at 200. */
+  windPercent?:number;
 }
 
 export interface StarSystem {
@@ -110,6 +112,12 @@ function planet(seed: number, systemIndex: number, planetIndex: number, type: Pl
   };
   const [rMin,rMax]=radiusRange[type];
   const radius=Math.round(num(seed,index,rMin,rMax)*100)/100;
+  const [windMin,windMax]=type==='starter'?[70,70]:
+    type==='barren'||type==='ice'?[105,190]:
+    type==='desert'?[80,155]:
+    type==='lava'?[70,145]:
+    type==='gas_giant'?[55,130]:[35,115];
+  const windPercent=Math.round(Math.min(200,Math.max(20,num(seed,index+151,windMin,windMax))));
   const tidal = type==='lava';
   return {
     id: `s${systemIndex}-p${planetIndex}`,
@@ -121,6 +129,7 @@ function planet(seed: number, systemIndex: number, planetIndex: number, type: Pl
     phase: Math.round(num(seed,index+121,-Math.PI,Math.PI)*1000)/1000,
     axialTilt: tidal ? 0 : Math.round(num(seed,index+131,.05,.42)*1000)/1000,
     rotationHours: tidal ? undefined : Math.round(num(seed,index+141,type==='gas_giant'?8:18,type==='gas_giant'?15:type==='starter'?29:42)*100)/100,
+    windPercent,
     hasLife: life,
     water: type==='ocean'?1:type==='starter'?({varied:.32,abundant:.46,frontier:.17})[settings.ecology]:type==='forest'?.56:0,
     ecology,
@@ -238,8 +247,17 @@ export function upgradeGalaxy(existing: Galaxy, generated: Galaxy): Galaxy {
     }
     // Optional seeded fields were introduced after the first save format.
     if (current.phase === undefined) current.phase = source.phase;
+    if (current.windPercent === undefined) current.windPercent = source.windPercent;
     if (current.axialTilt === undefined) current.axialTilt = source.axialTilt;
     if (current.rotationHours === undefined) current.rotationHours = source.rotationHours;
+  }
+  for(const currentSystem of existing.systems){
+    const sourceSystem=generated.systems.find(system=>system.id===currentSystem.id);
+    if(!sourceSystem)continue;
+    currentSystem.planets.forEach((current,index)=>{
+      const source=sourceSystem.planets[index];
+      if(source&&current.windPercent===undefined)current.windPercent=source.windPercent;
+    });
   }
   if (home.starMass === undefined) home.starMass = generatedHome.starMass;
   if (home.starRadius === undefined) home.starRadius = generatedHome.starRadius;

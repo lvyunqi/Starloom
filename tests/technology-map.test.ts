@@ -10,7 +10,7 @@ import {worldSurface} from '../src/render3d/launchShaders';
 
 describe('research branches and surface terminator',()=>{
   it('lays out the research nodes without collisions and keeps prerequisites earlier',()=>{
-    expect(TECHS).toHaveLength(44);
+    expect(TECHS).toHaveLength(48);
     const rows=Array.from(new Set(Array.from(positions.values(),p=>p.y))).sort((a,b)=>a-b);
     expect(rows.length).toBeGreaterThanOrEqual(5);
     for(let i=1;i<rows.length;i++)expect(rows[i]-rows[i-1]).toBeGreaterThanOrEqual(120);
@@ -75,7 +75,8 @@ describe('research branches and surface terminator',()=>{
     expect(upgradeIndustry(s,m).ok).toBe(true);
     expect(setRecipe(s,20,20,'rocket').ok).toBe(true);
     expect(portBudget(m).inputs).toBe(4);
-    s.tiles['16,20']={type:'solar',x:16,y:20};
+    s.galaxy!.systems[0].planets[0].windPercent=200;
+    for(let x=16;x<27;x++)s.tiles[x+',30']={type:'wind',x,y:30};
     m.inbuf={...RECIPES.rocket.in};
     tick(s,4.5);
     expect(m.outbuf.rocket).toBe(1);

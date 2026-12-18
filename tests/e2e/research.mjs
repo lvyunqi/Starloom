@@ -73,7 +73,7 @@ try{
     await shot('sun');
     await click('.atlas [data-action=close-panel]');
     await click('[data-panel=industry]');
-    assert.equal(await page.locator('details.formula').count(),72);
+    assert.equal(await page.locator('details.formula').count(),75);
     await click('.rate-sheet:first-of-type summary');
     await shot('transport');
     assert.match(await page.locator('.rate-sheet table').innerText(),/67\.5/);

@@ -11,7 +11,8 @@ it('runs every allowed process and rejects every under-tier process at 30 Hz',()
   for(const t of tiers){
     const s=newGame();
     s.done=TECHS.map(k=>k.id);
-    for(let x=1;x<=10;x++)s.tiles[x+',60']={type:'solar',x,y:60};
+    s.galaxy!.systems[0].planets[0].windPercent=200;
+    for(let x=1;x<=10;x++)s.tiles[x+',60']={type:'wind',x,y:60};
     for(const id of Object.keys(RECIPES) as RecipeId[]){
       const r=RECIPES[id],rate=recipeRate(id,t);
       const m=s.tiles['12,60']=newMachine(r.building,12,60);
@@ -29,14 +30,14 @@ it('runs every allowed process and rejects every under-tier process at 30 Hz',()
       expect(m.outbuf,id+' '+t).toEqual(r.out);
       expect(Object.values(m.inbuf).every(n=>n===0)).toBe(true);
       if(id==='discharge'){
-        for(let x=1;x<=10;x++)s.tiles[x+',60']={type:'solar',x,y:60};
+        for(let x=1;x<=10;x++)s.tiles[x+',60']={type:'wind',x,y:60};
       }
     }
   }
 });
 
 it('assigns every item a consumer and a source, with no unused parts',()=>{
-  const uses=new Set<string>(['rocket','panel','solar_sail','warp','rod','drone','freighter',...Object.keys(fuelMJ)]);
+  const uses=new Set<string>(['rocket','panel','solar_sail','warp','rod','fission_cell','boost_cell','drone','freighter',...Object.keys(fuelMJ)]);
   const sources=new Set(['iron_ore','copper_ore','stone','oil','coal','water','lodestone','prism_ore','titanium_ore']);
   for(const bag of [...TECHS.map(t=>t.cost),...Object.values(equipment).map(b=>b.cost),...Object.values(INDUSTRY_UPGRADE_COST),...Object.values(RECIPES).map(r=>r.in)]){
     for(const key of Object.keys(bag))uses.add(key);

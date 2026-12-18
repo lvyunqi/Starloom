@@ -43,3 +43,29 @@ export function sunDirection(p:PlanetSeed,seconds:number,system?:StarSystem){
   const a=orbitPhase(p,seconds,system);
   return toPlanetFrame(p,seconds,[-Math.cos(a),0,-Math.sin(a)],system);
 }
+
+/**
+ * Wind resource multiplier is authored per planet. The starter world is fixed
+ * at 70%; generated planets carry a seed-stable value in the 20–200% range.
+ */
+export function windEfficiency(p:PlanetSeed|undefined){
+  return Math.max(20,Math.min(200,p?.windPercent??70))/100;
+}
+
+/**
+ * Surface solar efficiency at a local longitude/latitude. Direct sunlight
+ * follows incidence angle; a small 4% diffuse floor keeps panels useful in
+ * deep night while making day/night placement a meaningful design choice.
+ */
+export function solarEfficiency(
+  p:PlanetSeed|undefined,seconds:number,longitude:number,latitude:number,system?:StarSystem,
+){
+  if(!p)return .04;
+  const sun=sunDirection(p,seconds,system);
+  const cosLat=Math.cos(latitude);
+  const normal:[number,number,number]=[
+    cosLat*Math.cos(longitude),Math.sin(latitude),cosLat*Math.sin(longitude),
+  ];
+  const incidence=Math.max(0,normal[0]*sun[0]+normal[1]*sun[1]+normal[2]*sun[2]);
+  return .04+.96*incidence;
+}

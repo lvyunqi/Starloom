@@ -24,6 +24,10 @@ export const {items:ITEMS,recipes:RECIPES}=JSON.parse(JSON.stringify(catalog)) a
 };
 
 export const BUILDINGS: Record<BuildingId, BuildingDef> = {
+  thermal:{name:'火力发电机',short:'火电',cost:{steel:6,gear:6,coil:4,circuit:3},power:-2400,category:'power',desc:'额定 2.4 MW，可燃烧多种化石燃料。',hint:'前后各三口，支持传送带和分拣器串联。'},
+  nuclear:{name:'核能发电机',short:'核电',cost:{alloy:8,turbine:2,processor:4,ceramic:6},power:-12000,category:'power',desc:'裂变燃料盒供能，额定 12 MW。',hint:'前后各三口，低负载时减少燃料消耗。'},
+  fusionPlant:{name:'恒星聚变发电机',short:'聚变',cost:{containment:4,supercoil:6,alloy:12,radiator:4,processor:6},power:-36000,category:'power',desc:'聚变棒供能，额定 36 MW。',hint:'前后各三口，可通过分拣器串联。'},
+  tank:{name:'液体储存箱',short:'液罐',cost:{steel:6,glass:4,circuit:2},power:0,category:'log',desc:'单种流体，最多存储 10,000 份。',hint:'四面直连传送带，支持分拣器串联。'},
   tower:{
     name:'星系物流塔',short:'星系塔',cost:{steel:12,titanium:8,processor:3,motor:4,capacitor:4},power:3000,category:'log',
     desc:'3 仓各 3000 件，25 架运输机与 6 枚货运火箭，储能 300 MJ。行星运输机负责同星球配送，货运火箭可在同一恒星系内往返。',
@@ -86,13 +90,13 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   },
   wind: {
     name: '风力涡轮机', short: '风机', cost: { iron_ingot: 12, gear: 4, coil: 2 }, power: -300, category: 'power',
-    desc: '提供 300 kW 的清洁电力，全天候稳定输出。',
-    hint: '电力不够时全场机器按比例减速。',
+    desc: '额定 300 kW，实际输出受星球风力百分比影响。母星固定 70%，荒芜与冰封世界通常风力更强，最高 200%。',
+    hint: '风力是星球级环境属性。选址不会改变风力值，但不同星球的同型风机输出不同。',
   },
   solar: {
     name: '太阳能板', short: '光伏', cost: { copper_ingot: 8, circuit: 4, glass: 2 }, power: -600, category: 'power',
-    desc: '提供 600 kW 的平均电力，占地小、输出高。',
-    hint: '用铜、电路板与玻璃制造。',
+    desc: '额定 600 kW，发电量随地表受光角度变化。夜间仅保留 4% 漫射光输出。',
+    hint: '昼夜线随自转移动。潮汐锁定世界的昼面可持续高效发电，夜面则需其他能源补足。',
   },
   storage: {
     name: '小型储存箱', short: '储存箱', cost: { iron_ingot: 6, gear: 2 }, power: 0, category: 'log',
@@ -116,7 +120,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   },
 };
 
-export const BUILD_ORDER: BuildingId[] = ['belt', 'miner', 'pump', 'well', 'smelter', 'assembler', 'refinery', 'chemical', 'separator', 'lab', 'wind', 'solar', 'tower', 'relay', 'storage', 'exchange', 'ejector','launchpad'];
+export const BUILD_ORDER: BuildingId[] = ['belt','miner','pump','well','smelter','assembler','refinery','chemical','separator','lab','wind','solar','thermal','nuclear','fusionPlant','tower','relay','tank','storage','exchange','ejector','launchpad'];
 
 export const START_BUILDINGS: BuildingId[] = ['belt', 'miner', 'pump', 'smelter', 'wind', 'storage'];
 export const START_RECIPES: RecipeId[] = ['smelt_iron', 'smelt_copper', 'smelt_magnet', 'smelt_steel'];
@@ -189,6 +193,10 @@ TECHS.push(
 );
 
 const specialtyTechs:Tech[]=[
+  {id:'combustion',name:'热能转换',tag:'能源',time:18,cost:{blue_matrix:6,gear:6},desc:'用煤、石墨、油品、氢和燃料芯等燃烧发电。空炉先吸收来料点火，燃烧中的燃料沿串联线路继续后送。',unlocks:{buildings:['thermal']}},
+  {id:'fluid_storage',name:'密封储液',tag:'物流',time:22,cost:{red_matrix:6,glass:8},desc:'建造液体储存箱，储存石油、氢气和化工流体。',unlocks:{buildings:['tank']}},
+  {id:'fission',name:'可控裂变',tag:'能源',time:42,cost:{yellow_matrix:12,processor:4,titanium:8},desc:'提取重核晶粒并封装裂变燃料盒，解锁核能发电。',unlocks:{buildings:['nuclear'],recipes:['isotope','fission_cell','boost_cell']}},
+  {id:'stellar_power',name:'恒星聚变发电',tag:'能源',time:56,cost:{purple_matrix:18,containment:4,supercoil:4},desc:'消耗聚变棒驱动大型发电机，额定输出 36 MW。',unlocks:{buildings:['fusionPlant']}},
   {id:'exoskeleton',name:'伺服外骨骼',tag:'工程师',time:18,cost:{iron_ingot:18,gear:8,circuit:6},desc:'为机甲关节增加力矩补偿，步行速度提高到 21 m/s。',unlocks:{effect:'mobility_1'}},
   {id:'mobility_2',name:'惯性补偿',tag:'工程师',time:28,cost:{blue_matrix:12,steel:10,coil:8},desc:'升级机甲姿态控制与转向响应，步行速度提高到 24 m/s。',unlocks:{effect:'mobility_2'}},
   {id:'mobility_3',name:'矢量步态',tag:'工程师',time:38,cost:{yellow_matrix:16,alloy:8,processor:4},desc:'用并行预测控制步态，步行速度提高到 28 m/s。',unlocks:{effect:'mobility_3'}},
@@ -217,6 +225,7 @@ const specialtyTechs:Tech[]=[
 TECHS.push(...specialtyTechs);
 
 export const TECH_REQUIRES: Record<TechId, TechId[]> = {
+  combustion:['matrix_lab'],fluid_storage:['structure_matrix'],fission:['propulsion','combustion','separation'],stellar_power:['fission','fusion_propulsion'],
   petroleum:['matrix_lab'],sulfur_process:['industrial_2'],separation:['structure_matrix'],
   chemistry:['energy_matrix'],precision:['carbon_materials'],fusion:['industrial_3','ion_drive','separation'],
   curvature:['fusion_propulsion','dyson_theory'],orbital:['spacetime_matrix','dyson_theory'],

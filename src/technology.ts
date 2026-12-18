@@ -6,6 +6,7 @@ import {buildingIcon,itemIcon} from './iconKit';
 // All routes share a coordinate system. Keep the industrial chain in the
 // middle and reserve the outer lanes for parallel research.
 const branches: {name:string;color:string;ids:TechId[]}[]=[
+  {name:'能源与储运',color:'#d7de93',ids:['combustion','fluid_storage','fission','stellar_power']},
   {name:'基础科研',color:'#7fc4da',ids:['assembly','matrix_lab','energy_matrix','structure_matrix','silicon','info_matrix','dyson_theory','sail_boost']},
   {name:'机甲',color:'#89d7b4',ids:['exoskeleton','mobility_2','mobility_3','jetpack','ion_drive','solar_wing']},
   {name:'建造物流',color:'#d7a77c',ids:['industrial_2','industrial_3','logistics_2','logistics_3']},
@@ -16,6 +17,7 @@ const branches: {name:string;color:string;ids:TechId[]}[]=[
 // Allocate vertical space to independent branches. Each list follows the
 // production path, while horizontal depth comes from actual dependencies.
 const lanes:TechId[][]=[
+  ['combustion','fluid_storage','fission','stellar_power'],
   ['separation','jetpack','ion_drive','solar_wing','fusion_reactor','magnetic_confinement'],
   ['exoskeleton','mobility_2','mobility_3','battery_engineering','propulsion','fusion','fusion_propulsion','gravity_optics','phase_navigation','warp_engineering'],
   ['assembly','matrix_lab','petroleum','energy_matrix','chemistry','structure_matrix','industrial_2','sulfur_process','carbon_materials','precision','electronics','processor_design','curvature','spacetime_matrix','rare_materials','solar_collection'],

@@ -99,7 +99,13 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     const type = t.type as string;
     if (t.facing !== undefined && (typeof t.facing!=='number' || ![0,1,2,3].includes(t.facing))) return {ok:false,reason:'建筑朝向无效'};
     if(t.tier!==undefined&&(typeof t.tier!=='number'||![1,2,3].includes(t.tier as number))) return {ok:false,reason:'设备等级无效：'+k};
-    if (!['belt','miner','pump','well','exchange','launchpad','refinery','chemical','separator','smelter','assembler','lab','wind','solar','tower','relay','storage','ejector'].includes(type)) return { ok: false, reason: '未知建筑类型：' + k };
+    if (!['belt','miner','pump','well','exchange','launchpad','refinery','chemical','separator','smelter','assembler','lab','wind','solar','thermal','nuclear','fusionPlant','tank','tower','relay','storage','ejector'].includes(type)) return { ok: false, reason: '未知建筑类型：' + k };
+    if(['thermal','nuclear','fusionPlant','tank'].includes(type)){
+      if(!isObj(t.stock)||!isObj(t.inbuf)||!isObj(t.outbuf)||[t.stock,t.inbuf,t.outbuf].some(buffer=>Object.entries(buffer).some(([id,n])=>!Object.hasOwn(ITEMS,id)||typeof n!=='number'||!Number.isSafeInteger(n)||n<0)))return {ok:false,reason:'能源或液罐缓冲数据无效'};
+      if(type==='tank'&&Object.entries(t.stock).filter(([,n])=>Number(n)>0).length>1)return {ok:false,reason:'液罐只能储存一种流体'};
+      if(type==='tank'&&Object.values(t.stock).some(n=>Number(n)>10000))return {ok:false,reason:'液罐容量超限'};
+      if(t.fire!==undefined&&(!isObj(t.fire)||typeof t.fire.id!=='string'||ITEMS[t.fire.id as keyof typeof ITEMS]?.fuel?.plant!==type||typeof t.fire.mj!=='number'||t.fire.mj<=0||t.fire.mj>ITEMS[t.fire.id as keyof typeof ITEMS].fuel!.mj))return {ok:false,reason:'燃料燃烧状态无效'};
+    }
     if (type === 'belt') {
       if (typeof t.dir !== 'number' || ![0,1,2,3].includes(t.dir)) return { ok: false, reason: '传送带方向无效：' + k };
       if (!Array.isArray(t.items)) return { ok: false, reason: '传送带缺少物品列表：' + k };
@@ -154,6 +160,10 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     }
   }
   if (!Array.isArray(g.done)) return { ok: false, reason: '科技完成列表无效' };
+  if(g.chambers!==undefined&&(!Array.isArray(g.chambers)||g.chambers.length!==6||g.chambers.some(slot=>slot!==null&&(!isObj(slot)||typeof slot.id!=='string'||!ITEMS[slot.id as keyof typeof ITEMS]?.fuel||typeof slot.count!=='number'||!Number.isSafeInteger(slot.count)||slot.count<1||slot.count>99))))return {ok:false,reason:'机甲燃料舱数据无效'};
+  if(g.core!==undefined&&(!isObj(g.core)||typeof g.core.id!=='string'||!ITEMS[g.core.id as keyof typeof ITEMS]?.fuel||typeof g.core.mj!=='number'||g.core.mj<=0||g.core.mj>ITEMS[g.core.id as keyof typeof ITEMS].fuel!.mj))return {ok:false,reason:'机甲燃烧核心数据无效'};
+  if(g.burstCell!==undefined&&(typeof g.burstCell!=='string'||!Object.hasOwn(ITEMS,g.burstCell)||!ITEMS[g.burstCell as keyof typeof ITEMS].boost))return {ok:false,reason:'机甲速率物品无效'};
+  if(g.burstCount!==undefined&&(typeof g.burstCount!=='number'||!Number.isSafeInteger(g.burstCount)||g.burstCount<0||g.burstCount>50))return {ok:false,reason:'机甲速率物品数量无效'};
   if (g.active !== null && g.active !== undefined && !isObj(g.active)) return { ok: false, reason: '正在进行的科技数据无效' };
   if (g.dyson !== undefined && (!isObj(g.dyson) || typeof g.dyson.sails !== 'number')) return { ok: false, reason: '戴森球数据无效' };
   if (raw.view !== undefined) {

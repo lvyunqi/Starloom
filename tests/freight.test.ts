@@ -60,7 +60,8 @@ for(const kind of ['tower','relay'] as const){
   it('matches sustainable drone throughput at full charge power on '+kind,()=>{
     const {s,a,b}=network(kind);
     a.dock.drone=specs[kind].drone;
-    for(let x=0;x<20;x++)s.tiles[x+',60']={x,y:60,type:'solar'};
+    s.galaxy!.systems[0].planets[0].windPercent=200;
+    for(let x=0;x<20;x++)s.tiles[x+',60']={x,y:60,type:'wind'};
     const v=fleetRate(kind,'local',localSeconds(a,b));
     let sent=0;
     for(let i=0;i<240/STEP;i++){
@@ -73,6 +74,7 @@ for(const kind of ['tower','relay'] as const){
 }
 it('only charges with surplus, resumes from stored energy, and handles receipt from either end',()=>{
   const {s,a,b}=network('tower');
+  s.galaxy!.systems[0].planets[0].windPercent=100;
   s.tiles['2,60']={type:'wind',x:2,y:60};
   s.tiles['3,60']=newMachine('smelter',3,60);
   tick(s,10);

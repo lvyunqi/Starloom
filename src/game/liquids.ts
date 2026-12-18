@@ -2,7 +2,7 @@ import type { ItemId } from './types';
 
 /** Fluids share a tank interface and never need an ore pedestal on the terrain. */
 export const LIQUID_ITEMS: readonly ItemId[] = ['water', 'oil', 'hydrogen', 'deuterium', 'naphtha', 'sulfuric', 'acid'];
-export const LIQUID_TANK_CAPACITY = 2400;
+export const LIQUID_TANK_CAPACITY = 10000;
 
 export interface LiquidTank {
   capacity: number;

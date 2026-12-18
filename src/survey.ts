@@ -1,13 +1,13 @@
 import {BUILDINGS,ITEMS,RECIPES,SAIL_GOAL,TECHS,INDUSTRY_RECIPE_TIER,INDUSTRY_RATE} from './game/data';
 import {scoutPlan,outpost,planetRoute,launchMJ} from './game/freight';
-import {explored,cargoLimit,distanceAU,fuelMJ,flightProfile,goal,requirements,reserved,flightSeconds} from './game/expedition';
+import {explored,cargoLimit,distanceAU,fuelMJ,flightProfile,MECH_SOLAR_RECHARGE_MJ_PER_SECOND,goal,requirements,reserved,flightSeconds} from './game/expedition';
 import type {GameState,Inventory,ItemId,RecipeId} from './game/types';
 import {planLine} from './game/balance';
 import {equipment} from './game/inventory';
 import {logisticsRates,recipeRate,tiers,PAD_TIME,PAYLOAD,ROCKET_AU_PER_SECOND} from './game/rates';
 import {hasWater,type Galaxy} from './game/galaxy';
 import {itemIcon} from './iconKit';
-import {orbitalPeriod,rotationHours,isTidallyLocked} from './game/astronomy';
+import {orbitalPeriod,rotationHours,isTidallyLocked,windEfficiency} from './game/astronomy';
 
 const esc=(text:string)=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const num=(n:number)=>n.toLocaleString('zh-CN',{maximumFractionDigits:2});
@@ -19,12 +19,21 @@ const sheet=(name:string,body:string)=>`<div class="sheet survey"><div class="sh
 export function fuelPanel(s:GameState) {
   const charge=s.charge??60;
   const {capacity:cap,cruise,speed,peak}=flightProfile(s);
-  return sheet('机甲能源',`<h3>${num(charge)} / ${cap} MJ</h3><div class="bar"><i style="width:${Math.min(100,charge/cap*100)}%"></i></div>
-    <p>巡航 ${cruise} m/s · 上限 ${speed} m/s · 巡航 1 MJ/s · 峰值 ${peak} MJ/s<br>能源耗尽自动降落，装填超出容量的部分会损失。</p>
-    ${Object.entries(fuelMJ).map(([key,v])=>{
-      const id=key as ItemId,n=s.inv[id]??0;
-      return `<button class="fuel-row" data-action="fuel" data-id="${key}" ${!n||charge>=cap?'disabled':''}>${sku(id)}<span>库存 ${n}</span><b>＋${num(Math.min(v,cap-charge))} MJ</b></button>`;
-    }).join('')}`);
+  const chambers=s.chambers??Array.from({length:6},()=>null);
+  const cells=chambers.map((slot,index)=>slot?
+    `<button class="fuel-row" data-action="fuel-unload" data-id="${index}" title="取出该燃料格">${sku(slot.id)}<span>燃烧舱 ${slot.count} / 99</span><b>取出</b></button>`:
+    `<div class="fuel-row empty"><span>燃烧舱 ${index+1}</span><span>空槽 · 可装入一种燃料</span></div>`).join('');
+  const fuels=Object.entries(fuelMJ).map(([key,value])=>{
+    const id=key as ItemId,n=s.inv[id]??0;
+    return `<div class="fuel-row">${sku(id)}<span>背包 ${n} · ${num(value)} MJ/件</span><button data-action="fuel-load" data-id="${key}" data-value="1" ${!n?'disabled':''}>+1</button><button data-action="fuel-load" data-id="${key}" data-value="99" ${!n?'disabled':''}>装入</button></div>`;
+  }).join('');
+  const burst=s.burstCell?`${sku(s.burstCell)} · ${s.burstCount??0} / 50 · ${num(s.boostLeft??0)} 秒${s.boostLeft?' · 正在燃烧':''}`:'空 · 解锁并制造矢量加速芯后装入';
+  return sheet('机甲状态与能源',`<h3>能源 ${num(charge)} / ${cap} MJ</h3><div class="bar"><i style="width:${Math.min(100,charge/cap*100)}%"></i></div>
+    <p>巡航 ${cruise} m/s · 最高 ${speed} m/s · 常规耗能 1 MJ/s · 峰值 ${peak} MJ/s<br>日照区太阳能额定回充 ${MECH_SOLAR_RECHARGE_MJ_PER_SECOND} MJ/s${s.core?` · 当前燃烧 ${sku(s.core.id)} · 剩余 ${num(s.core.mj)} MJ`:''}</p>
+    <h3>燃烧舱　${chambers.filter(Boolean).length} / 6 格</h3><p>每格单一燃料，最多 99 件。机甲能源不足时依次消耗燃烧舱燃料。</p>${cells}
+    <h3>速率飞行燃料　1 格</h3><div class="fuel-row">${burst}<button data-action="fuel-boost-unload" ${!s.burstCell?'disabled':''}>取出</button></div>
+    ${Object.entries(ITEMS).filter(([,item])=>!!item.boost).map(([id,item])=>`<div class="fuel-row">${sku(id as ItemId)}<span>${item.desc} · 背包 ${s.inv[id as ItemId]??0}</span><button data-action="fuel-boost-load" data-id="${id}" ${!s.inv[id as ItemId]?'disabled':''}>装入</button></div>`).join('')}
+    <h3>背包燃料</h3>${fuels}`);
 }
 
 const rank=['','I','II','III'];
@@ -177,6 +186,7 @@ export function survey(g:Galaxy,i:number,j:number,state?:GameState) {
   const au=i===0?'本地恒星系':num(distanceAU(system))+' AU · '+star;
   return tabs+`<h3>${esc(p.name)}　${esc(p.ecology)}</h3>
     <p>${p.hasLife?'生命星球':'未探测到生命'} · ${p.type==='gas_giant'?'气态巨行星':'轨道 '+p.orbit}${p.orbitAU?` · ${num(p.orbitAU)} AU`:''} · ${au} · 半径 ${num(p.radius)} R⊕ · 剩余储量</p>
+    <p>风力 ${Math.round(windEfficiency(p)*100)}% · 风机额定 300 kW，按星球风力折算为 ${num(300*windEfficiency(p))} kW<br>光伏额定 600 kW · 白昼按受光角度发电，夜间约 24 kW${isTidallyLocked(p,system)?' · 潮汐锁定使昼面持续受光、背面持续处于低发电状态':''}</p>
     <p>公转 ${num(orbitalPeriod(p,system))} 日 · 自转 ${num(rotationHours(p,system))} 小时${isTidallyLocked(p,system)?' · 潮汐锁定，同一面恒昼、背面恒夜':''}<br><small>星图采用示意比例，航行距离按实际 AU 计算。公转与自转时间分别压缩。</small></p>
     ${local?'<p>点资源查看矿点坐标与余量。岸边可持续取水。</p>':state?'<p>每次往返消耗聚变棒 ×1'+(i?'、曲率芯 ×2':'')+'，最多带回 '+cargoLimit+' 份。航程按三维 AU 距离估算。</p>':''}
     ${trip?`<p>距启明 ${trip.distance.toFixed(2)} AU · ${trip.speed} AU/s · 往返 ${trip.seconds} 秒<br>出发时按两星位置确定航程，航行中保持本次时长。</p>`:''}
