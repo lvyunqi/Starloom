@@ -120,7 +120,9 @@ export function patchTower(root:HTMLElement,s:GameState,key:string){
   if(flights.length>3)messages.push('共 '+flights.length+' 架在途');
   for(const task of [s.scouting,s.deploying])if(task?.owner===key)messages.push(('system' in task?'勘探':'部署')+' · '+Math.ceil(task.left)+' 秒');
   if(!key.startsWith('@')&&!messages.length)for(const r of Object.keys(scopes) as Range[]){
-    if(t.bays.some(b=>b[r]!=='store'))messages.push(scopes[r]+' · '+(flightBlock(s,key,r)||'等待匹配货仓或货量'));
+    if(!t.bays.some(b=>b[r]!=='store'))continue;
+    const block=flightBlock(s,key,r);
+    messages.push(scopes[r]+' · '+(r==='local'&&block?'等待对端派机或本塔就绪':block||'等待匹配货仓或货量'));
   }
   text(root.querySelector('[data-flights]'),messages.join('　')||'暂无在途货物');
 }

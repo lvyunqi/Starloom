@@ -170,8 +170,18 @@ try{
     await page.locator('[data-add]').selectOption('coal');
     await page.locator('[data-scope=local]').selectOption('demand');
     await page.waitForFunction(()=>window.__starloom.state.freight?.length>0);
+    await page.waitForFunction(()=>document.querySelector('[data-flights]')?.textContent?.includes('600 件'));
+    const startFlight=await page.evaluate(()=>{
+      const s=window.__starloom.state;
+      return {time:s.time,left:s.freight[0].left,count:s.freight.length,incoming:s.tiles['19,68'].bays[0].incoming};
+    });
+    assert.equal(startFlight.count,12);
+    assert.equal(startFlight.incoming,600);
     await shot('flight');
-    await page.waitForFunction(()=>window.__starloom.state.tiles['19,68'].bays[0].stock===600);
+    await page.waitForFunction(()=>window.__starloom.state.tiles['19,68'].bays[0].stock===600,null,{timeout:60000});
+    const arrived=await page.evaluate(()=>window.__starloom.state.time);
+    console.log(width,'arrival error (sim seconds)',arrived-startFlight.time-startFlight.left);
+    assert.ok(Math.abs(arrived-startFlight.time-startFlight.left)<.25);
     await click('.traffic .x');
     await click('[data-action=close-inspector]');
     await shot('towers3d');
