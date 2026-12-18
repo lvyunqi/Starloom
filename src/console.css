@@ -43,7 +43,8 @@
 #ui :is(.tbtn,.bb,.btn,.recipe,.rbtn,.menu-btn,.pill,.act):enabled:is(:hover,:active) {color:#ffe3b7;background:#382916}
 #ui .map-label {pointer-events:auto;cursor:pointer}
 #ui .map-label.chosen {color:#ffdc95;border-color:#ffdc95;background:#392718e8}
-#ui .world-setup .seed-preview-stage::after {content:'拖动旋转 · 点星系勘探'}
+#ui .world-setup .seed-preview-stage::after {content:attr(data-scale)}
+#ui .map-label[hidden] {display:none}
 #ui #modal.atlas-mode {background:none;backdrop-filter:none}
 #ui:has(.atlas-mode) > :not(#modal,#toast) {visibility:hidden}
 .atlas {width:100%;height:100%;display:grid;grid-template: auto minmax(0,1fr) / minmax(0,1fr) clamp(245px,30%,380px);padding:calc(10px + var(--sat)) calc(16px + var(--sar)) calc(10px + var(--sab)) calc(16px + var(--sal));gap:10px}

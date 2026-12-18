@@ -2,7 +2,9 @@ import {biosphere} from './biome';
 import type {GeneratedMap} from '../game/types';
 import type {EcologyMode} from '../game/galaxy';
 // Three.js stage (v2): a whole-sphere planet with a third-person engineer robot, PBR materials, bloom lighting.
-import {sky} from './launchShaders';
+import {sky,corona} from './launchShaders';
+import {globe,orbitAt} from './orbits';
+import type {Galaxy} from '../game/galaxy';
 import {escapeBase,obstructed,slide} from '../game/walking';
 import type {GameState as WalkMap} from '../game/types';
 import { radius } from '../game/layout';
@@ -150,8 +152,20 @@ export class Stage {
   private starDust!: THREE.Points;
   private galaxyPoints!: THREE.Points;
   private galaxySignature = '';
+  private skyGalaxySeed?:number;
   private sunLight!: THREE.DirectionalLight;
-  private sunSprite!: THREE.Sprite;
+  private readonly skyTime={value:0};
+  private readonly skyPlanets:ReturnType<typeof globe>[]=[];
+  private readonly homeOffset=new THREE.Vector3();
+  private readonly sunSprite=new THREE.Mesh(new THREE.PlaneGeometry(4,4),new THREE.ShaderMaterial({
+    uniforms:{time:this.skyTime},transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+    vertexShader:`varying vec2 pos;
+      void main(){
+        pos=position.xy;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:corona,
+  }));
   private terrainMesh: THREE.Mesh | null = null;
   private terrainMat: THREE.MeshStandardMaterial | null = null;
   private basePlanet!: THREE.Mesh;
@@ -267,23 +281,46 @@ export class Stage {
     });
     this.galaxyPoints = new THREE.Points(new THREE.BufferGeometry(), galaxyGlow);
     this.galaxyPoints.frustumCulled = false; this.scene.add(this.galaxyPoints);
-    // distant sun glow (off to the side, purely decorative)
-    const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d')!;
-    const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-    gr.addColorStop(0, 'rgba(255,246,220,1)'); gr.addColorStop(0.12, 'rgba(255,236,190,0.9)'); gr.addColorStop(0.34, 'rgba(255,190,110,0.32)'); gr.addColorStop(1, 'rgba(255,140,60,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
-    const tex = new THREE.CanvasTexture(cv);
-    this.sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xfff1d6, transparent: true, opacity: 0.95, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending }));
-    this.sunSprite.scale.set(620, 620, 1); this.sunSprite.position.set(-1900, 1400, 1500);
+    this.sunSprite.scale.setScalar(650);
     this.scene.add(this.sunSprite);
   }
 
-  private updateGalaxyPoints(galaxy: any) {
-    const systems = galaxy?.systems;
-    if (!Array.isArray(systems)) return;
-    const signature = String(galaxy.seed ?? '') + ':' + systems.map((s: any) => s.id + ':' + (s.positionAU?.x ?? s.position?.x)).join('|');
-    if (signature === this.galaxySignature) return;
-    this.galaxySignature = signature;
+  private updateSky(galaxy:Galaxy,seconds:number,mode:EcologyMode='varied') {
+    const system=galaxy?.systems[0];
+    if(!system) return;
+    if(this.skyGalaxySeed!==galaxy.seed) {
+      for(const body of this.skyPlanets) {
+        if(body) {
+          this.scene.remove(body);
+          body.geometry.dispose();
+          body.material.dispose();
+        }
+      }
+      this.skyPlanets.length=0;
+      this.skyGalaxySeed=galaxy.seed;
+    }
+    orbitAt(system.planets[0],seconds,this.homeOffset);
+    this.sunLight.position.copy(this.homeOffset).setLength(-650);
+    this.sunSprite.position.copy(this.camera.position).addScaledVector(this.sunLight.position,5);
+    this.sunSprite.quaternion.copy(this.camera.quaternion);
+    for(let i=1;i<system.planets.length;i++){
+      const p=system.planets[i];
+      if(!this.skyPlanets[i]){
+        const body=globe(p,galaxy.seed,this.skyTime,mode);
+        this.skyPlanets[i]=body;
+        this.scene.add(body);
+      }
+      const body=this.skyPlanets[i];
+      orbitAt(p,seconds,body.position).sub(this.homeOffset);
+      const au=body.position.length();
+      body.scale.setScalar(47*Math.sqrt(p.radius)/Math.max(.7,Math.sqrt(au*.32)));
+      body.position.setLength(2900).add(this.camera.position);
+      body.rotation.y=this.time*.04;
+    }
+    const systems=galaxy.systems;
+    const signature=galaxy.seed+':'+systems.length;
+    if(signature===this.galaxySignature) return;
+    this.galaxySignature=signature;
     const pos: number[] = [], colors: number[] = [], sizes: number[] = [];
     const palette: Record<string, [number, number, number]> = {
       yellow: [1, .78, .42], red: [1, .34, .23], blue_giant: [.42, .72, 1], radio: [.68, .5, 1], black_hole: [.95, .82, .58],
@@ -291,7 +328,9 @@ export class Stage {
     for (const system of systems) {
       const p = system.positionAU ?? system.position;
       if (!p || (p.x === 0 && p.y === 0 && p.z === 0)) continue;
-      const v = new THREE.Vector3(p.x, p.y, p.z).normalize().multiplyScalar(4200);
+      // Keep the generated three-dimensional AU spacing. The shared display
+      // scale fits the current playable region within the sky camera's range.
+      const v = new THREE.Vector3(p.x, p.y, p.z).multiplyScalar(.02);
       pos.push(v.x, v.y, v.z);
       colors.push(...(palette[system.starType] ?? palette.yellow));
       sizes.push(system.starType==='blue_giant'?22:system.starType==='black_hole'?19:system.starType==='radio'?17:14);
@@ -1160,7 +1199,7 @@ export class Stage {
   // ===================================================================== frame
   render(state: any, dt: number, view?: RenderHints) {
     this.time += dt;
-    this.updateGalaxyPoints(state?.galaxy);
+    this.skyTime.value=this.time;
     if(this.biome) this.biome.time.value=this.time;
     this.sync(state);
     if(view) {
@@ -1184,10 +1223,7 @@ export class Stage {
       this.stars.position.copy(this.camera.position);
       this.starDust.position.copy(this.camera.position);
       this.galaxyPoints.position.copy(this.camera.position);
-      const solarPulse = 1 + Math.sin(this.time * .72) * .035 + Math.sin(this.time * 1.93) * .014;
-      this.sunSprite.scale.set(620 * solarPulse, 620 * solarPulse, 1);
-      this.sunSprite.rotation.z = this.time * .004;
-      (this.sunSprite.material as THREE.SpriteMaterial).opacity = .84 + Math.sin(this.time * .9) * .06;
+      this.updateSky(state.galaxy,state.time,state.world?.ecology??'varied');
       if (this.quality === 'high' && !this.composer) this.setupComposer();
       if (this.quality === 'high' && this.composer && this.bloomPass) {
         this.composer.render(dt);

@@ -1,5 +1,6 @@
 import * as T from 'three';
-import type { Galaxy, StarType } from '../game/galaxy';
+import type { Galaxy, StarType, EcologyMode } from '../game/galaxy';
+import {globe, orbitAt} from './orbits';
 import { dysonBuild } from '../game/dyson';
 import { SAIL_GOAL } from '../game/data';
 import { collectors, corona, sky, stellarLight } from './launchShaders';
@@ -131,7 +132,8 @@ export class StellarScene {
   private readonly systems = new T.Group();
   private readonly dust = particles(2800, 0, 0, true);
   private readonly markers: T.Mesh[] = [];
-  private readonly planets: T.Mesh[] = [];
+  private readonly planets: ReturnType<typeof globe>[] = [];
+  private orbits!: T.LineSegments<T.BufferGeometry,T.LineBasicMaterial>;
   private labelElements: HTMLElement[] = [];
   private labelSizes:{width:number;height:number}[]=[];
   private galaxy?: Galaxy;
@@ -161,7 +163,7 @@ export class StellarScene {
     this.scene.add(this.background, this.stars, this.dyson);
   }
 
-  private buildMap(galaxy: Galaxy) {
+  private buildMap(galaxy: Galaxy,mode:EcologyMode) {
     this.galaxy = galaxy;
     this.disposeGroup(this.systems);
     this.systems.clear();
@@ -182,6 +184,7 @@ export class StellarScene {
       point.position.set(x,y,z).multiplyScalar(1/2000);
       point.userData.size = home ? 1.8 : hole || system.starType==='blue_giant' ? 1.05 : .8;
       point.renderOrder = 2;
+      point.userData.home=home;
       this.markers.push(point);
       this.systems.add(point);
       if (home) {
@@ -191,15 +194,17 @@ export class StellarScene {
           for (const [i,v] of ring.entries()) {
             if (i) marks.push(new T.Vector3(ring[i-1].x,0,ring[i-1].y),new T.Vector3(v.x,0,v.y));
           }
-          const planet = new T.Mesh(new T.SphereGeometry(.012*p.radius,32,20),
-            new T.MeshBasicMaterial({color:p.hasLife ? 0x77deff : p.type==='lava' ? 0xff7540 : 0xffd596,toneMapped:false}));
+          const planet=globe(p,galaxy.seed,this.time,mode);
+          planet.userData.body=p;
+          planet.userData.size=.014*Math.sqrt(p.radius);
+          planet.scale.setScalar(planet.userData.size);
           planet.userData.radius = radius;
           this.planets.push(planet);
           this.systems.add(planet);
         }
       }
     }
-    this.systems.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(marks),
+    this.systems.add(this.orbits=new T.LineSegments(new T.BufferGeometry().setFromPoints(marks),
       new T.LineBasicMaterial({color:0xffd99d,opacity:.46,transparent:true,depthWrite:false,toneMapped:false})));
   }
 
@@ -224,10 +229,10 @@ export class StellarScene {
     }
   }
 
-  private updateMap(slot: HTMLElement, rect: DOMRect, rotation:T.Quaternion, zoom:number) {
+  private updateMap(slot: HTMLElement, rect: DOMRect, rotation:T.Quaternion, zoom:number,seconds:number) {
     const {width,height} = rect;
     const viewport = width+'x'+height;
-    const key = viewport+'@'+zoom+':'+rotation.toArray().join(',');
+    const key = viewport+'@'+zoom+':'+rotation.toArray().join(',')+'@'+seconds;
     if (key === this.layoutKey && slot.firstElementChild === this.labelElements[0]) return;
     this.layoutKey = key;
     if (this.viewportKey !== viewport) {
@@ -235,53 +240,58 @@ export class StellarScene {
       this.viewportKey = viewport;
       this.labelElements = [];
     }
-    this.map.quaternion.copy(rotation).multiply(this.initialRotation);
-    const camera = this.mapCamera, distance = camera.position.z;
-    const v = new T.Vector3();
-    // Zoom is a semantic scale. High values stay over the home planet, the
-    // middle range reveals its star system, and low values open the complete
-    // 3D galaxy. Remote stars fade instead of popping in as a flat overlay.
-    const localFocus = T.MathUtils.smoothstep(zoom,1.15,2.75);
-    const homeMarker = this.markers.find(point => point.userData.size>1.5);
-    for (const point of this.markers) {
-      const material = point.material as T.ShaderMaterial;
-      const isHome = point===homeMarker;
-      if (material.uniforms.visibility) material.uniforms.visibility.value = isHome ? 1 : 1-localFocus;
-      // At the starting planet view, remote star sprites are outside the
-      // semantic layer and must not leave a clipped plane at the viewport edge.
-      point.visible = isHome || localFocus < .82;
+    const camera=this.mapCamera, distance=camera.position.z;
+    const v=new T.Vector3(), side=Math.min(width,height);
+    const focus=T.MathUtils.smoothstep(zoom,1.42,2.4);
+    const far=1-T.MathUtils.smoothstep(zoom,.62,1.35);
+    const above=new T.Quaternion().setFromEuler(new T.Euler(1.05+.52*focus,0,0));
+    this.map.quaternion.copy(rotation).multiply(above.slerp(this.initialRotation,far));
+    const home=this.planets[0];
+    for(const planet of this.planets) {
+      orbitAt(planet.userData.body,seconds,planet.position).setLength(planet.userData.radius);
+      planet.visible=far<1 && (planet===home || focus<1);
+      planet.material.uniforms.opacity.value=(1-far)*(planet===home?1:1-focus);
     }
-    let size = Math.min(width,height)*.74;
-    const fit = localFocus>.18
-      ? this.planets.map(planet => new T.Vector3(planet.userData.radius,0,0))
-      : this.markers.map(marker => marker.position);
-    for (const point of fit) {
-      v.copy(point).applyQuaternion(this.map.quaternion);
-      const perspective = distance/(distance-v.z);
-      size = Math.min(size,width*.43/Math.max(.001,Math.abs(v.x*perspective)),height*.41/Math.max(.001,Math.abs(v.y*perspective)));
+    // Translate in the rotated frame so the selected planet stays at the centre.
+    this.map.position.copy(home.position).applyQuaternion(this.map.quaternion).multiplyScalar(-focus);
+    this.orbits.material.opacity=.55*(1-far)*(1-focus);
+    this.dust.visible=far>0;
+    let fit=side*.74;
+    for(const marker of this.markers) {
+      v.copy(marker.position).applyQuaternion(this.map.quaternion);
+      const perspective=distance/(distance-v.z);
+      fit=Math.min(fit,width*.42/Math.abs(v.x*perspective),height*.4/Math.abs(v.y*perspective));
     }
-    // Keep the authored home system fully inside the first viewport. Extra
-    // wheel distance still tightens the view after the home-system layer.
-    size *= localFocus>.18
-      ? 1 + localFocus*1.15 + Math.max(0,zoom-2.4)*.15
-      : Math.max(.58,zoom);
+    const systemScale=side*1.42;
+    const overview=T.MathUtils.lerp(systemScale,fit,far);
+    const close=side*.325/home.userData.size*Math.max(1,zoom/2.4);
+    const size=overview*Math.pow(close/overview,focus);
     camera.aspect = width/height;
     camera.fov = T.MathUtils.radToDeg(2*Math.atan(height/(2*size*distance)));
     camera.updateProjectionMatrix();
     this.map.updateMatrixWorld();
-    const labels = this.markers.map((point,index) => {
-      point.quaternion.copy(this.map.quaternion).invert();
+    const labels=[...this.markers,...this.planets].map((point,index)=>{
+      const star=index<this.markers.length;
+      const local=point.userData.home;
       v.setFromMatrixPosition(point.matrixWorld);
-      const depth = distance/(distance-v.z);
-      const scale = Math.min(.29, 82/size) * point.userData.size;
-      point.scale.setScalar(scale/Math.sqrt(depth));
+      const depth=distance/(distance-v.z);
+      if(star){
+        point.quaternion.copy(this.map.quaternion).invert();
+        const opacity=local?1-focus:far;
+        point.visible=opacity>0;
+        (point.material as T.ShaderMaterial).uniforms.visibility.value=opacity;
+        point.scale.setScalar(Math.min(.29,side*.16/size)*point.userData.size/Math.sqrt(depth));
+      }
       v.project(camera);
-      return {x:v.x*width/2, y:-v.y*height/2, index, home:point.userData.size>1.5, hidden:!point.userData.size || (localFocus>.82 && point!==homeMarker)};
+      const hidden=star?(local?focus>.25:far<.65):far>.32 || (point!==home && focus>.2);
+      const radius=star?12:point.userData.size*size*depth;
+      return {x:v.x*width/2,y:-v.y*height/2,index,home:local||point===home,hidden,radius};
     });
+    slot.dataset.scale=focus>.25?'行星':far>.5?'宇宙':'星系';
     this.placeLabels(slot,labels);
   }
 
-  render(renderer:T.WebGLRenderer, slot:HTMLElement, galaxy:Galaxy|undefined, now:number, sails=SAIL_GOAL, rotation?:T.Quaternion, mapZoom=1, project?:{rockets:number;panels:number}) {
+  render(renderer:T.WebGLRenderer, slot:HTMLElement, galaxy:Galaxy|undefined, now:number, sails=SAIL_GOAL, rotation?:T.Quaternion, mapZoom=1, project?:{rockets:number;panels:number},seconds=0,mode:EcologyMode='varied') {
     const { clientWidth:w, clientHeight:h } = renderer.domElement;
     const rect = slot.getBoundingClientRect();
     if (!w || !h || !rect.width || !rect.height) return;
@@ -306,15 +316,12 @@ export class StellarScene {
       points.material.uniforms.scale.value = renderer.getPixelRatio() * (points === this.stars ? .8 : Math.min(1,radius/210));
     }
     if (galaxy) {
-      if (galaxy !== this.galaxy) this.buildMap(galaxy);
-      this.updateMap(slot,rect,rotation!,mapZoom);
+      if (galaxy !== this.galaxy) this.buildMap(galaxy,mode);
+      this.updateMap(slot,rect,rotation!,mapZoom,seconds);
       this.dust.rotation.y = -.013*t;
       this.dust.material.uniforms.time.value = t;
       this.dust.material.uniforms.scale.value = renderer.getPixelRatio()*.72;
-      this.planets.forEach((planet,i) => {
-        const a = i*2.45+t*.44/(i+1), r = planet.userData.radius;
-        planet.position.set(r*Math.cos(a),0,r*Math.sin(a));
-      });
+      for(const planet of this.planets) planet.rotation.y=.035*t;
     } else {
       const build = dysonBuild(sails);
       this.outer.visible=!!project?.rockets;
@@ -352,7 +359,7 @@ export class StellarScene {
     }
   }
 
-  private placeLabels(slot:HTMLElement, points:{x:number;y:number;index:number;home:boolean;hidden?:boolean}[]) {
+  private placeLabels(slot:HTMLElement, points:{x:number;y:number;index:number;home:boolean;hidden:boolean;radius:number}[]) {
     const width=slot.clientWidth, height=slot.clientHeight;
     const labels=Array.from(slot.children) as HTMLElement[];
     if (labels.length!==this.labelElements.length||labels.some((label,i)=>label!==this.labelElements[i])) {
@@ -367,13 +374,14 @@ export class StellarScene {
       const label=labels[point.index];
       if (!label) continue;
       label.dataset.mx=String(point.x);label.dataset.my=String(point.y);
+      label.dataset.radius=String(point.radius);
       label.hidden = Boolean(point.hidden) || Math.abs(point.x)>width/2 || Math.abs(point.y)>height/2;
       if (label.hidden) continue;
       const {width:w,height:h}=this.labelSizes[point.index];
       let best:{left:number;top:number;score:number;dx:number;dy:number}|undefined;
       for (let n=0;n<dirs.length;n++) {
         const [dx,dy]=dirs[(n+point.index)%dirs.length];
-        for (const distance of [18,30,44,60,78]) {
+        for (const distance of [18,30,44,60,78].map(d=>d+Math.max(0,point.radius-12))) {
           const left=point.x+dx*distance-w*(1-dx)/2;
           const top=point.y+dy*distance-h*(1-dy)/2;
           const right=left+w,bottom=top+h;
@@ -388,7 +396,7 @@ export class StellarScene {
           }
           let markerOverlap=0;
           for (const other of points) {
-            if (other.index===point.index) continue;
+            if (other.index===point.index || other.hidden) continue;
             const x=Math.max(left,Math.min(other.x,right));
             const y=Math.max(top,Math.min(other.y,bottom));
             const d=Math.hypot(other.x-x,other.y-y);

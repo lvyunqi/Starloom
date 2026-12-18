@@ -898,7 +898,8 @@ async function boot() {
     const dtReal = Math.min(0.1, Math.max(0, (now - lastT) / 1000)); lastT = now;
     if (ui.startVisible || ui.panel==='atlas') {
       stellar ??= new StellarScene();
-      stellar.render(stage.renderer, ui.startScene, ui.previewGalaxy, now, SAIL_GOAL, ui.previewRotation, ui.previewZoom);
+      stellar.render(stage.renderer, ui.startScene, ui.previewGalaxy, now, SAIL_GOAL, ui.previewRotation, ui.previewZoom,undefined,
+        ui.startVisible?0:state.time,ui.startVisible?ui.previewEcology:state.world?.ecology);
       return;
     }
     if (stellar && stage.mode === 'planet') { stellar.dispose(); stellar = undefined; }

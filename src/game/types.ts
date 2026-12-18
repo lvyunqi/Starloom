@@ -173,7 +173,7 @@ export type Kit=BuildingId|'sorter';
 export interface GameState {
   kits?:Partial<Record<Kit,number>>;
   jobs?:{id:Kit|ItemId;left:number;duration:number}[];
-  geology?: { spent: Record<number,number>; retained?: Record<number,ItemId> };
+  geology?: { spent: Record<number,number>; retained?: Record<number,ItemId>; veins?: boolean };
   charge?: number;
   voyage?: {id:ItemId; amount:number; left:number; total:number};
   project?: { rockets:number; panels:number };

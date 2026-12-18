@@ -36,12 +36,15 @@ const solarLight = noise + `
   vec3 sunlight(vec2 pos, float time) {
     float r = length(pos);
     vec2 ray = pos/max(r,.001);
-    float plume = noise2(ray*12.+time*.24)*.7 + noise2(ray*45.-time*.18)*.3;
-    float pulse = 1.+.032*sin(time*1.6)+.018*cos(time*2.3);
-    float limb = .091*pulse + .012*noise2(pos*68.+time*.45);
+    float flow = noise2(ray*8.+r*3.-time*.24);
+    float plume = flow*.6 + noise2(ray*44.+flow*3.-time*.32)*.4;
+    float pulse = 1.+.025*sin(time*1.3)+.015*cos(time*2.3);
+    float limb = .094 + .006*noise2(pos*68.+time*.45);
     vec3 light = vec3(1.,.93,.77)*(1.-smoothstep(limb-.01,limb+.004,r));
     light += vec3(1.,.59,.09)*exp(-max(0.,r-limb)*(14.-plume*7.))*pulse;
     light += vec3(1.,.40,.056)*exp(-r*3.8)*(.48+plume*.56);
+    light += vec3(1.,.36,.06)*pow(plume,3.)*exp(-abs(r-.14)*5.);
+    light += vec3(.9,.23,.04)*exp(-abs(r-.11-.055*flow)*96.)*plume;
     light += vec3(1.,.53,.19)*exp(-abs(pos.y)*125.-abs(pos.x)*1.7)*.55;
     light += vec3(.38,.13,.02)*exp(-abs(pos.y)*23.-r*.93)*pulse;
     return light;
@@ -54,6 +57,42 @@ export const corona = solarLight + `
   void main() {
     float edge=1.-smoothstep(.9,2.05,length(pos));
     gl_FragColor = vec4(sunlight(pos,time),edge);
+  }
+`;
+
+export const worldSurface = noise + `
+  uniform float time, kind, opacity;
+  varying vec3 surface, eye;
+  varying float altitude;
+  void main(){
+    vec3 n=normalize(eye);
+    float rim=1.-max(0.,n.z);
+    vec3 sun=normalize(vec3(-.75,.52,.39));
+    float day=dot(n,sun);
+    vec2 p=surface.xy+surface.z*vec2(.4,.24);
+    float grain=noise2(p*33.)*.55+noise2(p*89.)*.45;
+    vec3 air=vec3(.24,.72,1.);
+    vec3 base;
+    if(kind<.5){
+      vec3 sea=mix(vec3(.015,.08,.22),vec3(.06,.63,.72),smoothstep(-.19,.01,altitude));
+      vec3 land=mix(vec3(.68,.68,.39),vec3(.13,.44,.24),smoothstep(.0,.1,altitude));
+      base=mix(sea,land,smoothstep(-.015,.01,altitude))*(.72+.55*grain);
+      base=mix(base,vec3(.87,.96,1.),smoothstep(.91,.99,abs(surface.y)+grain*.04));
+      vec2 wind=p*5.+vec2(time*.042,0.);
+      float clouds=noise2(wind)*.53+noise2(wind*3.+grain*.5)*.27+grain*.2;
+      base=mix(base,vec3(.95,.98,1.),smoothstep(.5,.77,clouds)*.84);
+      base+=vec3(.82,.93,1.)*pow(max(0.,dot(n,normalize(sun+vec3(0.,0.,1.)))),38.)*.45;
+    }else if(kind<1.5){
+      air=vec3(1.,.26,.04);
+      base=mix(vec3(.37,.09,.04),vec3(1.,.54,.06),grain);
+    }else{
+      air=vec3(1.,.7,.36);
+      float band=sin(surface.y*38.+noise2(p*4.+time*.04)*3.);
+      base=mix(vec3(.68,.32,.18),vec3(1.,.85,.62),.52+.32*band+.14*grain);
+    }
+    vec3 light=base*(.16+.98*smoothstep(-.26,1.,day));
+    light+=air*(.18*rim+.85*pow(rim,3.))*(.62+.38*day);
+    gl_FragColor=vec4(light,opacity);
   }
 `;
 
@@ -80,8 +119,8 @@ export const stellarLight = solarLight + `
       color += tint*exp(-axis*52.-r*2.8)*(.75+.45*sin(t*4.));
     }
     float edge=1.-smoothstep(1.12,1.58,r);
-    color *= edge;
-    gl_FragColor = vec4(color,edge*visibility);
+    float alpha=edge*visibility;
+    gl_FragColor=vec4(color*alpha,alpha);
   }
 `;
 

@@ -134,10 +134,15 @@ import { harvest } from './mining';
 import { ITEMS } from './data';
 
 export function generateMap(seed=20261216, expandedAt=128, factor=1,
-  geology:NonNullable<GameState['geology']>={spent:{}}, expanded=true):GeneratedMap {
+  geology:NonNullable<GameState['geology']>={spent:{},veins:true}, expanded=true):GeneratedMap {
   const res=Array<ItemId|null>(MAP_W*MAP_H).fill(null);
   const amounts:Record<number,number>={}, resourceTotals:Inventory={}, patches:MapPatch[]=[];
   const sites=new Map(deposits(seed,factor).map(s=>[s.y*MAP_W+s.x,s]));
+  // Old saves identify deposits by cell. Overlay their exact type and capacity
+  // before debiting spent ore, so mining and depleted sites survive the upgrade.
+  if(!geology.veins) {
+    for(const site of deposits(seed,factor,true)) sites.set(site.y*MAP_W+site.x,site);
+  }
   for(const [k,id] of Object.entries(geology.retained??{})) {
     const type=id as Resource;
     sites.set(+k,{type,x:+k%MAP_W,y:Math.floor(+k/MAP_W),amount:Math.round(reserves[type]*factor)});
@@ -168,5 +173,5 @@ export function migrateGeology(s:GameState) {
       for(const {x,y} of h.cells) retained[y*MAP_W+x]=h.ore!;
     }
   }
-  return {spent:{},retained};
+  return {spent:{},retained,veins:true};
 }
