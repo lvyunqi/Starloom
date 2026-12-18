@@ -156,7 +156,7 @@ export function sorterError(s:GameState, from:string, to:string) {
   if (a.type!=='belt' && (s.sorters?.filter(f=>f.from===from).length ?? 0)>=portBudget(a).outputs) return '起点无可用出口';
   if (b.type!=='belt' && (s.sorters?.filter(f=>f.to===to).length ?? 0)>=portBudget(b).inputs) return '终点无可用入口';
   if (a.type!=='belt' && b.type!=='belt' && !outputs(s,a).some(id=>accepts(b,id))) return '两端配方不匹配';
-  if(s.kits) return s.kits.sorter?'':'请先制造分拣器';
+  if(s.kits) return s.kits.sorter?'':'分拣器库存不足';
   if (!s.inv.gear || !s.inv.iron_ingot) return '需要齿轮和铁锭各 1';
   return '';
 }

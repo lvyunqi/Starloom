@@ -44,11 +44,12 @@ try {
     a.syncFlightTier();a.refreshUI();
   });
   await tap('[data-panel=fuel]');
-  await tap('[data-action=fuel][data-id=coal]');
-  assert.equal(await p.evaluate(()=>window.__starloom.state.charge),72);
+  await tap('.mech-slot[data-id="0"]');
+  await tap('[data-action=fuel-load-to][data-id=coal]');
+  assert.equal(await p.evaluate(()=>window.__starloom.state.chambers[0].count),2);
   await tap('[data-action=close-panel]');
   await tap('#btn-fly');
-  await p.waitForFunction(()=>window.__starloom.state.charge<72);
+  await p.waitForFunction(()=>window.__starloom.stage.botFlying);
   await tap('#btn-fly');
   await tap('[data-panel=atlas]');
   await tap('[data-action=planet][data-id="0,1"]');

@@ -24,24 +24,24 @@ export const {items:ITEMS,recipes:RECIPES}=JSON.parse(JSON.stringify(catalog)) a
 };
 
 export const BUILDINGS: Record<BuildingId, BuildingDef> = {
-  thermal:{name:'火力发电机',short:'火电',cost:{steel:6,gear:6,coil:4,circuit:3},power:-2400,category:'power',desc:'额定 2.4 MW，可燃烧多种化石燃料。',hint:'前后各三口，支持传送带和分拣器串联。'},
+  thermal:{name:'火力发电机',short:'火电',cost:{steel:6,gear:6,coil:4,circuit:3},power:-2400,category:'power',desc:'火力发电 · 额定 2.4 MW',hint:'前后各三口，支持传送带和分拣器串联。'},
   nuclear:{name:'核能发电机',short:'核电',cost:{alloy:8,turbine:2,processor:4,ceramic:6},power:-12000,category:'power',desc:'裂变燃料盒供能，额定 12 MW。',hint:'前后各三口，低负载时减少燃料消耗。'},
   fusionPlant:{name:'恒星聚变发电机',short:'聚变',cost:{containment:4,supercoil:6,alloy:12,radiator:4,processor:6},power:-36000,category:'power',desc:'聚变棒供能，额定 36 MW。',hint:'前后各三口，可通过分拣器串联。'},
   tank:{name:'液体储存箱',short:'液罐',cost:{steel:6,glass:4,circuit:2},power:0,category:'log',desc:'单种流体，最多存储 10,000 份。',hint:'四面直连传送带，支持分拣器串联。'},
   tower:{
     name:'星系物流塔',short:'星系塔',cost:{steel:12,titanium:8,processor:3,motor:4,capacitor:4},power:3000,category:'log',
-    desc:'3 仓各 3000 件，25 架运输机与 6 枚货运火箭，储能 300 MJ。行星运输机负责同星球配送，货运火箭可在同一恒星系内往返。',
-    hint:'用分拣器接入产线。设置货仓方向，装入载具，电网余电自动充能。',
+    desc:'星系内物流 · 3 仓 ×3000 · 运输机 25 · 火箭 6 · 储能 300 MJ',
+    hint:'分拣器接驳 · 分仓收发 · 余电充能',
   },
   relay:{
     name:'星际物流塔',short:'星际塔',cost:{alloy:18,hold:2,processor:6,supercoil:4,phase:2},power:12000,category:'log',
-    desc:'5 仓各 10000 件，50 架运输机与 12 枚货运火箭，储能 1200 MJ。装填曲率芯可跨星系收发，也能用作同星系中转站。',
-    hint:'每仓分别设置行星、星系与跨星系收发。储存模式暂停该方向的自动调度。',
+    desc:'跨星系物流 · 5 仓 ×10000 · 运输机 50 · 火箭 12 · 储能 1200 MJ',
+    hint:'分仓收发 · 跨星系运输消耗曲率芯',
   },
   belt: {
     name: '传送带', short: '传送带', cost: { iron_ingot: 1, gear: 1 }, power: 0, category: 'log',
-    desc: '按住并拖动，一次铺一条线；物品会沿箭头方向移动，在拐角自动转弯。',
-    hint: '从机器旁边开始拖，箭头方向就是物品的流向。每分钟约 300 件。',
+    desc: '沿箭头方向输送 · 自动转弯',
+    hint: '拖动铺设 · 箭头指向下游',
   },
   miner: {
     name: '采矿机', short: '采矿机', cost: { iron_ingot: 8, gear: 4, circuit: 2 }, power: 120, category: 'prod',
@@ -75,33 +75,33 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   },
   smelter: {
     name: '电弧熔炉', short: '熔炉', cost: { iron_ingot: 10, gear: 4 }, power: 180, category: 'prod',
-    desc: '把矿石或锭熔炼成新的材料。放入后在下方选择配方。',
-    hint: '用 180 kW 电力，按配方时长把进料变成产物。',
+    desc: '矿石冶炼 · 锭材加工',
+    hint: '额定负载 180 kW · 分拣器进出料',
   },
   assembler: {
     name: '装配机', short: '装配机', cost: { iron_ingot: 12, gear: 6, circuit: 6 }, power: 150, category: 'prod',
-    desc: '把零件组装成齿轮、磁线圈、电路板，甚至太阳帆。',
+    desc: '零件装配 · 电子元件与轨道组件',
     hint: '通过分拣器进料、出料。',
   },
   lab: {
     name: '矩阵研究站', short: '研究站', cost: { iron_ingot: 12, coil: 4, circuit: 4 }, power: 240, category: 'prod',
-    desc: '合成五种科技矩阵与奇异凝聚体；矩阵入库后即可在「研究」里解锁新科技。',
-    hint: '从研究站或储存箱取出矩阵，再去研究科技。',
+    desc: '科技矩阵合成 · 奇异凝聚体合成',
+    hint: '科研消耗背包中的矩阵',
   },
   wind: {
     name: '风力涡轮机', short: '风机', cost: { iron_ingot: 12, gear: 4, coil: 2 }, power: -300, category: 'power',
-    desc: '额定 300 kW，实际输出受星球风力百分比影响。母星固定 70%，荒芜与冰封世界通常风力更强，最高 200%。',
-    hint: '风力是星球级环境属性。选址不会改变风力值，但不同星球的同型风机输出不同。',
+    desc: '额定 300 kW · 风力上限 200%',
+    hint: '实际输出 = 额定功率 × 行星风力',
   },
   solar: {
     name: '太阳能板', short: '光伏', cost: { copper_ingot: 8, circuit: 4, glass: 2 }, power: -600, category: 'power',
     desc: '额定 600 kW，发电量随地表受光角度变化。夜间仅保留 4% 漫射光输出。',
-    hint: '昼夜线随自转移动。潮汐锁定世界的昼面可持续高效发电，夜面则需其他能源补足。',
+    hint: '日照角度影响输出 · 夜间效率 4%',
   },
   storage: {
     name: '小型储存箱', short: '储存箱', cost: { iron_ingot: 6, gear: 2 }, power: 0, category: 'log',
     desc: '四面都有物流接口，可向上堆叠。每箱提供 24 个储存格。',
-    hint: '传送带或分拣器可从四面接入，满箱后向上转移。',
+    hint: '四向接入 · 下层满仓后向上储存',
   },
   launchpad:{
     name:'轨道发射台',short:'发射台',cost:{alloy:12,processor:4,truss:4,thruster:2},power:1200,category:'dyson',
@@ -111,11 +111,11 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   exchange:{
     name:'蓄电池交换站',short:'交换站',cost:{steel:6,coil:6,circuit:4,graphite:4},power:1500,category:'power',
     desc:'选择充电或放电。充电效率 90%，放电补足电网缺口，空电池可循环使用。',
-    hint:'分拣器供给电池，另一侧送出。切换模式前请完成放电。',
+    hint:'分拣器进出料 · 放电时模式锁定',
   },
   ejector: {
     name: '电磁弹射器', short: '弹射器', cost: { steel: 12, circuit: 10, gear: 12, glass: 4 }, power: 400, category: 'dyson',
-    desc: '接收太阳帆并射入恒星轨道，每发射一枚就推进一格戴森球进度。',
+    desc: '太阳帆入轨 · 首层星茧施工',
     hint: '用分拣器送入太阳帆。共需弹射 ' + SAIL_GOAL + ' 枚完成首层。',
   },
 };
@@ -160,7 +160,7 @@ export const TECHS: Tech[] = [
     desc: '解锁信息矩阵配方：逻辑芯片 + 晶格硅。',
     unlocks: { recipes: ['purple_matrix'] } },
   { id: 'dyson_theory', name: '戴森球理论', tag: '星茧', time: 38, cost: { purple_matrix: 14, yellow_matrix: 8 },
-    desc: '解锁电磁弹射器与太阳帆配方。把太阳帆射入轨道，开始编织属于你的恒星。',
+    desc: '电磁弹射器 · 太阳帆入轨',
     unlocks: { buildings: ['ejector'], recipes: ['sail'] } },
   { id: 'sail_boost', name: '光子推进', tag: '星茧', time: 28, cost: { purple_matrix: 12, solar_sail: 12 },
     desc: '优化弹射轨道：所有电磁弹射器的弹射速度翻倍。', unlocks: { effect: 'ejector_speed' } },
@@ -193,7 +193,7 @@ TECHS.push(
 );
 
 const specialtyTechs:Tech[]=[
-  {id:'combustion',name:'热能转换',tag:'能源',time:18,cost:{blue_matrix:6,gear:6},desc:'用煤、石墨、油品、氢和燃料芯等燃烧发电。空炉先吸收来料点火，燃烧中的燃料沿串联线路继续后送。',unlocks:{buildings:['thermal']}},
+  {id:'combustion',name:'热能转换',tag:'能源',time:18,cost:{blue_matrix:6,gear:6},desc:'火力发电 · 空炉优先点火，余料顺次转运',unlocks:{buildings:['thermal']}},
   {id:'fluid_storage',name:'密封储液',tag:'物流',time:22,cost:{red_matrix:6,glass:8},desc:'建造液体储存箱，储存石油、氢气和化工流体。',unlocks:{buildings:['tank']}},
   {id:'fission',name:'可控裂变',tag:'能源',time:42,cost:{yellow_matrix:12,processor:4,titanium:8},desc:'提取重核晶粒并封装裂变燃料盒，解锁核能发电。',unlocks:{buildings:['nuclear'],recipes:['isotope','fission_cell','boost_cell']}},
   {id:'stellar_power',name:'恒星聚变发电',tag:'能源',time:56,cost:{purple_matrix:18,containment:4,supercoil:4},desc:'消耗聚变棒驱动大型发电机，额定输出 36 MW。',unlocks:{buildings:['fusionPlant']}},

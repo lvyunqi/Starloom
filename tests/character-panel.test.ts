@@ -1,33 +1,38 @@
 import {describe,expect,it} from 'vitest';
-import {readFileSync} from 'node:fs';
 import {newGame} from '../src/game/sim';
-import {fuelPanel} from '../src/survey';
-import {ITEMS} from '../src/game/data';
-import {fuelMJ} from '../src/game/expedition';
+import {fuelPanel,chamberPicker} from '../src/character';
+import {loadBoostChamber,loadFuelChamber,unloadBoostChamber,unloadFuelChamber} from '../src/game/expedition';
 
-describe('engineer and storage panels',()=>{
-  it('presents square equipment slots and only offers fuel already in the backpack',()=>{
-    const s=newGame(),fuel=Object.keys(fuelMJ)[0],boost=Object.entries(ITEMS).find(([,item])=>!!item.boost)![0];
-    s.inv[fuel as keyof typeof s.inv]=4;
-    s.inv[boost as keyof typeof s.inv]=2;
+describe('engineer panel',()=>{
+  it('uses researched movement and only lists backpack items in the active picker',()=>{
+    const s=newGame();
+    s.done.push('jetpack','exoskeleton');
+    s.inv={coal:4,boost_cell:2};
     const html=fuelPanel(s);
-    expect(html).toContain('工程师档案');
-    expect(html).toContain('行星作业单元 · Mk-I');
-    expect(html).toContain('class="mech-slots"');
-    expect((html.match(/class="mech-slot-picker"/g)??[]).length).toBe(7);
-    expect(html).toContain(`data-action="fuel-load-to" data-id="${fuel}"`);
-    expect(html).toContain(`data-action="fuel-boost-load" data-id="${boost}"`);
-    expect(html).not.toContain('背包燃料');
-    expect(html).not.toContain('MJ/件');
-    const empty=fuelPanel(newGame());
-    expect(empty).not.toContain('data-action="fuel-load-to"');
-    expect(empty).not.toContain('data-action="fuel-boost-load"');
+    expect(html).toContain('矢量加速');
+    expect(html).toContain('21 m/s');
+    expect(html.match(/class="mech-slot empty"/g)).toHaveLength(7);
+    expect(html).not.toContain('fuel-load-to');
+    expect(chamberPicker(s,5)).toContain('data-id="coal" data-value="5"');
+    expect(chamberPicker(s,6)).toContain('data-id="boost_cell"');
+    expect(chamberPicker(s,6)).not.toContain('coal');
   });
-
-  it('anchors storage inventory to the viewport center on every screen size',()=>{
-    const css=readFileSync('src/styles.css','utf8');
-    expect(css).toContain('#inspector:has([data-dyn=bins]) {position:fixed;');
-    expect(css).toContain('display:grid;place-items:center;z-index:20;');
-    expect(css).toContain('.stock-pair {display:grid;grid-template-columns:1fr 1fr;');
+  it('honors explicit indices and rejects incompatible or missing slots',()=>{
+    const s=newGame();s.inv={coal:7,graphite:3};
+    loadFuelChamber(s,'coal',2,0);
+    loadFuelChamber(s,'coal',3,5);
+    expect(s.chambers![5]?.count).toBe(3);
+    expect(loadFuelChamber(s,'graphite',3,5).ok).toBe(false);
+    expect(loadFuelChamber(s,'coal',2,6).ok).toBe(false);
+    expect(s.inv.coal).toBe(2);
+  });
+  it('keeps both slots intact if the backpack is full',()=>{
+    const s=newGame();s.inv={coal:1,boost_cell:1};
+    loadFuelChamber(s,'coal');loadBoostChamber(s,'boost_cell');
+    s.inv.iron_ore=4000;
+    expect(unloadFuelChamber(s,0).ok).toBe(false);
+    expect(unloadBoostChamber(s).ok).toBe(false);
+    expect(s.chambers![0]?.count).toBe(1);
+    expect(s.burstCount).toBe(1);
   });
 });

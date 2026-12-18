@@ -236,7 +236,7 @@ async function boot() {
   btnBoost.addEventListener('contextmenu', (e) => e.preventDefault());
 
   function bridgeReason() {
-    return state.kits?.belt?'':'请先制造传送带';
+    return state.kits?.belt?'':'传送带库存不足';
   }
   function planSummary() {
     if(sorting) return anchor && end ? (state.tiles[coord(anchor)]?.type==='belt'?'进料 ': '出料 ')+coord(anchor)+' → '+coord(end) : '分拣器';
@@ -551,6 +551,7 @@ async function boot() {
       case 'fuel-unload': {
         const result=unloadFuelChamber(state,Number(id));
         if(result.ok){save.markDirty();ui.openPanel('fuel');refreshUI();}
+        else ui.toast('背包空间不足','warn');
         break;
       }
       case 'fuel-boost-load': {
@@ -562,6 +563,7 @@ async function boot() {
       case 'fuel-boost-unload': {
         const result=unloadBoostChamber(state,50);
         if(result.ok){save.markDirty();ui.openPanel('fuel');refreshUI();}
+        else ui.toast('背包空间不足','warn');
         break;
       }
       case 'deliver': {
@@ -570,7 +572,7 @@ async function boot() {
           ui.toast('发射台已装填');
           refreshUI();
         }
-        else ui.toast('需要发射台和成套物资，每枚火箭配 6 块集光板，请检查空位','warn');
+        else ui.toast('装填失败 · 需空闲发射台、火箭 ×1、集光板 ×6','warn');
         break;
       }
       case 'scout': {
@@ -648,7 +650,7 @@ async function boot() {
         if(!state.kits?.sorter){ui.openPanel('bag');ui.focusKit('sorter');break;}
         moving=[];clearPlan(); buildMode=null; selected=null; bridging=false; sorting=!sorting; refreshUI(); break;
       case 'detach':
-        if(!detachSorter(state,Number(id))) {ui.toast('请先腾出背包空间','warn');break;}
+        if(!detachSorter(state,Number(id))) {ui.toast('背包空间不足','warn');break;}
         stage.signature=''; save.markDirty(); refreshUI(); break;
       case 'turn': {
         const t=selected && tileAtPoint(selected.x,selected.y);
@@ -819,7 +821,7 @@ async function boot() {
         if(!target || slot===save.activeSlot) break;
         const previousSlot=save.activeSlot;
         const previousSuspended=save.suspended;
-        if(save.suspended) { ui.toast('请先手动保存恢复的进度','warn'); break; }
+        if(save.suspended) { ui.toast('恢复进度尚未手动保存','warn'); break; }
         if(!await save.saveNow(state,getView())) { ui.toast('切换失败，当前存档未能保存','warn'); break; }
         if(target.exists) {
           const loaded=await save.load(slot);
@@ -858,7 +860,7 @@ async function boot() {
       case 'export-copy': {
         const text = await save.exportText(state, getView());
         try { await navigator.clipboard.writeText(text); ui.toast('存档文本已复制到剪贴板', 'good'); }
-        catch { ui.toast('复制失败，请使用导出文件', 'warn'); }
+        catch { ui.toast('复制失败 · 可导出文件', 'warn'); }
         break;
       }
       case 'import-text': {
@@ -909,7 +911,7 @@ async function boot() {
       case 'toggle-dyson': setDyson(stage.mode !== 'dyson'); break;
       case 'fly': {
         const wasFlying = stage.botFlying;
-        if(!wasFlying && !(state.charge??60)) {ui.openPanel('fuel'); break;}
+        if(!wasFlying && !(state.charge??60) && !state.core?.mj && !state.chambers?.some(c=>c?.count)) {ui.openPanel('fuel'); break;}
         if (!stage.setFlying(!wasFlying)) { ui.toast('飞行系统暂不可用', 'warn'); break; }
         if (wasFlying) { ui.toast('降落中…'); }
         else ui.toast(flightTierNow()?'推进器启动':'基础巡航 · 22 m/s');
@@ -962,7 +964,7 @@ async function boot() {
   // panels that must freeze the world: destructive/save dialogs. Bag / tech / inventory keep the factory + handcraft running.
   const updater=createUpdater(async()=>{
     if(ui.startVisible) return;
-    if(save.suspended || !await save.saveNow(state,getView())) throw new Error('请先在存档管理中确认游戏进度');
+    if(save.suspended || !await save.saveNow(state,getView())) throw new Error('存档进度未确认');
   },resourceCode,()=>ui.startVisible);
   function paused(): boolean { return ui.startVisible || updater.open || ui.panel === 'save' || ui.panel === 'help' || ui.panel === 'victory'; }
   let stellar: StellarScene | undefined;
@@ -989,7 +991,7 @@ async function boot() {
       const j = joystick.value;
       stage.setGround(state);
       if(stage.botFlying && !burn(state,dtReal,canBoost())) {
-        stage.setFlying(false);ui.toast('能源耗尽 · 自动降落，点能源表补充燃料','warn');
+        stage.setFlying(false);ui.toast('能源耗尽 · 自动降落','warn');
       }
       if(!stage.botFlying&&stage.botAlt===0){
         const {x,y}=stage.botTile(),planet=state.galaxy?.systems[0]?.planets[0],system=state.galaxy?.systems[0];
@@ -997,7 +999,7 @@ async function boot() {
         solarRecharge(state,dtReal,efficiency);
       }
       stage.updateBot(dtReal, j.active ? j.x : 0, j.active ? j.y : 0, canBoost());
-      if (stage.landDenied) { stage.landDenied = false; ui.toast('下方有建筑，先飞开一点再降落', 'warn'); }
+      if (stage.landDenied) { stage.landDenied = false; ui.toast('下方有建筑 · 无法降落', 'warn'); }
       // grounded landing auto-disables the button state when a flight tier is lost etc.
       if (!stage.botFlying && boosting) setBoost(false);
 
@@ -1086,5 +1088,5 @@ async function boot() {
 boot().catch((e) => {
   console.error(e);
   const root = document.getElementById('ui');
-  if (root) root.innerHTML = '<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:#04070f;color:#ffd27d;font-size:14px;line-height:1.7;text-align:center;z-index:99">星茧启动失败：<br>' + String((e && (e as Error).message) || e) + '<br>请刷新页面重试。</div>';
+  if (root) root.innerHTML = '<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:#04070f;color:#ffd27d;font-size:14px;line-height:1.7;text-align:center;z-index:99">星茧启动失败：<br>' + String((e && (e as Error).message) || e) + '<br>刷新重试</div>';
 });
