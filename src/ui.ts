@@ -1,3 +1,5 @@
+import { ATMOSPHERE_HEIGHT } from './game/flight';
+import { type Orbit, gravity, escapeSpeed, orbitalProfile, parcelDistance } from './game/orbit';
 import {bindTower,patchTower} from './towerPanel';
 import {isTower,specs} from './game/freight';
 import {upgradeTech} from './game/data';
@@ -10,7 +12,7 @@ import { Quaternion, Vector3 } from 'three';
 // DOM UI layer: HUD, build bar, inspector, tech tree, inventory, save panel, help, toasts.
 import {
   ITEMS, RECIPES, BUILDINGS, BUILD_ORDER, TECHS, DIR_NAMES, DIRS, SAIL_GOAL, RECIPE_BY_BUILDING, INDUSTRY_RATE, INDUSTRY_POWER, INDUSTRY_RECIPE_TIER, INDUSTRY_UPGRADE_COST,
-  unlocked, powerStats, renewableOutputKW, planetWindPercent, canResearch, summarize, FLIGHT_TIERS, HAND_RECIPES, handcraftInfo,
+  unlocked, powerStats, renewableOutputKW, planetWindPercent, canResearch, summarize, HAND_RECIPES, handcraftInfo,
 } from './index-reexports';
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary, WorldSettings } from './index-reexports';
 import { BAG,BOX,STACK,bag,bins,equipment,isKit,used,kitSeconds } from './game/inventory';
@@ -21,7 +23,7 @@ function slots(inv:Record<string,number|undefined>,capacity:number,action='',suf
   for(const [id,n] of Object.entries(inv)) for(let left=n??0;left>0 && cells.length<256;left-=STACK) {
     const name=isKit(id)?equipment[id].name:ITEMS[id as ItemId]?.name;
     if(!name) continue;
-    const attr=action && !isKit(id)?'data-stack="'+id+suffix+':'+((n??0)-left)+'"':'disabled';
+    const attr=action==='orbit-drop' && !isKit(id)?'data-action="orbit-drop" data-id="'+id+'"':action && !isKit(id)?'data-stack="'+id+suffix+':'+((n??0)-left)+'"':'disabled';
     cells.push('<button class="slot" title="'+name+'" '+attr+'>'+glyph(id)+'<b>'+Math.min(STACK,left)+'</b></button>');
   }
   return '<div class="slots">'+cells.join('')+'<span class="slot"></span>'.repeat(Math.max(0,capacity-cells.length))+'</div>';
@@ -59,9 +61,8 @@ export interface UIInfo {
   bridging:boolean;
   pathCount:number;
   summary:string;
-  flight?: { alt:number; tier: number; flying: boolean; airborne: boolean; speed: number; cap: number; boost: boolean };
+  flight?: { escaped:boolean; alt:number; power:number; vertical:number; orbit?:Orbit; inserting:boolean; burst:boolean; flying: boolean; airborne: boolean; speed: number; cap: number; boost: boolean };
   hand?: { id: string; remaining: number; total: number; queue: number } | null;
-  flightBoostUnlocked?: boolean;
   saveSlots?: { slot:number; exists:boolean; savedAt?:string; seed?:number; minutes?:number; buildings?:number; active:boolean; corrupt?:boolean; recovered?:boolean }[];
   saveSlot?: number;
 }
@@ -69,6 +70,9 @@ export interface UIInfo {
 const fmt = (n: number) => (Math.round(n * 10) / 10).toString();
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 const flightGlyph = () => '<svg class="flight-glyph" viewBox="0 0 32 32" aria-hidden="true"><path d="m16 3 4 11 9 6-2 4-8-3v6h-6v-6l-8 3-2-4 9-6z" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 27v3m8-3v3M16 7v10m-3 0h6" stroke="currentColor" stroke-width="1.6"/></svg>';
+const liftGlyph = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="m6 16 10-10 10 10M16 6v17M7 26h18" stroke="currentColor" stroke-width="2" fill="none"/></svg>';
+const orbitGlyph = '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="7" fill="currentColor"/><ellipse cx="16" cy="16" rx="15" ry="5" transform="rotate(-34 16 16)" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>';
+const cellGlyph = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="m16 2 12 7v14l-12 7-12-7V9z" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="m19 6-10 12h6l-2 8 10-13h-6z" fill="currentColor"/></svg>';
 const boostGlyph = '<svg class="boost-glyph" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 10h16M4 16h23M4 22h16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><path d="M23 7l6 9-6 9" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 function costChips(cost: Partial<Record<ItemId, number>>, inv: Partial<Record<ItemId, number>>, cls = ''): string {
@@ -106,8 +110,12 @@ export class UI {
       <output id="dyson-build" class="hidden"></output>
       <div id="joy" aria-label="移动摇杆"><div id="joy-base"><div id="joy-knob"></div><span class="joy-dir">▲</span></div></div>
       <div id="actions">
-        <button id="btn-fly" class="act hidden" data-action="fly" title="喷气背包：起飞 / 降落 (Space)"><span class="act-ic"></span><span class="act-lbl">飞行</span></button>
-        <button id="btn-boost" class="act hidden" data-action="boost" title="加速 (Shift)"><span class="act-ic">»</span><span class="act-lbl">加速</span></button>
+        <button id="btn-orbit" class="act in-flight" data-action="orbit" title="同步轨道 (O)">${orbitGlyph}<span>入轨</span></button>
+        <button id="btn-boost" class="act in-flight" data-hold="boost" title="按住加速 (Shift)">${boostGlyph}<span>加速</span></button>
+        <button id="btn-rise" class="act in-flight" data-hold="rise" title="按住上升 (R)">${liftGlyph}<span>上升</span></button>
+        <button id="btn-burst" class="act in-flight" data-action="burst" title="速率芯 (V)">${cellGlyph}<span>速率芯</span></button>
+        <button id="btn-fly" class="act" data-action="fly" title="起飞 / 降落 (Space)">${flightGlyph()}<span>起飞</span></button>
+        <button id="btn-sink" class="act in-flight" data-hold="sink" title="按住下降 (C)">${liftGlyph}<span>下降</span></button>
       </div>
       <div id="speed" class="hidden"></div>
       <div id="rotate-hint"><div class="rot-ic"></div><b>横屏模式</b><span>旋转设备继续</span></div>
@@ -484,34 +492,41 @@ export class UI {
     const ap = this.root.querySelector('#auto-place') as HTMLElement | null;
     if (ap) { ap.classList.toggle('on', info.sorting); ap.classList.toggle('hidden',info.dysonMode); }
 
-    // ---- flight / boost buttons + speed strip ----
     const fl = info.flight;
-    const btnFly = this.root.querySelector('#btn-fly') as HTMLElement | null;
-    const btnBoost = this.root.querySelector('#btn-boost') as HTMLElement | null;
-    if (btnFly) {
-      // Flight is a starting ability. Research changes speed and unlocks the separate boost control.
-      btnFly.classList.toggle('hidden', info.dysonMode);
-      btnFly.classList.toggle('on', !!fl?.flying);
-      btnFly.classList.remove('locked');
-      const lbl = btnFly.querySelector('.act-lbl'); if (lbl) lbl.textContent = fl?.flying ? '降落' : '飞行';
-      const ic = btnFly.querySelector('.act-ic'); if(ic && !ic.querySelector('svg')) ic.innerHTML=flightGlyph();
-    }
-    if (btnBoost) {
-      btnBoost.classList.toggle('hidden', info.dysonMode || !info.flightBoostUnlocked || !fl?.flying);
-      btnBoost.classList.toggle('on', !!fl?.boost);
-      const ic=btnBoost.querySelector('.act-ic'); if(ic && !ic.querySelector('svg')) ic.innerHTML=boostGlyph;
-    }
-    const sp = this.root.querySelector('#speed') as HTMLElement | null;
-    if (sp) {
-      sp.classList.toggle('hidden', info.dysonMode);
-      if (fl) {
-        const cap = Math.max(1, fl.cap);
-        const pct = Math.round(Math.min(1, fl.speed / cap) * 100);
-        const tierName = FLIGHT_TIERS[fl.tier]?.label ?? '步行';
-        const html = fl.airborne
-          ? '<b>' + fl.speed.toFixed(0) + '<em> / ' + cap + ' m/s</em></b><div class="sp-bar"><i style="width:' + pct + '%"></i></div><span>' + Math.round(fl.alt)+' m · '+(fl.boost?'加力':tierName) + '</span>'
-          : '<b>地面</b><span>' + esc(tierName) + '</span>';
-        if (sp.dataset.sig !== html) { sp.dataset.sig = html; sp.innerHTML = html; }
+    this.root.classList.toggle('airborne', !!fl?.airborne);
+    const actions = this.root.querySelector<HTMLElement>('#actions')!;
+    actions.classList.toggle('hidden', info.dysonMode);
+    actions.classList.toggle('flying', !!fl?.flying);
+    const sp = this.root.querySelector<HTMLElement>('#speed')!;
+    sp.classList.toggle('hidden', info.dysonMode || !fl?.airborne);
+    if (fl) {
+      const button = (id:string, label:string, active:boolean) => {
+        const el=actions.querySelector<HTMLButtonElement>('#btn-'+id)!;
+        el.classList.toggle('on',active);
+        const text=el.querySelector('span')!;
+        if(text.textContent!==label) text.textContent=label;
+        return el;
+      };
+      button('fly',fl.flying?'降落':fl.airborne?'接管':'起飞',fl.flying);
+      const orbitKey=button('orbit',fl.orbit?'货物':fl.inserting?'取消':'入轨',!!fl.orbit || fl.inserting);
+      orbitKey.disabled=fl.burst;
+      orbitKey.title=fl.orbit?'轨道货物 (O)':'同步轨道 (O)';
+      button('boost','加速',fl.boost).disabled=fl.burst;
+      button('burst',fl.burst?Math.ceil(state.boostLeft??0)+' s':'速率芯',fl.burst).disabled=!fl.escaped || fl.inserting;
+      if(fl.airborne) {
+        const mode=!fl.flying?'着陆':fl.orbit?(fl.boost?'加速脱轨':'同步轨道'):fl.inserting?'入轨中':fl.burst?'速率飞行':
+          fl.vertical>.2?'爬升':fl.vertical<-.2?'下降':fl.speed>.1?'巡航':'悬停';
+        const zone=fl.alt<ATMOSPHERE_HEIGHT?'大气层':fl.escaped?'已脱离':'近地';
+        const target=escapeSpeed(fl.alt).toFixed(1);
+        const height=fl.alt>=10000?(fl.alt/1000).toFixed(1)+' km':Math.round(fl.alt)+' m';
+        const detail=fl.inserting?'入轨 '+Math.round(orbitalProfile(state).altitude)+' m':
+          fl.alt<ATMOSPHERE_HEIGHT?'出大气层 '+ATMOSPHERE_HEIGHT+' m':
+          !fl.escaped?'逃逸 '+target+' m/s':state.boostLeft?'余量 '+Math.ceil(state.boostLeft)+' s':'速率芯 × '+(state.burstCount??0);
+        const html='<header>'+mode+'<small>'+zone+' · '+height+'</small></header>'+
+          '<b>'+fl.speed.toFixed(1)+' <em>/ '+fl.cap+' m/s</em><small>'+Math.round(fl.power*1000)+' kW</small></b>'+
+          '<div class="sp-bar"><i style="width:'+Math.min(100,100*fl.speed/fl.cap)+'%"></i></div>'+
+          '<footer>'+detail+'<small>'+gravity(fl.alt).toFixed(2)+' m/s²</small></footer>';
+        if(sp.dataset.sig!==html){sp.dataset.sig=html;sp.innerHTML=html;}
       }
     }
 
@@ -528,7 +543,7 @@ export class UI {
         info.buildMode==='belt'?'<button data-action="height" data-id="-1" title="下降">下降</button><span class="belt-label">'+(info.height?'高架 '+info.height:'地面')+'</span><button data-action="height" data-id="1" title="上升">上升</button>':modes) +
       '<button data-action="cancel-build" class="x" title="退出建造">✕</button></span>' : '<span class="gt">' + esc(g) + '</span>';
     if (this.guideEl.dataset.sig !== guideHtml) { this.guideEl.dataset.sig = guideHtml; this.guideEl.innerHTML = guideHtml; }
-    this.guideEl.classList.toggle('hidden', info.dysonMode || !g);
+    this.guideEl.classList.toggle('hidden', info.dysonMode || !g || (!!fl?.airborne && !building));
     this.guideEl.classList.toggle('placing', !!building);
     const plan = this.root.querySelector<HTMLElement>('#plan')!;
     const show = !!building;
@@ -566,7 +581,7 @@ export class UI {
       };
       const known=new Set(Object.values(groups).flatMap(g=>g.ids));
       groups.logistics.ids.push(...tools.filter(id=>!known.has(id)));
-      const tabs='<div class="bb-categories">'+[['all','全部'],...Object.entries(groups).map(([id,g])=>[id,g.name] as const)].map(([id,name])=>
+      const tabs='<div class="bb-categories">'+[...Object.entries(groups).map(([id,g])=>[id,g.name] as const),['all','全部']].map(([id,name])=>
         '<button class="bb-cat" data-action="build-category" data-id="'+id+'">'+name+'</button>').join('')+'</div>';
       const scroll=Object.entries(groups).map(([key,g])=>'<div class="bb-group" data-group="'+key+'"><span class="bb-group-name">'+g.name+'</span><div class="bb-scroll">'+g.ids.map(id=>
         '<button class="bb" data-action="'+(id==='sorter'?'sorter':'build-button')+'" data-id="'+id+'" title="'+equipment[id].name+'"><span class="bb-ic">'+glyph(id)+'<i class="bb-count"></i></span><span class="bb-nm">'+equipment[id].short+'</span></button>'
@@ -882,10 +897,16 @@ export class UI {
     const left=this.modal.querySelector<HTMLElement>('.bag-left');
     if(!left) return;
     const all=bag(s),jobs=s.jobs??[];
-    const sig=JSON.stringify(all);
+    const orbit=this.info?.flight?.orbit;
+    const entries=orbit?(s.parcels??[]).map((p,i)=>{
+      const d=Math.ceil(parcelDistance(s,orbit,p));
+      return '<button class="slot" data-action="orbit-pick" data-id="'+i+'" '+(d>80?'disabled':'')+' title="'+ITEMS[p.id].name+'">'+glyph(p.id)+'<b>'+d+'m</b></button>';
+    }).join(''):'';
+    const sig=JSON.stringify([all,!!orbit,entries]);
     if(left.dataset.sig!==sig) {
       left.dataset.sig=sig;
-      left.innerHTML='<div class="bag-craft-head">储存格　'+used(all)+' / '+BAG+'</div>'+slots(all,BAG);
+      left.innerHTML='<div class="bag-craft-head">储存格　'+used(all)+' / '+BAG+(orbit?' · 点选投放 1 件':'')+'</div>'+slots(all,BAG,orbit?'orbit-drop':'');
+      if(orbit)left.insertAdjacentHTML('afterbegin','<div class="bag-craft-head">同步轨道 · 回收范围 80 m</div><div class="slots">'+entries+'</div>');
     }
     const row=this.modal.querySelector<HTMLElement>('.jobs')!;
     const ids=jobs.map(j=>j.id).join(',');
@@ -946,6 +967,7 @@ export class UI {
   private helpHtml(): string {
     return '<div class="sheet modal-sheet"><div class="sheet-head"><h2> 玩法帮助</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body help">' +
       '<p><b>移动与视角</b><br>移动　左摇杆 / WASD / 方向键<br>旋转　拖动地表　　缩放　双指捏合 / 滚轮</p>' +
+      '<p><b>飞行</b><br>起降　空格　　升降　R / C　　加速　Shift<br>同步轨道　O　　背包投放与回收<br>大气层外持续加速至逃逸速度，松手保持航速<br>速率芯　V　　脱离引力区后可用，再按暂停</p>' +
       '<p><b>建造</b><br>拖动预览 → 旋转 → 确认<br>连续铺带　按住拖动　　坡道　升高 / 降低</p>' +
       '<p><b>首条产线</b><br>风机供电 · 采矿机扇区覆盖铁矿<br>矿机 → 传送带 → 分拣器 → 熔炉（铁锭）<br>铁锭 + 铜锭 → 装配机（电路板）</p>' +
       '<p><b>背包与仓储</b><br>背包 F · 40 格　　储存箱 24 格 / 层<br>整组转移　拖放　　拆分　长按物品 → 调整数目</p>' +

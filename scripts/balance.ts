@@ -1,6 +1,7 @@
 // Regenerate with npm run balance. All counts come from the shipped simulation.
 import {readFileSync,writeFileSync} from 'node:fs';
 import {TECHS,TECH_REQUIRES,BUILDINGS,ITEMS,RECIPES,INDUSTRY_RATE,INDUSTRY_UPGRADE_COST,HAND_RECIPES,INDUSTRY_RECIPE_TIER,FLIGHT_TIERS,BELT_SPEED,BELT_GAP} from '../src/game/data';
+import {ATMOSPHERE_HEIGHT,clearsGravity,BURST_FACTOR,CRUISE_MW,flightStep,stopped} from '../src/game/flight';
 import {generateGalaxy} from '../src/game/galaxy';
 import {planetDistanceAU} from '../src/game/astronomy';
 import {specs,fleetRate,launchMJ,systemSpeed,droneSpeed} from '../src/game/freight';
@@ -130,7 +131,20 @@ table('建造件|研究|制造秒|成本|I / II / III kW', (Object.keys(equipmen
 table('手工制品|研究|秒|投入|产出',HAND_RECIPES.map(r=>[r.name,r.need?.map(tech).join('、')??'开局',r.time,names(r.in),r.out]));
 p('交换站额定功率随速度线性增长。每次充电取电 333.333 MJ，存入 300 MJ，效率 90%。放电仅补缺口，低负载时延长放电时间。按当前电网，全场缺电时加工速度乘以供需比。物流塔储能单独分配余量。风机、光伏为恒定等效功率。');
 p('机甲燃料表示可利用的游戏能量，各材料处理效率不同。'+Object.entries(fuelMJ).map(([k,n])=>ITEMS[k as ItemId].name+' '+n+' MJ').join('，')+'。');
-table('飞行模式|储能 MJ|巡航 m/s|峰值 m/s|峰值 MJ/s|满能峰值秒',FLIGHT_TIERS.map(f=>[f.label,f.capacity,f.cruise,f.speed,f.peak,fmt(f.capacity/f.peak)]));
+p('悬停与匀速功耗 '+CRUISE_MW*1000+' kW。加速时，峰值和基础功耗的差额按加速度占比的平方计入，制动阶段按该差额的 15% 计。下表按每步 50 ms 从地表垂直加速至大气层外（'+ATMOSPHERE_HEIGHT+' m）并达到当地逃逸速度，不计补能。脱离后可单独启动速率芯，每枚可用 '+ITEMS.boost_cell.boost!.duration+' 秒。');
+table('飞行模式|储能 MJ|巡航 m/s|加速 m/s|速率芯 m/s|峰值 MW|脱离用时 s|脱离耗能 MJ',FLIGHT_TIERS.map((f,i)=>{
+  let alt=0,time=0,mj=0,v=stopped();
+  const dt=.05;
+  while(!clearsGravity(alt,v.up,v.up,true)){
+    const step=flightStep(v,{east:0,north:0,up:1},i,dt,true,false,alt);
+    v=step.velocity;
+    alt+=v.up*dt;
+    mj+=step.power*dt;
+    time+=dt;
+    if(time>120)throw Error(f.label+' 超出爬升时间预算');
+  }
+  return [f.label,f.capacity,f.cruise,f.speed,f.speed*BURST_FACTOR,f.peak,fmt(time),fmt(mj)];
+}));
 p('## 科研先后与解锁');
 table('科技|直接前置|研究秒|消耗|解锁',TECHS.map(t=>[t.name,TECH_REQUIRES[t.id].map(tech).join('、')||'开局',t.time,names(t.cost),[...t.unlocks.buildings?.map(id=>BUILDINGS[id].name)??[],...t.unlocks.recipes?.map(id=>RECIPES[id].name)??[]].join('、')||t.desc]));
 p('## 工艺假设和后续扩展');

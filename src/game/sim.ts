@@ -1,3 +1,4 @@
+import { validParcels } from './orbit';
 // Deterministic simulation logic. This module has no browser or rendering dependencies.
 import {
   BELT_GAP,
@@ -1090,7 +1091,8 @@ export function loadFromJSON(text: string): LoadResult {
     ?{id:raw.core.id as ItemId,mj:Math.min(ITEMS[raw.core.id as ItemId].fuel!.mj,raw.core.mj)}:undefined;
   state.burstCell=typeof raw.burstCell==='string'&&ITEMS[raw.burstCell as ItemId]?.boost?raw.burstCell as ItemId:undefined;
   state.burstCount=typeof raw.burstCount==='number'?Math.max(0,Math.min(50,Math.floor(raw.burstCount))):0;
-  state.burstActive=raw.burstActive===true;
+  state.parcels=validParcels(raw.parcels)?raw.parcels:[];
+  state.boostLeft=typeof raw.boostLeft==='number'?Math.min(15,Math.max(0,raw.boostLeft)):0;
   if (typeof raw.seed !== 'number' || !raw.seed) state.seed = 20261216;
   state.world = isRecord(raw.world)
     ? {

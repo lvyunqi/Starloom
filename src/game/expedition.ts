@@ -78,8 +78,9 @@ export function unloadBoostChamber(s:GameState,count=50){
   return {ok:true,unloaded:amount};
 }
 
-export function burn(s:GameState,dt:number,boost:boolean) {
-  const rate=boost?flightProfile(s).peak:1;
+export function burn(s:GameState,dt:number,powerMW:number,boost=false) {
+  if(dt<=0)return true;
+  const rate=Math.max(0,Math.min(powerMW,flightProfile(s).peak));
   if(boost&&(s.boostLeft??0)<=0){
     if(!s.burstCell||!(s.burstCount??0))return false;
     s.burstCount!--;s.boostLeft=ITEMS[s.burstCell].boost!.duration;
@@ -96,6 +97,7 @@ export function burn(s:GameState,dt:number,boost:boolean) {
     }
     const transfer=Math.min(needed-charge,s.core.mj);
     charge+=transfer;s.core.mj-=transfer;
+    if(s.core.mj<=1e-9)s.core=undefined;
   }
   s.charge=Math.max(0,charge-needed);
   if(boost)s.boostLeft=Math.max(0,(s.boostLeft??0)-Math.max(0,dt));

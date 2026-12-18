@@ -29,7 +29,7 @@ describe('shared mech fuel chambers and solar recharge',()=>{
   it('burns catalog fuel energy from the mech core before becoming stranded',()=>{
     const s=newGame();s.charge=0;s.chambers![0]={id:'rod',count:1};
     expect(fuelMJ.rod).toBe(1440);
-    expect(burn(s,2,false)).toBe(true);
+    expect(burn(s,2,1)).toBe(true);
     expect(s.core).toEqual({id:'rod',mj:1438});
     expect(s.chambers![0]).toBeNull();
   });

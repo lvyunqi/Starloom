@@ -13,7 +13,6 @@ export class Joystick {
   private cx = 0; private cy = 0;
   private radius = 52;
   private keys = new Set<string>();
-  private restLeft = 0; private restTop = 0;
 
   constructor(zone: HTMLElement, base: HTMLElement, knob: HTMLElement) {
     this.zone = zone; this.base = base; this.knob = knob;
@@ -43,13 +42,8 @@ export class Joystick {
   setVisible(v: boolean) { this.zone.classList.toggle('hidden', !v); if (!v) this.reset(); }
   /** Put the base back at its resting corner and hide the ring. */
   private park() {
-    const r = this.zone.getBoundingClientRect();
-    const b = this.base.getBoundingClientRect();
-    const pad = 14;
-    this.restLeft = pad;
-    this.restTop = Math.max(pad, r.height - b.height - pad);
-    this.base.style.left = this.restLeft + 'px';
-    this.base.style.top = this.restTop + 'px';
+    this.base.style.removeProperty('left');
+    this.base.style.removeProperty('top');
     this.base.classList.add('idle');
   }
   private reset() {

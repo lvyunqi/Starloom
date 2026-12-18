@@ -1,3 +1,5 @@
+import {ATMOSPHERE_HEIGHT,BURST_FACTOR,type Velocity} from '../game/flight';
+import { validOrbit, validParcels, type Orbit } from '../game/orbit';
 import {flightTier,FLIGHT_TIERS} from '../game/data';
 import {validFreight} from './freight';
 import {goal} from '../game/expedition';
@@ -10,7 +12,7 @@ import { HAND_RECIPES, ITEMS, MAP_W, MAP_H } from '../game/data';
 export const SAVE_FORMAT = 'starloom-save';
 export const SAVE_VERSION = 1;
 
-export interface SaveView { yaw: number; pitch: number; dist: number; bx?: number; by?: number }
+export interface SaveView { yaw: number; pitch: number; dist: number; bx?: number; by?: number; alt?: number; flying?: boolean; orbit?: Orbit; drift?:Velocity }
 
 export interface SaveEnvelope {
   format: string;
@@ -25,7 +27,9 @@ export function makeEnvelope(state: GameState, view?: SaveView, now: Date = new 
   const json = JSON.stringify(state, (k, v) => (k === 'events' || k.startsWith('_')) ? undefined : v);
   const game = JSON.parse(json) as GameState;
   const env: SaveEnvelope = { format: SAVE_FORMAT, version: SAVE_VERSION, savedAt: now.toISOString(), game };
-  if (view) { env.view = { yaw: view.yaw, pitch: view.pitch, dist: view.dist }; if (typeof view.bx === 'number' && typeof view.by === 'number') { env.view.bx = view.bx; env.view.by = view.by; } }
+  if (view) { env.view = { yaw: view.yaw, pitch: view.pitch, dist: view.dist }; if (typeof view.bx === 'number' && typeof view.by === 'number') { env.view.bx = view.bx; env.view.by = view.by; }
+    if (view.alt !== undefined) { env.view.alt = view.alt; env.view.flying = view.flying; env.view.orbit = view.orbit; env.view.drift = view.drift; }
+  }
   return env;
 }
 
@@ -162,6 +166,8 @@ export function validateEnvelope(raw: unknown): ValidationResult {
   if (!Array.isArray(g.done)) return { ok: false, reason: '科技完成列表无效' };
   if(g.chambers!==undefined&&(!Array.isArray(g.chambers)||g.chambers.length!==6||g.chambers.some(slot=>slot!==null&&(!isObj(slot)||typeof slot.id!=='string'||!ITEMS[slot.id as keyof typeof ITEMS]?.fuel||typeof slot.count!=='number'||!Number.isSafeInteger(slot.count)||slot.count<1||slot.count>99))))return {ok:false,reason:'机甲燃料舱数据无效'};
   if(g.core!==undefined&&(!isObj(g.core)||typeof g.core.id!=='string'||!ITEMS[g.core.id as keyof typeof ITEMS]?.fuel||typeof g.core.mj!=='number'||g.core.mj<=0||g.core.mj>ITEMS[g.core.id as keyof typeof ITEMS].fuel!.mj))return {ok:false,reason:'机甲燃烧核心数据无效'};
+  if(g.parcels!==undefined&&!validParcels(g.parcels))return {ok:false,reason:'在轨物品无效'};
+  if(g.boostLeft!==undefined&&(typeof g.boostLeft!=='number'||!Number.isFinite(g.boostLeft)||g.boostLeft<0||g.boostLeft>15))return {ok:false,reason:'速率芯余量无效'};
   if(g.burstCell!==undefined&&(typeof g.burstCell!=='string'||!Object.hasOwn(ITEMS,g.burstCell)||!ITEMS[g.burstCell as keyof typeof ITEMS].boost))return {ok:false,reason:'机甲速率物品无效'};
   if(g.burstCount!==undefined&&(typeof g.burstCount!=='number'||!Number.isSafeInteger(g.burstCount)||g.burstCount<0||g.burstCount>50))return {ok:false,reason:'机甲速率物品数量无效'};
   if (g.active !== null && g.active !== undefined && !isObj(g.active)) return { ok: false, reason: '正在进行的科技数据无效' };
@@ -169,6 +175,13 @@ export function validateEnvelope(raw: unknown): ValidationResult {
   if (raw.view !== undefined) {
     const v = raw.view as unknown;
     if (!isObj(v) || typeof v.yaw !== 'number' || typeof v.pitch !== 'number' || typeof v.dist !== 'number') return { ok: false, reason: '相机视角数据无效' };
+    if (v.drift !== undefined && (!isObj(v.drift) || v.orbit || !v.flying || typeof v.alt!=='number' || v.alt < ATMOSPHERE_HEIGHT ||
+        ![v.drift.east,v.drift.north,v.drift.up].every(Number.isFinite) ||
+        Math.hypot(Number(v.drift.east),Number(v.drift.north),Number(v.drift.up)) > FLIGHT_TIERS.at(-1)!.speed * BURST_FACTOR + .001))
+      return {ok:false,reason:'巡航速度无效'};
+    if (v.orbit !== undefined && (!validOrbit(v.orbit) || !v.flying || !v.alt)) return {ok:false,reason:'同步轨道无效'};
+    if (v.alt !== undefined && (typeof v.alt!=='number' || !Number.isFinite(v.alt) || v.alt < 0 || v.alt > 1e7)) return {ok:false,reason:'飞行高度无效'};
+    if (v.flying !== undefined && typeof v.flying !== 'boolean') return {ok:false,reason:'飞行状态无效'};
     if (v.bx !== undefined && (typeof v.bx !== 'number' || !Number.isFinite(v.bx) || v.bx < 0 || v.bx >= MAP_W)) return { ok: false, reason: '机器人位置数据无效' };
     if (v.by !== undefined && (typeof v.by !== 'number' || !Number.isFinite(v.by) || v.by < 0 || v.by >= MAP_H)) return { ok: false, reason: '机器人位置数据无效' };
   }

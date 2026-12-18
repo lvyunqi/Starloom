@@ -231,7 +231,7 @@ export interface GameState {
   boostLeft?:number;
   burstCell?:ItemId;
   burstCount?:number;
-  burstActive?:boolean;
+  parcels?:import('./orbit').Parcel[];
   visitedSystems?: string[];
   scouting?: {owner:string;system:string;left:number;total:number};
   outposts?:Record<string,TowerTile>;

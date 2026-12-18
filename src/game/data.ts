@@ -164,9 +164,9 @@ export const TECHS: Tech[] = [
     unlocks: { buildings: ['ejector'], recipes: ['sail'] } },
   { id: 'sail_boost', name: '光子推进', tag: '星茧', time: 28, cost: { purple_matrix: 12, solar_sail: 12 },
     desc: '优化弹射轨道：所有电磁弹射器的弹射速度翻倍。', unlocks: { effect: 'ejector_speed' } },
-  // ---- flight progression: base hover is available immediately; research adds boost and capacity ----
+  // ---- flight progression: free flight from launch; each energy bay upgrade raises the shared speed limit ----
   { id: 'jetpack', name: '矢量加速', tag: '机动', time: 14, cost: { iron_ingot: 24, gear: 8, circuit: 8, coil: 6 },
-    desc: '为初始悬浮系统接入矢量喷口，解锁速率飞行与加速控制。',
+    desc: '能量舱扩容至 150 MJ，矢量喷口将飞行上限提升至 34 m/s。',
     unlocks: { effect: 'flight_boost' } },
   { id: 'ion_drive', name: '离子推进', tag: '机动', time: 24, cost: { blue_matrix: 10, gear: 12, steel: 8 },
     desc: '离子环流加速起飞响应，速度上限提升到 Lv.2（56 m/s），能量舱扩大至 200 MJ。',
@@ -265,7 +265,7 @@ export const INDUSTRY_RECIPE_TIER: Partial<Record<RecipeId,2|3>> = Object.fromEn
 ]) as Partial<Record<RecipeId,2|3>>;
 
 export const FLIGHT_TIERS = [
-  {speed:22, cruise:22, capacity:120, peak:1, label:'基础巡航', tech:null},
+  {speed:28, cruise:22, capacity:120, peak:1, label:'基础巡航', tech:null},
   {speed:34, cruise:24, capacity:150, peak:3, label:'矢量加速', tech:'jetpack'},
   {speed:56, cruise:32, capacity:200, peak:4, label:'离子推进', tech:'ion_drive'},
   {speed:84, cruise:46, capacity:280, peak:5, label:'光帆翼', tech:'solar_wing'},
