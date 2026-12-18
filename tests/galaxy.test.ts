@@ -41,7 +41,8 @@ describe('seeded galaxy generation', () => {
     const ocean = galaxy.systems.flatMap((system) => system.planets).find((planet) => planet.type === 'ocean');
     expect(ocean).toBeDefined();
     expect(ocean!.resources.coal).toBeGreaterThan(0);
-    expect(ocean!.resources.water).toBe(10000);
+    expect(ocean!.resources.water).toBeUndefined();
+    expect(ocean!.water).toBe(1);
   });
 
   it('migrates old saves without world or galaxy fields', () => {

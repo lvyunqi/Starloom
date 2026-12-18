@@ -1,3 +1,4 @@
+import {explored} from './game/expedition';
 import {industryPanel,fuelPanel,survey} from './survey';
 import { Quaternion, Vector3 } from 'three';
 // DOM UI layer: HUD, build bar, inspector, tech tree, inventory, save panel, help, toasts.
@@ -136,7 +137,10 @@ export class UI {
       else if (action === 'start-settings') this.renderStartNew(true);
       else if (action === 'start-back') this.renderStartMenu();
       else if (action === 'start-random') this.randomStartSeed();
-      else if (action === 'map-reset') this.resetPreview();
+      else if (action === 'map-reset') {
+        this.resetPreview();
+        if(this.previewGalaxy) this.showSurvey(0,0);
+      }
       else if (action === 'start-load') this.renderStartSlots();
       else if (action === 'pick-slot') this.pickSlot(Number(el.dataset.id));
       else if (action === 'start-import') this.startScreen.querySelector<HTMLInputElement>('#start-import-file')?.click();
@@ -168,8 +172,10 @@ export class UI {
   readonly previewRotation = new Quaternion();
   // Start over the home planet. Pinch or wheel out to reveal the home system
   // and then the full three-dimensional galaxy.
+  mapTarget={system:0,planet:0,known:true};
   previewZoom = 2.4;
   private resetPreview() {
+    this.mapTarget={system:0,planet:0,known:true};
     this.previewRotation.identity();
     this.previewZoom = 2.4;
   }
@@ -304,35 +310,42 @@ export class UI {
     this.previewEcology=settings.ecology;
     const galaxy = this.previewGalaxy = generateGalaxy(seed, settings);
     this.startScreen.querySelector('.survey-info')?.remove();
+    this.resetPreview();
     this.mapLabels(galaxy);
-    const planets = galaxy.systems.flatMap(s => s.planets);
-    info.textContent = `${galaxy.systems.length} 个星系　${planets.length} 颗行星　${planets.filter(p => p.hasLife).length} 颗生命星球`;
+    const planets = galaxy.systems[0].planets;
+    info.textContent = `${galaxy.systems.length} 个星系　启明系 ${planets.length} 颗行星　${planets.filter(p => p.hasLife).length} 颗生命星球`;
   }
 
   private showSurvey(i:number,j:number) {
+    const galaxy=this.previewGalaxy!;
+    const known=explored(galaxy,i,this.startVisible?undefined:this.lastState!);
+    if(!known) j=-1;
+    this.mapTarget={system:i,planet:j,known};
+    this.previewZoom=known?2.4:.62;
+    this.mapLabels(galaxy);
     const host=this.startScene.parentElement!;
     let pane=host.querySelector<HTMLElement>('.survey-info');
     if(!pane) {pane=document.createElement('aside');pane.className='survey-info';host.appendChild(pane);}
     pane.innerHTML=survey(this.previewGalaxy!,i,j,this.startVisible?undefined:this.lastState!);
     pane.scrollTop=0;
     const select=pane.querySelector('select')!;
-    select.onchange=()=>this.showSurvey(+select.value,0);
+    select.onchange=()=>this.showSurvey(+select.value,-1);
     this.startScene.querySelectorAll<HTMLElement>('.map-label').forEach(node=>node.classList.toggle('chosen',
-      Number(node.dataset.index)===i && (node.dataset.planet===undefined || Number(node.dataset.planet)===j)));
+      Number(node.dataset.index)===i && Number(node.dataset.planet??-1)===j));
   }
 
   private mapLabels(galaxy:Galaxy) {
-    const home=galaxy.systems.findIndex(s=>s.id===galaxy.homeSystemId);
+    const home=this.mapTarget.system;
     const labels=galaxy.systems.map((system,i) => {
       const name = document.createElement('span');
       name.className = 'map-label ' + (system.id === galaxy.homeSystemId ? 'home' : system.starType);
       name.textContent = system.name;
       name.dataset.index=String(i);
       name.tabIndex=0; name.setAttribute('role','button');
-      name.onkeydown=e=>{if(e.key==='Enter'||e.key===' ') this.showSurvey(i,0);};
+      name.onkeydown=e=>{if(e.key==='Enter'||e.key===' ') this.showSurvey(i,-1);};
       return name;
     });
-    galaxy.systems[home].planets.forEach((planet,j)=>{
+    if(this.mapTarget.known) galaxy.systems[home].planets.forEach((planet,j)=>{
       const name=labels[home].cloneNode(false) as HTMLElement;
       name.textContent=planet.name;
       name.dataset.planet=String(j);
@@ -345,7 +358,7 @@ export class UI {
   private bindSeedPreview() {
     const el = this.startScene;
     const pointers = new Map<number, PointerEvent>();
-    const zoom = (factor:number) => this.previewZoom = Math.max(.62,Math.min(3,this.previewZoom*factor));
+    const zoom = (factor:number) => this.previewZoom = Math.max(.62,Math.min(this.mapTarget.known?3:.62,this.previewZoom*factor));
     el.onwheel = e => { e.preventDefault(); zoom(Math.exp(-Math.max(-180,Math.min(180,e.deltaY))*.001)); };
     let tap:PointerEvent|undefined;
     el.onpointerdown = e => {
@@ -378,7 +391,7 @@ export class UI {
       if(tap?.pointerId!==e.pointerId) return;
       const label=(tap.target as Element).closest<HTMLElement>('.map-label');
       tap=undefined;
-      const inspect=(node:HTMLElement)=>this.showSurvey(Number(node.dataset.index),Number(node.dataset.planet??0));
+      const inspect=(node:HTMLElement)=>this.showSurvey(Number(node.dataset.index),Number(node.dataset.planet??-1));
       if(label) return inspect(label);
       const b=el.getBoundingClientRect();
       let d=Infinity,nearest:HTMLElement|undefined;
@@ -582,7 +595,7 @@ export class UI {
         '<div class="ins-actions">'+tierTools(t.tier,'upgrade-industry')+'<button class="btn" data-action="rotate-belt">↻</button><button class="btn good" data-action="select-segment">全段选择</button>' +
         (layers.length>1||t.level||t.rise?'':
           '<button class="btn" data-action="bridge" data-id="add">架桥</button>') + '<button class="btn danger" data-action="remove-building">删除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
-    } else if (t.type === 'miner') {
+    } else if (t.type === 'miner'||t.type==='pump') {
       html = '<div class="ins-row">Lv.'+(t.tier??1)+' · 采速 '+Math.round(66.7*INDUSTRY_RATE[t.tier??1])+'/分 · 功耗 '+Math.round(b.power*INDUSTRY_POWER[t.tier??1])+' kW</div><div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">开采中 · 0%</span><span data-dyn="out">出货 —</span></div>' +
         '<div class="ins-actions">'+tierTools(t.tier,'upgrade-industry')+'<button class="btn" data-action="collect"> 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'depot') {
@@ -642,7 +655,7 @@ export class UI {
       const perMin = r ? Object.entries(r.in).map(([id, n]) => ITEMS[id as ItemId].name + ' ' + fmt(60*n/r.time)).join(' · ') : '';
       set('ports', '入口 ' + (network.incoming.get(t)?.length || 0) + '/' + limits.inputs +
         '　出口 ' + (network.outgoing.get(t)?.length || 0) + '/' + limits.outputs + (perMin ? '　每分需 ' + perMin : '') +
-        (h?.ore?'　'+ITEMS[h.ore].name+' ×'+h.cells.length+' · 余 '+h.cells.reduce((n,p)=>n+getMap(state).amounts![p.y*getMap(state).W+p.x],0).toLocaleString()+' · '+fmt(60*h.rate*ps.eff/0.9)+'/分':''));
+        (t.type==='pump'?'　水 · 无限 · '+fmt(60*ps.eff*INDUSTRY_RATE[t.tier??1])+'/分':h?.ore?'　'+ITEMS[h.ore].name+' ×'+h.cells.length+' · 余 '+h.cells.reduce((n,p)=>n+getMap(state).amounts![p.y*getMap(state).W+p.x],0).toLocaleString()+' · '+fmt(60*h.rate*ps.eff/0.9)+'/分':''));
       const status = diagnose(t, getMap(state), ps.eff);
       set('state', status.label + ' · ' + Math.floor(t.progress * 100) + '%');
       set('hint', status.code === 'noRecipe' ? status.label + ' · ' + status.hint : status.hint);
@@ -660,7 +673,7 @@ export class UI {
       const pane=this.inspectorWrap.querySelector<HTMLElement>('[data-dyn=bins]')!;
       this.storage.update(pane,state,t,slots);
     }
-    if (t.type === 'miner') {
+    if (t.type === 'miner'||t.type==='pump') {
       const p = Math.round(t.progress * 100);
       const bar = this.inspectorWrap.querySelector('[data-dyn="bar"]') as HTMLElement | null; if (bar) bar.style.width = p + '%';
       set('out', '出货 ' + Object.entries(t.outbuf).map(([k, n]) => ITEMS[k as ItemId].name + ' ' + n).join(' '));
@@ -924,7 +937,7 @@ export class UI {
       '<p><b> 目标</b>：在星球上搭建自动化工厂，造出 100 枚太阳帆并发射升空，完成首层。研究恒星工程后，通过图谱交付火箭与集光板。</p>' +
       '<p><b> 第三人称操作</b><br>· 左下任意处按住拖动：摇杆会出现在手指下方，只动内圈（跟手摇杆）；也支持 WASD / 方向键<br>· 拖动屏幕：抓住星球转动视角；双指捏合：缩放 · 轻点建筑：打开面板<br>· 底部小图标：选建筑 → 点地图预览 → 旋转或微调 → 确认。绿色可建，红色表示冲突<br>· 传送带：按住并拖动连续铺设，自动拐弯；方向键切换朝向<br>·  飞行（需研究「喷气背包」）：点一下起飞/降落，按住 » / Shift 加速，越飞越快，上限由「离子推进」「光帆翼」逐步提升</p>' +
       '<p><b> 背包 · 随身合成（F 键）</b>：点右上背包打开；矿石直接炼成锭、齿轮、线圈、电路板；前期大部分材料都能在背包里手搓，不用先建厂。点底栏的空库存设备可定位到制造配方。背包有 40 格，顶部显示制造队列。小储存箱每层 24 格，四边中央可直接接地面带，下层满后向上存放。</p>' +
-      '<p><b> 怎么开始</b><br>点星图查看矿点坐标与剩余量，水井与油井也由采矿机采集。点 MJ 能源表装填燃料。<br>① 在铁矿外围放<b>采矿机</b>，让扇区朝向矿脉，出口朝外<br>② 放一台<b>风机</b>（没有电机器不动）<br>③ 从出口顺向铺带，旁边建<b>电弧熔炉</b>，选铁锭配方，用分拣器从带拖向熔炉<br>④ 分拣器从熔炉拖向另一条带出料，再从带拖向货栈入库<br>⑤ 造出电路板等零件后，打开「科技」研究新配方（矩阵需要矩阵研究站）</p>' +
+      '<p><b> 怎么开始</b><br>点星图查看矿点坐标与剩余量，油井由采矿机采集，水由岸边抽水机无限抽取。点 MJ 能源表装填燃料。<br>① 在铁矿外围放<b>采矿机</b>，让扇区朝向矿脉，出口朝外<br>② 放一台<b>风机</b>（没有电机器不动）<br>③ 从出口顺向铺带，旁边建<b>电弧熔炉</b>，选铁锭配方，用分拣器从带拖向熔炉<br>④ 分拣器从熔炉拖向另一条带出料，再从带拖向货栈入库<br>⑤ 造出电路板等零件后，打开「科技」研究新配方（矩阵需要矩阵研究站）</p>' +
       '<p><b>电力</b>：风机 300 kW、光伏 600 kW；采矿机 120、熔炉 180、装配机 150、研究站 240、弹射器 400。供电不足时全场按比例减速。</p>' +
       '<p><b> 戴森球</b>：研究「戴森球理论」后解锁装配机「太阳帆」配方和<b>电磁弹射器</b>；把太阳帆送进弹射器，它会自动发射。右上角 ☀ 可进入星茧视图看球体成形。</p>' +
       '<p><b> 存档</b>：每 3 秒自动保存到浏览器（App 为设备本地）。菜单 → 存档管理可导出 JSON 备份，也可以导入恢复。</p>' +

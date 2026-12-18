@@ -144,6 +144,7 @@ export function generateMap(seed=20261216, expandedAt=128, factor=1,
     for(const site of deposits(seed,factor,true)) sites.set(site.y*MAP_W+site.x,site);
   }
   for(const [k,id] of Object.entries(geology.retained??{})) {
+    if(id==='water') continue;
     const type=id as Resource;
     sites.set(+k,{type,x:+k%MAP_W,y:Math.floor(+k/MAP_W),amount:Math.round(reserves[type]*factor)});
   }

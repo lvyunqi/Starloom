@@ -36,8 +36,13 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   },
   miner: {
     name: '采矿机', short: '采矿机', cost: { iron_ingot: 8, gear: 4, circuit: 2 }, power: 120, category: 'prod',
-    desc: '覆盖矿点或流体井，每点每 0.9 秒采集 1 份，需要 120 kW 电力。',
+    desc: '覆盖矿点或油井，每点每 0.9 秒采集 1 份，需要 120 kW 电力。',
     hint: '扇区朝向矿脉，出口向外。',
+  },
+  pump: {
+    name:'岸边抽水机',short:'抽水机',cost:{iron_ingot:6,gear:3,circuit:2},power:90,category:'prod',
+    desc:'从天然水域持续取水，基础产量每分钟 60 份，耗电 90 kW。',
+    hint:'机身在岸上，背面吸水管朝水面，正面接传送带。',
   },
   smelter: {
     name: '电弧熔炉', short: '熔炉', cost: { iron_ingot: 10, gear: 4 }, power: 180, category: 'prod',
@@ -76,9 +81,9 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   },
 };
 
-export const BUILD_ORDER: BuildingId[] = ['belt', 'miner', 'smelter', 'assembler', 'lab', 'wind', 'solar', 'depot', 'storage', 'ejector'];
+export const BUILD_ORDER: BuildingId[] = ['belt', 'miner', 'pump', 'smelter', 'assembler', 'lab', 'wind', 'solar', 'depot', 'storage', 'ejector'];
 
-export const START_BUILDINGS: BuildingId[] = ['depot', 'belt', 'miner', 'smelter', 'wind', 'storage'];
+export const START_BUILDINGS: BuildingId[] = ['depot', 'belt', 'miner', 'pump', 'smelter', 'wind', 'storage'];
 export const START_RECIPES: RecipeId[] = ['smelt_iron', 'smelt_copper', 'smelt_magnet', 'smelt_steel'];
 
 export const START_INV: Partial<Record<ItemId, number>> = {

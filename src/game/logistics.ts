@@ -22,6 +22,7 @@ export function accepts(t: Tile, item?: ItemId) {
 
 export function outputs(s: GameState, t: Tile): ItemId[] {
   if(t.type==='storage') return bins(t).flatMap(bin=>Object.keys(bin).filter(k=>bin[k as ItemId]) as ItemId[]);
+  if(t.type==='pump') return ['water'];
   if (t.type === 'miner') {
     const ore = s._map && harvest(s._map,t).ore;
     return ore ? [ore] : Object.keys(t.outbuf).filter(k=>t.outbuf[k as ItemId]) as ItemId[];
@@ -97,7 +98,7 @@ export function lane(b: BeltTile, dir: number) {
 // One lane per distinct feed, with extra lanes when a single belt cannot keep up.
 // Assembly lines mirror the feed bank on the output side for balanced fan-out.
 export function portBudget(t: Tile) {
-  if (t.type === 'miner') return { inputs: 0, outputs: 1 };
+  if (t.type === 'pump'||t.type === 'miner') return { inputs: 0, outputs: 1 };
   if (t.type === 'depot') return { inputs: 4, outputs: 0 };
   if (t.type === 'storage') return { inputs: 4, outputs: 4 };
   if (t.type === 'ejector') return { inputs: 1, outputs: 0 };
@@ -126,7 +127,7 @@ export function sorterError(s:GameState, from:string, to:string) {
   }
   if ((a.type==='belt'&&(a.level||a.rise))||(b.type==='belt'&&(b.level||b.rise))) return '分拣器只能接地面带';
   if (a.type==='storage'||b.type==='storage') return '储存箱四边中央直接接带';
-  if (a.type==='miner' || b.type==='miner') return '采矿机只从固定出口直连传送带';
+  if (a.type==='miner' || b.type==='miner'||a.type==='pump'||b.type==='pump') return '采集设备只从固定出口直连传送带';
   if (a.type==='belt' && b.type==='belt') return '至少一端需要建筑';
   if (s.sorters?.some(f=>f.from===from && f.to===to || f.from===to && f.to===from)) return '已有分拣器';
   if (a.type!=='belt' && (s.sorters?.filter(f=>f.from===from).length ?? 0)>=portBudget(a).outputs) return '起点无可用出口';
@@ -194,7 +195,7 @@ export function connections(s: GameState): Network {
       if(b.dir===d || (b.feed===d && b.dir%2!==d%2)) connect({source,target:b,entry:(d+2)%4 as Direction});
       if(b.dir===(d+2)%4) connect({source:b,target:source,entry:d});
     }
-    if(source.type!=='miner') continue;
+    if(source.type!=='miner' && source.type!=='pump') continue;
     const d=source.facing ?? 1;
     const target=adjacent(s,source,d);
     if(target?.type==='belt' && !target.level && !target.rise) {
@@ -204,7 +205,7 @@ export function connections(s: GameState): Network {
   }
   for (const f of s.sorters ?? []) {
     const source=s.tiles[f.from], target=s.tiles[f.to];
-    if(!source || !target || source.type==='miner'||target.type==='miner') continue;
+    if(!source || !target || source.type==='pump'||target.type==='pump'||source.type==='miner'||target.type==='miner') continue;
     const entry=target.type==='belt' ? (target.dir+2)%4 as Direction : 0;
     connect({source,target,entry,sorter:f});
   }

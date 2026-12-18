@@ -1,3 +1,4 @@
+import {hasWater,type Galaxy} from './galaxy';
 import { ITEMS, RECIPES, SAIL_GOAL } from './data';
 import { BAG,bag,fits } from './inventory';
 import type { GameState,Inventory,ItemId } from './types';
@@ -24,15 +25,37 @@ export function burn(s:GameState,dt:number,boost:boolean) {
   return s.charge>0;
 }
 
+export function explored(g:Galaxy,i:number,s?:GameState) {
+  const system=g.systems[i];
+  return !!system && (i===0 || !!s?.visitedSystems?.includes(system.id));
+}
+
+export function scoutPlan(s:GameState,i:number) {
+  const g=s.galaxy, system=g?.systems[i];
+  if(!g||!system||explored(g,i,s)||system.starType==='black_hole') return;
+  const time=Math.ceil(distanceAU(system)/10000)+20;
+  const reason=s.scouting||s.voyage?'任务进行中':!s.done.includes('fusion')?'需聚变动力':
+    !s.done.includes('curvature')?'需曲率航行':(s.inv.warp??0)<2?'缺曲率芯 ×2':!s.inv.rod?'缺聚变棒':'';
+  return {system:system.id,time,reason};
+}
+export function scout(s:GameState,i:number) {
+  const plan=scoutPlan(s,i);
+  if(!plan||plan.reason) return false;
+  s.inv.warp!-=2;
+  s.inv.rod!--;
+  s.scouting={system:plan.system,left:plan.time,total:plan.time};
+  return true;
+}
+
 export function route(s:GameState,i:number,j:number,id:ItemId) {
   const system=s.galaxy?.systems[i], p=system?.planets[j];
-  if(!system||!p||p.type==='starter'||!Object.hasOwn(ITEMS,id)) return;
+  if(!system||!explored(s.galaxy!,i,s)||!p||p.type==='starter'||!Object.hasOwn(ITEMS,id)) return;
   const inter=i!==0;
-  const amount=Math.min(cargoLimit,p.resources[id]??0);
+  const amount=id==='water'?(hasWater(p)?cargoLimit:0):Math.min(cargoLimit,p.resources[id]??0);
   // The simulation compresses interstellar flight into seconds while keeping
   // the persisted distance in AU for the star map and future seamless flight.
   const time=inter?Math.ceil(distanceAU(system)/10000)+20:20;
-  const reason=!amount?'已耗尽':s.voyage?'任务进行中':!s.done.includes('fusion')?'需聚变动力':
+  const reason=!amount?'已耗尽':s.voyage||s.scouting?'任务进行中':!s.done.includes('fusion')?'需聚变动力':
     inter&&!s.done.includes('curvature')?'需曲率航行':inter&&(s.inv.warp??0)<2?'缺曲率芯 ×2':!s.inv.rod?'缺聚变棒':'';
   return {amount,time,reason,inter,p};
 }
@@ -43,11 +66,19 @@ export function dispatch(s:GameState,i:number,j:number,id:ItemId) {
   const {amount,time,inter,p}=trip;
   if(inter) s.inv.warp!-=2;
   s.inv.rod!--;
-  p.resources[id]!-=amount;
+  if(id!=='water') p.resources[id]!-=amount;
   s.voyage={amount,id,total:time,left:time};
   return true;
 }
 export function advanceVoyage(s:GameState,dt:number) {
+  if(s.scouting) {
+    s.scouting.left-=dt;
+    if(s.scouting.left<=0) {
+      (s.visitedSystems??=[]).push(s.scouting.system);
+      delete s.scouting;
+    }
+    return;
+  }
   const v=s.voyage;
   if(!v) return;
   v.left=Math.max(0,v.left-dt);

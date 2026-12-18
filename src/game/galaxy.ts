@@ -72,19 +72,23 @@ const STAR_PROFILE: Record<StarType, { mass: [number, number]; radius: [number, 
   black_hole: { mass: [8, 32], radius: [0.01, 0.08] },
 };
 
+export function hasWater(p:PlanetSeed) {
+  return ['starter','forest','ocean','ice'].includes(p.type);
+}
+
 function resources(seed: number, index: number, settings: WorldSettings, type: PlanetType): Partial<Record<ItemId | 'water', number>> {
   const factor = settings.resourceMultiplier;
   if(type==='starter') return initialStock(seed,factor);
   const profile:Record<Exclude<PlanetType,'starter'>,PlanetSeed['resources']>={
-    ocean:{water:10000,coal:4200}, gas_giant:{hydrogen:90000,deuterium:16000},
+    ocean:{coal:4200}, gas_giant:{hydrogen:90000,deuterium:16000},
     lava:{titanium_ore:48000,iron_ore:72000,stone:18000,copper_ore:35000},
     barren:{stone:75000,titanium_ore:33000,iron_ore:16000},
-    ice:{water:55000,deuterium:5000,stone:9000},
-    forest:{oil:38000,water:34000,coal:22000,copper_ore:18000,iron_ore:12000},
+    ice:{deuterium:5000,stone:9000},
+    forest:{oil:38000,coal:22000,copper_ore:18000,iron_ore:12000},
     desert:{stone:30000,copper_ore:56000,titanium_ore:12000,oil:18000},
   };
   return Object.fromEntries(Object.entries(profile[type]).map(([id,n],i)=>
-    [id,Math.round(n*factor*(type==='ocean'&&id==='water'?1:num(seed,index+200+i,.72,1.28)))]));
+    [id,Math.round(n*factor*num(seed,index+200+i,.72,1.28))]));
 }
 
 function planet(seed: number, systemIndex: number, planetIndex: number, type: PlanetType, settings: WorldSettings, name: string): PlanetSeed {

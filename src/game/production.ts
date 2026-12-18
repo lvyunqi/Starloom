@@ -1,3 +1,4 @@
+import {onShore} from './coast';
 import { harvest } from './mining';
 import { ITEMS, MACHINE_OUT_CAP, MAP_W, RECIPES } from './data';
 import type { GameState, GeneratedMap, Inventory, ItemId, MachineTile } from './types';
@@ -48,12 +49,14 @@ export function production(state: GameState) {
 
 export function machineStatus(t: MachineTile, map: GeneratedMap, eff: number) {
   const r = t.recipe && RECIPES[t.recipe];
-  if (t.type === 'miner') {
+  if(t.type==='pump') {
+    if(!onShore(map,t.x,t.y,t.facing)) return 'dry';
+  } else if (t.type === 'miner') {
     const h=harvest(map,t);
     if(!h.ore) return h.depleted?'depleted':'noOre';
   } else if (t.type !== 'ejector' && !r) return 'noRecipe';
   if (t.type !== 'ejector') {
-    let size = t.type === 'miner' ? 1 : 0;
+    let size = t.type === 'pump'||t.type === 'miner' ? 1 : 0;
     for (const id in t.outbuf) size += t.outbuf[id as ItemId] ?? 0;
     if (r) for (const id in r.out) size += r.out[id as ItemId] ?? 0;
     if (size > MACHINE_OUT_CAP) return 'full';
@@ -70,6 +73,7 @@ export function machineStatus(t: MachineTile, map: GeneratedMap, eff: number) {
 export function diagnose(t: MachineTile, map: GeneratedMap, eff: number) {
   const code = machineStatus(t, map, eff);
   switch (code) {
+    case 'dry': return {code,label:'取水口离岸',hint:'将吸水管转向相邻水域'};
     case 'depleted': return {code,label:'矿脉已耗尽',hint:'查看星图，迁移采矿机至新矿点'};
     case 'noOre': return { code, label: '没有矿脉', hint: '旋转采矿机使扇区覆盖矿脉' };
     case 'noRecipe': return { code, label: '未选配方', hint: '选择生产配方' };
@@ -84,6 +88,6 @@ export function diagnose(t: MachineTile, map: GeneratedMap, eff: number) {
       return { code, label: '缺料', hint: '还缺' + need + (t.type === 'ejector' ? '，可从背包装填' : '，检查上游供料') };
     }
     case 'slow': return { code, label: '供电不足', hint: '以 ' + Math.floor(eff * 100) + '% 速度运行，增建发电设施' };
-    case 'running': return { code, label: t.type === 'miner' ? '开采中' : t.type === 'ejector' ? '弹射中' : '生产中', hint: '' };
+    case 'running': return { code, label: t.type==='pump'?'抽水中':t.type === 'miner' ? '开采中' : t.type === 'ejector' ? '弹射中' : '生产中', hint: '' };
   }
 }

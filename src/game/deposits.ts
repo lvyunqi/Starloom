@@ -18,6 +18,8 @@ export function deposits(seed:number, factor=1, previous=false) {
   const sites:Site[]=[];
   const occupied=new Set<string>();
   function add(type:Resource,x:number,y:number) {
+    // Keep the legacy seed sequence so old mineral cells retain their coordinates.
+    if(type==='water') return;
     x=((Math.round(x)%MAP_W)+MAP_W)%MAP_W;
     y=Math.round(y);
     if(y<0||y>=MAP_H) return;

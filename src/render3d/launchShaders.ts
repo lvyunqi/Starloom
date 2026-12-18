@@ -90,6 +90,17 @@ export const worldSurface = noise + `
       float band=sin(surface.y*38.+noise2(p*4.+time*.04)*3.);
       base=mix(vec3(.68,.32,.18),vec3(1.,.85,.62),.52+.32*band+.14*grain);
     }
+    if(kind>2.5) {
+      float rock=noise2(p*5.)*.66+.34*grain;
+      air=vec3(.31,.73,.94);
+      if(kind<3.5) base=mix(vec3(.012,.1,.28),vec3(.07,.69,.73),rock);
+      else if(kind<4.5) base=mix(vec3(.02,.29,.53),vec3(.23,.58,.24),smoothstep(.39,.47,rock));
+      else if(kind<5.5) base=mix(vec3(.32,.56,.7),vec3(.93,.96,1.),rock);
+      else {
+        air=vec3(.87,.67,.49);
+        base=(kind<6.5?vec3(.92,.61,.32):vec3(.56,.49,.45))*(.44+rock);
+      }
+    }
     vec3 light=base*(.16+.98*smoothstep(-.26,1.,day));
     light+=air*(.18*rim+.85*pow(rim,3.))*(.62+.38*day);
     gl_FragColor=vec4(light,opacity);
@@ -120,7 +131,7 @@ export const stellarLight = solarLight + `
     }
     float edge=1.-smoothstep(1.12,1.58,r);
     float alpha=edge*visibility;
-    gl_FragColor=vec4(color*alpha,alpha);
+    gl_FragColor=vec4(color*alpha,alpha*(1.-smoothstep(.06,.22,r)));
   }
 `;
 

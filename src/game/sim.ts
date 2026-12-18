@@ -23,6 +23,7 @@ import {
   TECH_REQUIRES,
 } from './data.js';
 import { advanceVoyage } from './expedition';
+import {onShore} from './coast';
 import { validGeology } from './deposits';
 import { harvest, extract } from './mining';
 import { detachSorter, accepts, connections, invalidateLinks, lane } from './logistics.js';
@@ -94,6 +95,8 @@ export function getMap(state: GameState): GeneratedMap {
         system.planets.forEach((p,j)=>{const next=galaxy.systems[i]?.planets[j]; if(next?.type===p.type) p.resources=next.resources;});
     }
     state._map=generateMap(state.seed,state.expandedAt,factor,state.geology,state.gridWidth===MAP_W);
+    state._map.ecology=settings?.ecology;
+    for(const system of state.galaxy.systems) for(const p of system.planets) delete p.resources.water;
     state.galaxy.systems[0].planets[0].resources=state._map.resourceTotals!;
   }
   return state._map;
@@ -204,6 +207,7 @@ export function canPlace(state: GameState, type: BuildingId, x: number, y: numbe
   if (state.tiles[key(x, y)]) return { ok: false, reason: '这里已经有建筑了' };
   const available = unlocked(state);
   if (!available.buildings.has(type)) return { ok: false, reason: `尚未解锁：${building.name}` };
+  if(type==='pump' && !onShore(getMap(state),x,y,facing)) return {ok:false,reason:'机身放在岸上，旋转使背面吸水管朝水'};
   if (type === 'miner' && !harvest(getMap(state),{x,y,facing}).ore) {
     return { ok: false, reason: '采集扇区内无矿脉，旋转或移近矿区' };
   }
@@ -226,7 +230,7 @@ export function upgradeIndustry(state: GameState, tile: Tile, sorterIndex?: numb
     const sorter = state.sorters?.[sorterIndex];
     if (!sorter) return { ok: false, reason: '分拣器不存在' };
     target = sorter;
-  } else if (tile.type === 'belt' || ['miner', 'smelter', 'assembler', 'lab', 'ejector'].includes(tile.type)) {
+  } else if (tile.type === 'belt' || ['miner', 'pump', 'smelter', 'assembler', 'lab', 'ejector'].includes(tile.type)) {
     target = tile as BeltTile | MachineTile;
   } else {
     return { ok: false, reason: '该设备不能升级' };
@@ -613,6 +617,17 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
     if (tile.type !== 'ejector') pushOutputs(state, tile);
     return;
   }
+  if(tile.type==='pump') {
+    tile.progress+=dt*eff*INDUSTRY_RATE[tile.tier??1];
+    while(tile.progress>=1 && outbufCount(tile)<MACHINE_OUT_CAP) {
+      tile.progress--;
+      tile.outbuf.water=(tile.outbuf.water??0)+1;
+      record(state,'made','water');
+    }
+    tile.progress%=1;
+    pushOutputs(state,tile);
+    return;
+  }
   if (tile.type === 'miner') {
     const head=harvest(map,tile);
     const ore=head.ore!;
@@ -709,7 +724,7 @@ export function tick(state: GameState, dt: number): void {
     if (tile.type === 'depot' || tile.type === 'storage') {
       if (tile.pulse > 0) tile.pulse = Math.max(0, tile.pulse - dt * 3.5);
       if (tile.type === 'storage') pushStorage(state,tile);
-    } else if (tile.type === 'miner' || tile.type === 'smelter' || tile.type === 'assembler' || tile.type === 'lab' || tile.type === 'ejector') {
+    } else if (tile.type === 'miner' || tile.type === 'pump' || tile.type === 'smelter' || tile.type === 'assembler' || tile.type === 'lab' || tile.type === 'ejector') {
       tickMachine(state, tile, dt, eff, map);
     }
   }

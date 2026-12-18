@@ -45,6 +45,16 @@ export function validateEnvelope(raw: unknown): ValidationResult {
   if (typeof g.time !== 'number' || !Number.isFinite(g.time) || g.time < 0) return { ok: false, reason: '存档的游戏时间无效' };
   if(!validGeology(g.geology)||g._map!==undefined) return {ok:false,reason:'矿点数据无效'};
   if(g.charge!==undefined && (typeof g.charge!=='number'||!Number.isFinite(g.charge)||g.charge<0||g.charge>120)) return {ok:false,reason:'机甲能量无效'};
+  if(g.visitedSystems!==undefined||g.scouting!==undefined) {
+    const ids=new Set(isObj(g.galaxy)&&Array.isArray(g.galaxy.systems)?g.galaxy.systems.map((sys:any)=>sys?.id):[]);
+    const visited=g.visitedSystems??[];
+    if(!Array.isArray(visited)||visited.length>ids.size||new Set(visited).size!==visited.length||
+       visited.some(id=>typeof id!=='string'||!ids.has(id))) return {ok:false,reason:'勘探记录无效'};
+    const v=g.scouting;
+    if(v!==undefined && (g.voyage||!isObj(v)||typeof v.system!=='string'||!ids.has(v.system)||visited.includes(v.system)||
+      typeof v.left!=='number'||typeof v.total!=='number'||!Number.isFinite(v.total)||!Number.isFinite(v.left)||
+      v.left<=0||v.left>v.total)) return {ok:false,reason:'勘探航程无效'};
+  }
   if(g.voyage!==undefined) {
     const v=g.voyage;
     if(!isObj(v)||typeof v.id!=='string'||!(Object.hasOwn(reserves,v.id)||v.id==='hydrogen'||v.id==='deuterium')||typeof v.amount!=='number'||!Number.isInteger(v.amount)||v.amount<1||v.amount>cargoLimit||
@@ -85,7 +95,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     const type = t.type as string;
     if (t.facing !== undefined && (typeof t.facing!=='number' || ![0,1,2,3].includes(t.facing))) return {ok:false,reason:'建筑朝向无效'};
     if(t.tier!==undefined&&(typeof t.tier!=='number'||![1,2,3].includes(t.tier as number))) return {ok:false,reason:'设备等级无效：'+k};
-    if (!['belt','miner','smelter','assembler','lab','wind','solar','depot','storage','ejector'].includes(type)) return { ok: false, reason: '未知建筑类型：' + k };
+    if (!['belt','miner','pump','smelter','assembler','lab','wind','solar','depot','storage','ejector'].includes(type)) return { ok: false, reason: '未知建筑类型：' + k };
     if (type === 'belt') {
       if (typeof t.dir !== 'number' || ![0,1,2,3].includes(t.dir)) return { ok: false, reason: '传送带方向无效：' + k };
       if (!Array.isArray(t.items)) return { ok: false, reason: '传送带缺少物品列表：' + k };
@@ -116,7 +126,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
         [t.slots,...upper].some(b=>!isObj(b)||Object.entries(b).some(([id,n])=>!Object.hasOwn(ITEMS,id)||typeof n!=='number'||!Number.isSafeInteger(n)||n<0)||used(b as Record<string,number>)>BOX)) return {ok:false,reason:'储存层无效'};
       if(!isObj(t.slots) || typeof t.capacity!=='number' || t.capacity<1 || (t.stacked!==undefined && (typeof t.stacked!=='number' || !Number.isInteger(t.stacked)||t.stacked<0))) return {ok:false,reason:'储存箱数据无效：'+k};
     }
-    if (type === 'miner' || type === 'smelter' || type === 'assembler' || type === 'lab' || type === 'ejector') {
+    if (type === 'miner' || type === 'pump' || type === 'smelter' || type === 'assembler' || type === 'lab' || type === 'ejector') {
       if (typeof t.progress !== 'number' || !Number.isFinite(t.progress) || t.progress < 0 || t.progress > 1000) return { ok: false, reason: '机器进度无效：' + k };
       if (!isObj(t.inbuf) || !isObj(t.outbuf)) return { ok: false, reason: '机器缓冲无效：' + k };
       if (t.recipe !== null && t.recipe !== undefined && typeof t.recipe !== 'string') return { ok: false, reason: '机器配方无效：' + k };

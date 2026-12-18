@@ -98,6 +98,8 @@ describe('energy and voyages',()=>{
     s.done=['fusion'];
     expect(dispatch(s,1,0,'oil')).toBe(false);
     s.done.push('curvature');
+    expect(dispatch(s,1,0,'oil')).toBe(false);
+    s.visitedSystems=[s.galaxy!.systems[1].id];
     expect(dispatch(s,1,0,'oil')).toBe(true);
     expect(dispatch(s,1,0,'oil')).toBe(false);
     expect(p.resources.oil).toBe(n-cargoLimit);
@@ -145,7 +147,7 @@ describe('stellar engineering',()=>{
     const bill=requirements({solar_sail:100,rocket:40,panel:240});
     expect(bill.raw).toEqual({iron_ore:9260,copper_ore:3940,stone:6400,coal:5280,oil:5040,titanium_ore:2400,water:2160});
     expect(bill.times).toEqual({smelter:53984,assembler:29456,lab:0});
-    for(const [k,v] of Object.entries(bill.raw)) expect(initialStock(123,1)[k as ItemId]).toBeGreaterThan(v);
+    for(const [k,v] of Object.entries(bill.raw)) if(k!=='water') expect(initialStock(123,1)[k as ItemId]).toBeGreaterThan(v);
     expect(requirements({panel:0}).raw).toEqual({});
   });
   it('requires 100 sails, then one rocket per six panels and caps delivery',()=>{

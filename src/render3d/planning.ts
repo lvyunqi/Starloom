@@ -74,11 +74,11 @@ export class PortHints {
     const color=new THREE.Color();
     for(const t of Object.values(s.tiles)) {
       if(t.type==='belt'||t.type==='wind'||t.type==='solar'||Math.abs(offset(x,t.x))>18||Math.abs(y-t.y)>14) continue;
-      const direct=t.type==='miner'||t.type==='storage';
+      const direct=(t.type==='miner'||t.type==='pump')||t.type==='storage';
       if(type==='sorter' && direct) continue;
       const selected=a && address(t)===address(a)?b:b && address(t)===address(b)?a:undefined;
       for(const [side,[dx,dy]] of DIRS.entries()) {
-        if(t.type==='miner' && side!==(t.facing??1)) continue;
+        if((t.type==='miner'||t.type==='pump') && side!==(t.facing??1)) continue;
         const lanes=t.wide&&!direct&&t.type!=='smelter'?[-1,0,1]:[0];
         for(const i of lanes) {
           if(count>=this.pads.instanceMatrix.count) break;
