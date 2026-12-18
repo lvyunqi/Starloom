@@ -3,25 +3,40 @@ import {canResearch,techById} from './game/sim';
 import type {GameState,TechId,Tech,ItemId} from './game/types';
 import {buildingIcon,itemIcon} from './iconKit';
 
-const branches: {name:string;rows:TechId[][]}[]=[
-  {name:'基础科研',rows:[['assembly','matrix_lab','energy_matrix','structure_matrix','info_matrix'],['silicon','dyson_theory','sail_boost']]},
-  {name:'机甲',rows:[['exoskeleton','mobility_2','mobility_3'],['jetpack','ion_drive','solar_wing']]},
-  {name:'建造物流',rows:[['industrial_2','industrial_3'],['logistics_2','logistics_3']]},
-  {name:'材料电子',rows:[['chemistry','carbon_materials','precision','electronics','processor_design'],['battery_engineering','photonics','propulsion']]},
-  {name:'聚变航行',rows:[['fusion','fusion_reactor','magnetic_confinement','fusion_propulsion'],['curvature','gravity_optics','phase_navigation','warp_engineering','spacetime_matrix']]},
-  {name:'恒星工程',rows:[['orbital','orbital_frame','orbital_nodes','launch_vehicle'],['solar_collection']]}
+// All routes share a coordinate system. Keep the industrial chain in the
+// middle and reserve the outer lanes for parallel research.
+const branches: {name:string;color:string;ids:TechId[]}[]=[
+  {name:'基础科研',color:'#7fc4da',ids:['assembly','matrix_lab','energy_matrix','structure_matrix','silicon','info_matrix','dyson_theory','sail_boost']},
+  {name:'机甲',color:'#89d7b4',ids:['exoskeleton','mobility_2','mobility_3','jetpack','ion_drive','solar_wing']},
+  {name:'建造物流',color:'#d7a77c',ids:['industrial_2','industrial_3','logistics_2','logistics_3']},
+  {name:'材料电子',color:'#9caff2',ids:['chemistry','carbon_materials','precision','electronics','processor_design','battery_engineering','photonics','propulsion']},
+  {name:'聚变航行',color:'#c6a0ef',ids:['fusion','fusion_reactor','magnetic_confinement','fusion_propulsion','curvature','gravity_optics','phase_navigation','warp_engineering','spacetime_matrix']},
+  {name:'恒星工程',color:'#eebf72',ids:['orbital','orbital_frame','orbital_nodes','launch_vehicle','solar_collection']}
 ];
+const upper=new Set<TechId>([...branches[1].ids,'battery_engineering','propulsion','solar_collection']);
+const lower=new Set<TechId>(['silicon','dyson_theory','sail_boost','logistics_2','logistics_3','photonics','industrial_3','gravity_optics','phase_navigation']);
+const pitch=176, laneHeight=96, height=320;
 export const positions=new Map<TechId,{x:number;y:number;group:number}>();
-branches.forEach(({rows},group)=>{
-  rows.forEach((row,lane)=>row.forEach(id=>positions.set(id,{x:0,y:lane*92+26,group})));
-  for(const t of TECHS){
-    const point=positions.get(t.id);
-    if(point?.group!==group)continue;
-    const parents=TECH_REQUIRES[t.id].map(id=>positions.get(id)!).filter(p=>p?.group===group);
-    const peers=Array.from(positions.values()).filter(p=>p.group===group&&p.y===point.y&&p.x);
-    point.x=Math.max(24,...[...parents,...peers].map(p=>p.x+164));
-  }
-});
+const columns=[new Set<number>(),new Set<number>(),new Set<number>()];
+for(const tech of TECHS){
+  const id=tech.id,group=branches.findIndex(b=>b.ids.includes(id));
+  const lane=upper.has(id)?0:lower.has(id)?2:1;
+  let x=Math.max(24,...TECH_REQUIRES[id].map(parent=>positions.get(parent)!.x+pitch));
+  while(columns[lane].has(x))x+=pitch;
+  positions.set(id,{x,y:35+lane*laneHeight,group});
+  columns[lane].add(x);
+}
+const width=Math.max(...Array.from(positions.values(),p=>p.x))+154;
+function connection(parent:TechId,id:TechId,track:number){
+  const from=positions.get(parent)!,to=positions.get(id)!;
+  const x=from.x+130,y=from.y+29,end=to.x-1,top=to.y+29;
+  // Use the gaps between lanes for long connections so a line never
+  // passes through an intermediate node.
+  if(to.x-from.x===pitch)return 'M'+x+' '+y+' C'+(x+25)+' '+y+' '+(end-25)+' '+top+' '+end+' '+top;
+  const offset=track%5*4-8;
+  const aisle=y+(top<y||top===y&&y>height/2?-48:48)+offset;
+  return 'M'+x+' '+y+' H'+(x+21+offset)+' V'+aisle+' H'+(end-16+offset)+' V'+top+' H'+end;
+}
 function emblem(t:Tech) {
   const building=t.unlocks.buildings?.[0];
   if(building)return buildingIcon(building);
@@ -30,29 +45,102 @@ function emblem(t:Tech) {
   return itemIcon(pick[t.id]??(product?Object.keys(RECIPES[product].out)[0] as ItemId:'circuit'));
 }
 export function researchView(){
-  const tabs=branches.map(({name,rows},i)=>'<button data-action="tech-select" data-group="'+i+'" data-id="'+rows[0][0]+'">'+name+'</button>');
-  const maps=branches.map(({rows},group)=>{
-  const width=Math.max(...rows.flat().map(id=>positions.get(id)!.x))+154;
-  const edges:string[]=[],nodes:string[]=[];
-  for(const id of rows.flat()){
-    const t=techById(id)!;
-    const {x,y}=positions.get(id)!;
+  const edges:string[]=[],nodes:string[]=[],overview:string[]=[];
+  for(const t of TECHS){
+    const {x,y,group}=positions.get(t.id)!;
+    const branch=branches[group];
     for(const parent of TECH_REQUIRES[t.id]){
-      const start=positions.get(parent)!;
-      if(start.group!==group)continue;
-      const from=start;
-      const a=from.x+130,b=from.y+29;
-      const d=x-a<45?'M'+a+' '+b+' C'+(a+23)+' '+b+' '+(x-23)+' '+(y+29)+' '+x+' '+(y+29):
-        'M'+a+' '+b+' h14 V'+(from.y+(y>from.y?74:-16))+' H'+(x-18)+' V'+(y+29)+' H'+x;
-      edges.push('<path data-from="'+parent+'" data-to="'+t.id+'" d="'+d+'"/>');
+      edges.push(`<path data-from="${parent}" data-to="${t.id}" d="${connection(parent,t.id,edges.length)}"/>`);
     }
-    nodes.push('<button class="tech-node" data-tech="'+t.id+'" data-action="tech-select" data-id="'+t.id+'" style="left:'+x+'px;top:'+y+'px">'+emblem(t)+'<strong>'+t.name+'</strong><small></small></button>');
+    nodes.push(`<button class="tech-node" data-tech="${t.id}" data-action="tech-select" data-id="${t.id}" style="left:${x}px;top:${y}px;--route:${branch.color}">${emblem(t)}<strong>${t.name}</strong><small>${branch.name}</small></button>`);
+    overview.push(`<rect x="${x}" y="${y}" width="128" height="56" fill="${branch.color}"/>`);
   }
-  return '<div class="lab-map" data-map="'+group+'" style="width:'+width+'px" hidden><svg width="'+width+'" height="204" aria-hidden="true">'+edges.join('')+'</svg>'+nodes.join('')+'</div>';
+  return `<section class="sheet lab-tree">
+    <div class="sheet-head"><h2>科技研究</h2><output></output><button class="x" data-action="close-panel" aria-label="关闭">×</button></div>
+    <div class="lab-view"><div class="lab-canvas">
+      <div class="lab-scroll"><div class="lab-bounds"><div class="lab-map" style="width:${width}px;height:${height}px">
+        <svg width="${width}" height="${height}" aria-hidden="true">${edges.join('')}</svg>${nodes.join('')}
+      </div></div></div>
+      <div class="lab-tools">
+        <button aria-label="缩小科技树">−</button><button aria-label="定位选中科技">定位</button><button aria-label="放大科技树">+</button>
+        <div class="lab-mini" title="拖动查看整棵科技树"><svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none">${overview.join('')}</svg><i></i></div>
+      </div>
+    </div><aside><div class="lab-details"></div><button class="btn primary" data-action="research"></button></aside></div></section>`;
+}
+
+// Keep node hit boxes, the overview and the pointer anchor in the same space.
+export function bindResearch(root:HTMLElement){
+  const rail=root.querySelector<HTMLElement>('.lab-scroll')!;
+  const bounds=rail.firstElementChild as HTMLElement,map=bounds.firstElementChild as HTMLElement;
+  const mini=root.querySelector<HTMLElement>('.lab-mini')!,frame=mini.querySelector('i')!;
+  let scale=1;
+  const update=()=>{
+    frame.style.width=100*rail.clientWidth/rail.scrollWidth+'%';
+    frame.style.left=100*rail.scrollLeft/rail.scrollWidth+'%';
+    frame.style.height=100*rail.clientHeight/rail.scrollHeight+'%';
+    frame.style.top=100*rail.scrollTop/rail.scrollHeight+'%';
+  };
+  const zoom=(factor:number,x=rail.clientWidth/2,y=rail.clientHeight/2)=>{
+    const next=Math.min(1.55,Math.max(.6,scale*factor));
+    const sx=(rail.scrollLeft+x)/scale,sy=(rail.scrollTop+y-bounds.offsetTop)/scale;
+    scale=next;
+    bounds.style.width=width*scale+'px';
+    bounds.style.height=height*scale+'px';
+    map.style.transform='scale('+scale+')';
+    rail.scrollTo(sx*scale-x,sy*scale-y+bounds.offsetTop);
+    update();
+  };
+  const [minus,locate,plus]=root.querySelectorAll<HTMLButtonElement>('.lab-tools button');
+  minus.onclick=()=>zoom(1/1.2);
+  plus.onclick=()=>zoom(1.2);
+  locate.onclick=()=>root.querySelector('.tech-node[aria-pressed=true]')?.scrollIntoView({block:'center',inline:'center'});
+  rail.onscroll=update;
+  rail.onwheel=e=>{
+    e.preventDefault();
+    if(e.deltaX||e.shiftKey)rail.scrollLeft+=e.deltaX||e.deltaY;
+    else {
+      const box=rail.getBoundingClientRect();
+      zoom(Math.exp(-e.deltaY*.0015),e.clientX-box.left,e.clientY-box.top);
+    }
+  };
+  const seek=(e:PointerEvent)=>{
+    const box=mini.getBoundingClientRect();
+    rail.scrollTo((e.clientX-box.left)/box.width*rail.scrollWidth-rail.clientWidth/2,
+      (e.clientY-box.top)/box.height*rail.scrollHeight-rail.clientHeight/2);
+  };
+  mini.onpointerdown=e=>{mini.setPointerCapture(e.pointerId);seek(e);};
+  mini.onpointermove=e=>{if(mini.hasPointerCapture(e.pointerId))seek(e);};
+  const touches=new Map<number,PointerEvent>();
+  let dragged=false;
+  rail.onpointerdown=e=>{
+    if(e.button!==0||touches.size>=2)return;
+    dragged=touches.size>0;
+    touches.set(e.pointerId,e);
+    (e.target as Element).setPointerCapture(e.pointerId);
+  };
+  rail.onpointermove=e=>{
+    const prev=touches.get(e.pointerId);
+    if(!prev)return;
+    const dx=e.clientX-prev.clientX,dy=e.clientY-prev.clientY;
+    if(!dragged&&Math.hypot(dx,dy)<5)return;
+    dragged=true;
+    const other=[...touches.values()].find(p=>p.pointerId!==e.pointerId);
+    if(other){
+      const dist=(p:PointerEvent)=>Math.max(12,Math.hypot(p.clientX-other.clientX,p.clientY-other.clientY));
+      const box=rail.getBoundingClientRect();
+      zoom(dist(e)/dist(prev),(e.clientX+other.clientX)/2-box.left,(e.clientY+other.clientY)/2-box.top);
+    }else rail.scrollBy(-dx,-dy);
+    touches.set(e.pointerId,e);
+  };
+  rail.onlostpointercapture=rail.onpointercancel=rail.onpointerup=e=>{touches.delete(e.pointerId);};
+  rail.addEventListener('click',e=>{if(dragged&&e.detail)e.stopPropagation();},true);
+  zoom(Math.max(.95,Math.min(1,rail.clientHeight/height)));
+  rail.scrollTop=(rail.scrollHeight-rail.clientHeight)/2;
+  const observer=new ResizeObserver(()=>{
+    if(!rail.isConnected)observer.disconnect();
+    else update();
   });
-  return '<section class="sheet lab-tree"><div class="sheet-head"><h2>科技研究</h2><output></output><button class="x" data-action="close-panel" aria-label="关闭">×</button></div>'+
-    '<nav class="lab-tabs">'+tabs.join('')+'</nav><div class="lab-view"><div class="lab-scroll">'+maps.join('')+'</div>'+
-    '<aside><div class="lab-details"></div><button class="btn primary" data-action="research"></button></aside></div></section>';
+  observer.observe(rail);
 }
 const grants:Partial<Record<TechId,string>>={
   industrial_2:'设备升至 II 级 · 产能 ×1.5',industrial_3:'设备升至 III 级 · 产能 ×2.25',
@@ -65,23 +153,15 @@ const grants:Partial<Record<TechId,string>>={
 export function patchResearch(root:HTMLElement,s:GameState,selected:string|null,reveal=false){
   const current=techById(selected??s.active?.id??'')??TECHS.find(t=>canResearch(s,t.id).ok)??TECHS[0];
   const active=s.active;
-  const group=positions.get(current.id)!.group;
-  for(const map of root.querySelectorAll<HTMLElement>('[data-map]'))map.hidden=Number(map.dataset.map)!==group;
-  for(const tab of root.querySelectorAll<HTMLElement>('.lab-tabs button')){
-    const i=Number(tab.dataset.group);
-    tab.setAttribute('aria-pressed',String(i===group));
-    const ids=branches[i].rows.flat();
-    tab.dataset.id=ids.find(id=>canResearch(s,id).ok)??ids.find(id=>!s.done.includes(id))??ids[0];
-    if(reveal&&i===group)tab.scrollIntoView({block:'nearest',inline:'nearest'});
-  }
   root.querySelector('output')!.textContent=active?techById(active.id)?.name+' · '+Math.ceil(active.remaining)+' 秒':s.done.length+' / '+TECHS.length+' 已完成';
   for(const node of root.querySelectorAll<HTMLElement>('.tech-node')){
     const id=node.dataset.tech as TechId;
     const state=s.done.includes(id)?'done':active?.id===id?'busy':canResearch(s,id).ok?'ready':'locked';
     node.dataset.state=state;
+    node.classList.toggle('related',TECH_REQUIRES[current.id].includes(id)||TECH_REQUIRES[id].includes(current.id));
     node.setAttribute('aria-pressed',String(current.id===id));
-    node.querySelector('small')!.textContent=({done:'已完成',busy:'研究中',ready:'可研究',locked:TECH_REQUIRES[id].some(p=>!s.done.includes(p))?'待解锁':'待研究'})[state];
-    if(reveal&&current.id===id)node.scrollIntoView({block:'nearest',inline:'center'});
+    node.querySelector('small')!.textContent=branches[positions.get(id)!.group].name+' · '+({done:'已完成',busy:'研究中',ready:'可研究',locked:TECH_REQUIRES[id].some(p=>!s.done.includes(p))?'待解锁':'待研究'})[state];
+    if(reveal&&current.id===id)node.scrollIntoView({block:'nearest',inline:'nearest'});
   }
   for(const path of root.querySelectorAll<SVGPathElement>('[data-from]')){
     path.classList.toggle('lit',path.dataset.to===current.id||path.dataset.from===current.id);
@@ -99,7 +179,7 @@ export function patchResearch(root:HTMLElement,s:GameState,selected:string|null,
     ...(t.unlocks.recipes??[]).map(r=>itemIcon(Object.keys(RECIPES[r].out)[0] as ItemId)+RECIPES[r].name+' · '+BUILDINGS[RECIPES[r].building].short+[""," I"," II"," III"][INDUSTRY_RECIPE_TIER[r]??1])].map(x=>'<span>'+x+'</span>').join('');
   const successors=TECHS.filter(t=>TECH_REQUIRES[t.id].includes(id)).map(t=>'<button data-action="tech-select" data-id="'+t.id+'">'+t.name+'</button>').join('');
   const detail=root.querySelector<HTMLElement>('.lab-details')!;
-  const html='<small>'+t.tag+'　/　'+t.time+' 秒</small><h3>'+t.name+'</h3><p>'+t.desc+'</p>'+
+  const html='<small>'+branches[positions.get(id)!.group].name+'　/　'+t.time+' 秒</small><h3>'+t.name+'</h3><p>'+t.desc+'</p>'+
     (grantsText?'<b>'+grantsText+'</b>':'')+(prereqs?'<h4>前置科技</h4>'+prereqs:'')+
     '<h4>研究材料</h4><div>'+cost+'</div>'+(unlocks?'<h4>设备与配方</h4><div>'+unlocks+'</div>':'')+(successors?'<h4>后续研究</h4>'+successors:'');
   if(detail.dataset.key!==html){detail.dataset.key=html;detail.innerHTML=html;if(reveal)detail.scrollTop=0;}

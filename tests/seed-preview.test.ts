@@ -1,4 +1,5 @@
 import {describe,it,expect} from 'vitest';
+import {atlasLayout} from '../src/render3d/orbits';
 import {generateGalaxy} from '../src/game/galaxy';
 import {getMap,newGame} from '../src/game/sim';
 describe('seed preview home system',()=>{
@@ -11,6 +12,23 @@ describe('seed preview home system',()=>{
     expect(a.systems[0].starMass).not.toEqual(b.systems[0].starMass);
     expect(a.systems[0].planets.map(p=>p.radius)).not.toEqual(b.systems[0].planets.map(p=>p.radius));
     expect(a.systems[0].planets.map(p=>p.phase)).not.toEqual(b.systems[0].planets.map(p=>p.phase));
+  });
+
+  it('reserves a readable star disc and non-overlapping orbit lanes without changing AU or planet order',()=>{
+    for(let seed=1;seed<=24;seed++){
+      for(const system of generateGalaxy(seed).systems){
+        const original=JSON.stringify(system);
+        const {starRadius,bodies}=atlasLayout(system);
+        expect(JSON.stringify(system)).toBe(original);
+        const sorted=bodies.map((b,i)=>({...b,au:system.planets[i].orbitAU!})).sort((a,b)=>a.au-b.au);
+        let outer=starRadius;
+        for(const b of sorted){
+          expect(starRadius).toBeGreaterThan(1.9*b.radius);
+          expect(b.orbit-b.radius).toBeGreaterThan(outer+.01);
+          outer=b.orbit+b.radius;
+        }
+      }
+    }
   });
 
   it('upgrades a three-planet save without discarding its state',()=>{

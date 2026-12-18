@@ -81,7 +81,7 @@ export function survey(g:Galaxy,i:number,j:number,state?:GameState) {
   const au=i===0?'本地恒星系':`${num(distanceAU(system))} AU · ${system.starType==='blue_giant'?'蓝巨星':system.starType==='red'?'红矮星':system.starType==='radio'?'射电星':'恒星'}`;
   return tabs+`<h3>${esc(p.name)}　${esc(p.ecology)}</h3>
     <p>${p.hasLife?'生命星球':'未探测到生命'} · ${p.type==='gas_giant'?'气态巨行星':'轨道 '+p.orbit}${p.orbitAU?` · ${num(p.orbitAU)} AU`:''} · ${au} · 半径 ${num(p.radius)} R⊕ · 剩余储量</p>
-    <p>公转 ${num(orbitalPeriod(p,system))} 日 · 自转 ${num(rotationHours(p,system))} 小时${isTidallyLocked(p,system)?' · 潮汐锁定，同一面恒昼、背面恒夜':''}<br><small>星图轨道按 AU 比例展示，天体大小放大。公转与自转时间分别压缩。</small></p>
+    <p>公转 ${num(orbitalPeriod(p,system))} 日 · 自转 ${num(rotationHours(p,system))} 小时${isTidallyLocked(p,system)?' · 潮汐锁定，同一面恒昼、背面恒夜':''}<br><small>星图采用示意比例，航行距离按实际 AU 计算。公转与自转时间分别压缩。</small></p>
     ${local?'<p>点资源查看矿点坐标与余量。岸边可持续取水。</p>':state?'<p>每次往返消耗聚变棒 ×1'+(i?'、曲率芯 ×2':'')+'，最多带回 '+cargoLimit+' 份。航程按三维 AU 距离估算。</p>':''}
     <div class="stock">${list}</div>`;
 }

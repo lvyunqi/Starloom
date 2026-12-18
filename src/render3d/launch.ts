@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type { Galaxy, StarType, EcologyMode } from '../game/galaxy';
-import {globe, orbitAt,poseGlobe} from './orbits';
+import {atlasLayout,globe, orbitAt,poseGlobe} from './orbits';
 import { dysonBuild } from '../game/dyson';
 import { SAIL_GOAL } from '../game/data';
 import { collectors, corona, sky, stellarLight } from './launchShaders';
@@ -179,7 +179,7 @@ export class StellarScene {
         transparent:true, depthWrite:false, premultipliedAlpha:true,
         uniforms:{ time:this.time, tint:{value:new T.Color(colors[system.starType]).convertLinearToSRGB()},
           phase:{value:this.markers.length*5}, home:{value:Number(home)}, hole:{value:Number(hole)},
-          radio:{value:Number(system.starType==='radio')}, visibility:{value:1} },
+          radio:{value:Number(system.starType==='radio')}, visibility:{value:1},detail:{value:0} },
         vertexShader:planeVertex, fragmentShader:stellarLight,
       }));
       point.position.set(x,y,z).multiplyScalar(1/2000);
@@ -189,16 +189,17 @@ export class StellarScene {
       this.markers.push(point);
       this.systems.add(point);
       if (this.target.known && system===galaxy.systems[this.target.system]) {
-        for (const p of system.planets) {
-          // Linear AU spacing inside this system. Planet radii are enlarged for legibility.
-          const radius = .31*(p.orbitAU??p.orbit)/Math.max(...system.planets.map(p=>p.orbitAU??p.orbit));
+        const layout=atlasLayout(system);
+        point.userData.disc=layout.starRadius;
+        for (const [i,p] of system.planets.entries()) {
+          const radius=layout.bodies[i].orbit;
           const ring = new T.EllipseCurve(0,0,radius,radius).getPoints(128);
           for (const [i,v] of ring.entries()) {
             if (i) marks.push(new T.Vector3(ring[i-1].x,0,ring[i-1].y),new T.Vector3(v.x,0,v.y));
           }
           const planet=globe(p,galaxy.seed,this.time,mode);
           planet.userData.body=p;
-          planet.userData.size=.014*Math.sqrt(p.radius);
+          planet.userData.size=layout.bodies[i].radius;
           planet.scale.setScalar(planet.userData.size);
           planet.userData.radius = radius;
           this.planets.push(planet);
@@ -267,9 +268,9 @@ export class StellarScene {
       const perspective=distance/(distance-v.z);
       fit=Math.min(fit,width*.42/Math.abs(v.x*perspective),height*.4/Math.abs(v.y*perspective));
     }
-    const systemScale=side*(this.planets.length>3?1.06:1.42);
+    const systemScale=side*1.12;
     const overview=T.MathUtils.lerp(systemScale,fit,far);
-    const close=side*(home===starFocus?3:.325/home.userData.size)*Math.max(1,zoom/2.4);
+    const close=side*(home===starFocus?2.15:.325/home.userData.size)*Math.max(1,zoom/2.4);
     const size=overview*Math.pow(close/overview,focus);
     camera.aspect = width/height;
     camera.fov = T.MathUtils.radToDeg(2*Math.atan(height/(2*size*distance)));
@@ -284,18 +285,24 @@ export class StellarScene {
         point.quaternion.copy(this.map.quaternion).invert();
         const opacity=local?(home===starFocus?1:1-focus):far;
         point.visible=opacity>0;
-        (point.material as T.ShaderMaterial).uniforms.visibility.value=opacity;
-        const normalSize=Math.min(.29,side*.16/size)*point.userData.size/Math.sqrt(depth);
-        point.scale.setScalar(point===home?T.MathUtils.lerp(normalSize,.31,focus):normalSize);
+        const uniforms=(point.material as T.ShaderMaterial).uniforms;
+        uniforms.visibility.value=opacity;
+        uniforms.detail.value=point===home?focus:0;
+        const markerSize=Math.min(.29,side*.16/size)*point.userData.size/Math.sqrt(depth);
+        // The stellar shader draws its photosphere at radius .097 in plane units.
+        // Keep that disc larger than any planet until the local system fades.
+        const systemSize=local&&point.userData.disc?point.userData.disc/.097:markerSize;
+        const normalSize=T.MathUtils.lerp(systemSize,markerSize,far);
+        point.scale.setScalar(point===home?T.MathUtils.lerp(normalSize,1,focus):normalSize);
       }
       v.project(camera);
       const hidden=star?(local?home!==starFocus&&focus>.25:far<.65):far>.32 || (point!==home && focus>.2);
-      const radius=star?(point===home?12+side*.22*focus:12):point.userData.size*size*depth;
+      const radius=star?Math.max(4,.097*point.scale.x*size*depth):point.userData.size*size*depth;
       return {x:v.x*width/2,y:-v.y*height/2,index,home:local||point===home,hidden,radius};
     });
     slot.dataset.scale=focus>.25?(home===starFocus?'恒星':'行星'):far>.5?'宇宙':'星系';
     const sunLabel=slot.children[0] as HTMLElement|undefined;
-    const title=focus>.25&&home===starFocus&&this.target.system===0?'太阳':this.galaxy!.systems[0].name;
+    const title=far<.5&&this.target.system===0?'太阳':this.galaxy!.systems[0].name;
     if(sunLabel && sunLabel.textContent!==title) {
       sunLabel.textContent=title;
       this.labelElements=[];
@@ -414,7 +421,8 @@ export class StellarScene {
             const x=Math.max(left,Math.min(other.x,right));
             const y=Math.max(top,Math.min(other.y,bottom));
             const d=Math.hypot(other.x-x,other.y-y);
-            if (d<15) markerOverlap+=(15-d)*(15-d);
+            const clearance=Math.max(15,other.radius+5);
+            if (d<clearance) markerOverlap+=(clearance-d)**2;
           }
           const score=overflow*160+overlap*18+markerOverlap*34+distance*.035+n*.001;
           if (!best||score<best.score) best={left,top,score,dx,dy};
@@ -427,7 +435,7 @@ export class StellarScene {
       const lx=point.x-best.left-ax,ly=point.y-best.top-ay;
       label.style.setProperty('--leader-x',`${ax}px`);
       label.style.setProperty('--leader-y',`${ay}px`);
-      label.style.setProperty('--leader-length',`${Math.hypot(lx,ly)}px`);
+      label.style.setProperty('--leader-length',`${Math.max(0,Math.hypot(lx,ly)-point.radius)}px`);
       label.style.setProperty('--leader-angle',`${Math.atan2(ly,lx)}rad`);
       label.classList.toggle('label-right',best.dx>0);
       placed.push({left:best.left,top:best.top,right:best.left+w,bottom:best.top+h});
