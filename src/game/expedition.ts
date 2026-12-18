@@ -1,11 +1,11 @@
 import {hasWater,type Galaxy} from './galaxy';
-import { ITEMS, RECIPES, SAIL_GOAL } from './data';
+import { flightTier, FLIGHT_TIERS, ITEMS, RECIPES, SAIL_GOAL } from './data';
 import { BAG,bag,fits } from './inventory';
 import type { GameState,Inventory,ItemId } from './types';
 
 export const cargoLimit=600;
 export const fuelMJ={coal:12,graphite:30,fuel:75,rod:120};
-export const capacity=120;
+export const flightProfile=(s:GameState)=>FLIGHT_TIERS[flightTier(s.done)];
 /** Three-dimensional interstellar distance used by the route planner. */
 export function distanceAU(system:{position?:{x:number;y:number;z:number};positionAU?:{x:number;y:number;z:number}}) {
   const p=system.positionAU??system.position;
@@ -14,14 +14,15 @@ export function distanceAU(system:{position?:{x:number;y:number;z:number};positi
 export function refuel(s:GameState,id:keyof typeof fuelMJ) {
   if(!Object.hasOwn(fuelMJ,id)||!s.inv[id]) return false;
   const current=s.charge??60;
-  if(current>=capacity) return false;
+  const cap=flightProfile(s).capacity;
+  if(current>=cap) return false;
   s.inv[id]!--;
-  s.charge=Math.min(capacity,current+fuelMJ[id]);
+  s.charge=Math.min(cap,current+fuelMJ[id]);
   return true;
 }
 
 export function burn(s:GameState,dt:number,boost:boolean) {
-  s.charge=Math.max(0,(s.charge??60)-dt*(boost?3:1));
+  s.charge=Math.max(0,(s.charge??60)-Math.max(0,dt)*(boost?flightProfile(s).peak:1));
   return s.charge>0;
 }
 

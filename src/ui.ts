@@ -1,9 +1,10 @@
 import {explored} from './game/expedition';
+import {researchView,patchResearch} from './technology';
 import {industryPanel,fuelPanel,survey} from './survey';
 import { Quaternion, Vector3 } from 'three';
 // DOM UI layer: HUD, build bar, inspector, tech tree, inventory, save panel, help, toasts.
 import {
-  ITEMS, RECIPES, BUILDINGS, BUILD_ORDER, TECHS, TECH_REQUIRES, DIR_NAMES, DIRS, SAIL_GOAL, RECIPE_BY_BUILDING, INDUSTRY_RATE, INDUSTRY_POWER, INDUSTRY_RECIPE_TIER, INDUSTRY_UPGRADE_COST,
+  ITEMS, RECIPES, BUILDINGS, BUILD_ORDER, TECHS, DIR_NAMES, DIRS, SAIL_GOAL, RECIPE_BY_BUILDING, INDUSTRY_RATE, INDUSTRY_POWER, INDUSTRY_RECIPE_TIER, INDUSTRY_UPGRADE_COST,
   unlocked, powerStats, canResearch, summarize, FLIGHT_TIERS, HAND_RECIPES, handcraftInfo,
 } from './index-reexports';
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary, WorldSettings } from './index-reexports';
@@ -53,15 +54,17 @@ export interface UIInfo {
   bridging:boolean;
   pathCount:number;
   summary:string;
-  flight?: { tier: number; flying: boolean; airborne: boolean; speed: number; cap: number; boost: boolean };
+  flight?: { alt:number; tier: number; flying: boolean; airborne: boolean; speed: number; cap: number; boost: boolean };
   hand?: { id: string; remaining: number; total: number; queue: number } | null;
-  flightUnlocked?: boolean;
+  flightBoostUnlocked?: boolean;
   saveSlots?: { slot:number; exists:boolean; savedAt?:string; seed?:number; minutes?:number; buildings?:number; active:boolean; corrupt?:boolean; recovered?:boolean }[];
   saveSlot?: number;
 }
 
 const fmt = (n: number) => (Math.round(n * 10) / 10).toString();
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+const flightGlyph = () => '<svg class="flight-glyph" viewBox="0 0 32 32" aria-hidden="true"><path d="m16 3 4 11 9 6-2 4-8-3v6h-6v-6l-8 3-2-4 9-6z" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 27v3m8-3v3M16 7v10m-3 0h6" stroke="currentColor" stroke-width="1.6"/></svg>';
+const boostGlyph = '<svg class="boost-glyph" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 10h16M4 16h23M4 22h16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><path d="M23 7l6 9-6 9" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 function costChips(cost: Partial<Record<ItemId, number>>, inv: Partial<Record<ItemId, number>>, cls = ''): string {
   return Object.entries(cost).map(([id, n]) => {
@@ -80,6 +83,8 @@ export class UI {
   private top!: HTMLElement; private buildbar!: HTMLElement; private inspectorWrap!: HTMLElement; private startScreen!: HTMLElement;
   private guideEl!: HTMLElement; private modal!: HTMLElement; private toastEl!: HTMLElement;
   private toastTimer = 0; private lastHtmlSig = ''; private buildbarSig = '';
+  private buildCategory = 'all';
+  private techSelected: string | null = null;
   private onImportFile?: (file: File) => void;
 
   constructor(root: HTMLElement, handler: (action: string, id?: string, value?: string) => void, onImportFile: (file: File) => void) {
@@ -129,6 +134,10 @@ export class UI {
       if (!el) return;
       const action = el.dataset.action!;
       if (action === 'panel') { this.openPanel(el.dataset.panel as Panel); }
+      else if (action === 'build-category') { const cat=el.dataset.id!;
+        this.buildCategory=cat===this.buildCategory?'':cat;
+        this.patchBuildbar(); }
+      else if (action === 'tech-select') { this.techSelected=el.dataset.id!;patchResearch(this.modal,this.lastState!,this.techSelected,true); }
       else if(action==='planet') {
         const [i,j]=el.dataset.id!.split(',').map(Number);
         this.showSurvey(i,j);
@@ -414,8 +423,8 @@ export class UI {
   openPanel(p: Panel) {
     this.modal.classList.toggle('atlas-mode',p==='atlas');
     this.panel = p;
-    this.renderPanel();
     this.modal.classList.toggle('hidden', !p);
+    this.renderPanel();
   }
   closePanel() { if(this.panel==='atlas')this.previewGalaxy=undefined;this.modal.classList.remove('atlas-mode');this.panel = null; this.modal.classList.add('hidden'); this.modal.innerHTML = ''; }
 
@@ -468,16 +477,17 @@ export class UI {
     const btnFly = this.root.querySelector('#btn-fly') as HTMLElement | null;
     const btnBoost = this.root.querySelector('#btn-boost') as HTMLElement | null;
     if (btnFly) {
-      // the flight button is ALWAYS shown bottom-right (even before the jetpack is researched) so players can find it
+      // Flight is a starting ability. Research changes speed and unlocks the separate boost control.
       btnFly.classList.toggle('hidden', info.dysonMode);
       btnFly.classList.toggle('on', !!fl?.flying);
-      btnFly.classList.toggle('locked', !info.flightUnlocked);
-      const lbl = btnFly.querySelector('.act-lbl'); if (lbl) lbl.textContent = !info.flightUnlocked ? '未解锁' : (fl?.flying ? '降落' : '飞行');
-      const ic = btnFly.querySelector('.act-ic'); if (ic) ic.textContent = !info.flightUnlocked ? '◇' : '↑';
+      btnFly.classList.remove('locked');
+      const lbl = btnFly.querySelector('.act-lbl'); if (lbl) lbl.textContent = fl?.flying ? '降落' : '飞行';
+      const ic = btnFly.querySelector('.act-ic'); if(ic && !ic.querySelector('svg')) ic.innerHTML=flightGlyph();
     }
     if (btnBoost) {
-      btnBoost.classList.toggle('hidden', info.dysonMode || !info.flightUnlocked || !fl?.flying);
+      btnBoost.classList.toggle('hidden', info.dysonMode || !info.flightBoostUnlocked || !fl?.flying);
       btnBoost.classList.toggle('on', !!fl?.boost);
+      const ic=btnBoost.querySelector('.act-ic'); if(ic && !ic.querySelector('svg')) ic.innerHTML=boostGlyph;
     }
     const sp = this.root.querySelector('#speed') as HTMLElement | null;
     if (sp) {
@@ -487,8 +497,8 @@ export class UI {
         const pct = Math.round(Math.min(1, fl.speed / cap) * 100);
         const tierName = FLIGHT_TIERS[fl.tier]?.label ?? '步行';
         const html = fl.airborne
-          ? '<b>' + fl.speed.toFixed(0) + '<em> / ' + cap + '</em></b><div class="sp-bar"><i style="width:' + pct + '%"></i></div><span>' + esc(tierName) + (fl.boost ? ' · 加速' : '') + '</span>'
-          : '<b>步行</b><span>' + (info.flightUnlocked ? esc(tierName) + ' · 点飞行起飞' : '步行中') + '</span>';
+          ? '<b>' + fl.speed.toFixed(0) + '<em> / ' + cap + ' m/s</em></b><div class="sp-bar"><i style="width:' + pct + '%"></i></div><span>' + Math.round(fl.alt)+' m · '+(fl.boost?'加力':tierName) + '</span>'
+          : '<b>地面</b><span>' + esc(tierName) + '</span>';
         if (sp.dataset.sig !== html) { sp.dataset.sig = html; sp.innerHTML = html; }
       }
     }
@@ -534,11 +544,22 @@ export class UI {
     // (Rebuilding innerHTML every tick detached buttons mid-tap and made Playwright report "not stable".)
     if (!this.buildbarSig) {
       this.buildbarSig = BUILD_ORDER.join(',');
-      const tools:Kit[]=[...BUILD_ORDER];
-      tools.splice(1,0,'sorter');
-      this.buildbar.innerHTML='<div class="bb-scroll">'+tools.map(id=>
+      const tools:Kit[]=[...BUILD_ORDER]; tools.splice(1,0,'sorter');
+      const groups:Record<string,{name:string;ids:Kit[]}>= {
+        logistics:{name:'物流',ids:['belt','sorter','depot','storage']},
+        extraction:{name:'采集',ids:['miner','pump']},
+        production:{name:'生产',ids:['smelter','assembler','lab']},
+        power:{name:'能源',ids:['wind','solar']},
+        orbital:{name:'轨道',ids:['ejector']},
+      };
+      const known=new Set(Object.values(groups).flatMap(g=>g.ids));
+      groups.logistics.ids.push(...tools.filter(id=>!known.has(id)));
+      const tabs='<div class="bb-categories">'+[['all','全部'],...Object.entries(groups).map(([id,g])=>[id,g.name] as const)].map(([id,name])=>
+        '<button class="bb-cat" data-action="build-category" data-id="'+id+'">'+name+'</button>').join('')+'</div>';
+      const scroll=Object.entries(groups).map(([key,g])=>'<div class="bb-group" data-group="'+key+'"><span class="bb-group-name">'+g.name+'</span><div class="bb-scroll">'+g.ids.map(id=>
         '<button class="bb" data-action="'+(id==='sorter'?'sorter':'build-button')+'" data-id="'+id+'" title="'+equipment[id].name+'"><span class="bb-ic">'+glyph(id)+'<i class="bb-count"></i></span><span class="bb-nm">'+equipment[id].short+'</span></button>'
-      ).join('')+'</div><div class="bb-hint"><span class="bb-gt"></span><span class="bb-costline"></span></div>';
+      ).join('')+'</div></div>').join('');
+      this.buildbar.innerHTML=tabs+'<div class="bb-drawer">'+scroll+'</div>'+'<div class="bb-hint"><span class="bb-gt"></span><span class="bb-costline"></span></div>';
     }
     for(const btn of this.buildbar.querySelectorAll<HTMLElement>('.bb')) {
       const id=btn.dataset.id as Kit,n=state.kits?.[id]??0;
@@ -554,6 +575,7 @@ export class UI {
     const costEl = this.buildbar.querySelector('.bb-costline') as HTMLElement | null;
     const costHtml=info.buildMode?'库存 '+(state.kits?.[info.buildMode]??0):'';
     if (costEl && costEl.innerHTML !== costHtml) costEl.innerHTML = costHtml;
+    this.patchBuildbar();
     this.buildbar.classList.toggle('hidden', info.dysonMode);
 
     // ---- inspector (selected tile) ----
@@ -563,9 +585,19 @@ export class UI {
 
     // ---- panel refresh (tech only autoupdates) ----
     // the tech panel patches its own DOM in place; other panels are static while open (no rebuild → buttons stay clickable)
-    if (this.panel === 'tech') this.patchTech(state);
+    if (this.panel === 'tech') patchResearch(this.modal,state,this.techSelected);
     if (this.panel === 'bag') this.patchBag(state);
     if (this.panel === 'stats') this.patchStats(state);
+  }
+
+  private patchBuildbar() {
+    const drawer=this.buildbar.querySelector<HTMLElement>('.bb-drawer')!;
+    if(drawer.dataset.open===this.buildCategory)return;
+    drawer.dataset.open=this.buildCategory;
+    for(const tab of this.buildbar.querySelectorAll<HTMLElement>('.bb-cat'))tab.setAttribute('aria-pressed',String(tab.dataset.id===this.buildCategory));
+    for(const group of drawer.querySelectorAll<HTMLElement>('.bb-group'))group.hidden=this.buildCategory!=='all'&&group.dataset.group!==this.buildCategory;
+    drawer.hidden=!this.buildCategory;
+    drawer.scrollLeft=0;
   }
 
   private inspectorKey = '';
@@ -716,7 +748,14 @@ export class UI {
     }
     if(p==='industry') html=industryPanel(state);
     else if(p==='fuel') html=fuelPanel(state);
-    else if (p === 'tech') html = this.techHtml(state);
+    else if (p === 'tech') {
+      this.techSelected=state.active?.id??TECHS.find(t=>canResearch(state,t.id).ok)?.id??TECHS[0].id;
+      this.modal.innerHTML=researchView();
+      const rail=this.modal.querySelector<HTMLElement>('.lab-scroll')!;
+      rail.onwheel=e=>{if(!e.deltaX&&rail.scrollHeight<=rail.clientHeight){rail.scrollLeft+=e.deltaY;e.preventDefault();}};
+      patchResearch(this.modal,state,this.techSelected,true);
+      return;
+    }
     else if (p === 'stats') html = '<div class="sheet modal-sheet"><div class="sheet-head"><h2>生产统计</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body production"><div id="rates"></div><div id="issues"></div></div></div>';
     else if (p === 'inv') html = this.invHtml(state, info);
     else if (p === 'bag') html = this.bagHtml(state, info);
@@ -724,7 +763,6 @@ export class UI {
     else if (p === 'save') html = this.saveHtml(state, info);
     else if (p === 'help') html = this.helpHtml();
     else if (p === 'victory') html = this.victoryHtml(state);
-    if (p === 'tech' && this.modal.querySelector('.tech-list')) { this.patchTech(state); return; }
     this.modal.innerHTML = html;
     const search=this.modal.querySelector<HTMLInputElement>('.formula-search');
     if(search) search.oninput=()=>this.modal.querySelectorAll<HTMLElement>('.formula').forEach(row=>row.hidden=!row.textContent?.includes(search.value.trim()));
@@ -765,89 +803,6 @@ export class UI {
         '"><b>' + BUILDINGS[t.type].short + ' ×' + count + ' · ' + label + '</b><span>' + esc(hint) +
         '</span><em>' + t.x + ',' + t.y + ' ›</em></button>').join('') || '暂无停机或降速');
     if (issues.dataset.sig !== problemHtml) { issues.dataset.sig = problemHtml; issues.innerHTML = problemHtml; }
-  }
-
-  private techHtml(state: GameState): string {
-    const inv = state.inv; const u = unlocked(state);
-    const act = state.active;
-    const activeCard = act ? (() => { const t = TECHS.find(x => x.id === act.id)!; const pct = Math.round((1 - act.remaining / act.total) * 100); return '<div class="tech-active"><div><b>正在研究：' + esc(t.name) + '</b><span class="ta-time">' + Math.max(0, Math.ceil(act.remaining)) + 's</span></div><div class="bar"><i style="width:' + pct + '%"></i></div></div>'; })() : '<div class="tech-active"><div><b>暂无研究</b><span></span></div></div>';
-    const cards = TECHS.map(t => {
-      const done = state.done.includes(t.id);
-      const prereq = TECH_REQUIRES[t.id] || [];
-      const missingPre = prereq.filter(r => !state.done.includes(r));
-      const rb = canResearch(state, t.id);
-      const isAct = act?.id === t.id;
-      let btn;
-      if (done) btn = '<span class="done-mark">已完成</span>';
-      else if (isAct) btn = '<span class="doing-mark">研究中</span>';
-      else if (rb.ok) btn = '<button class="btn primary" data-action="research" data-id="' + t.id + '">开始研究</button>';
-      else btn = '<button class="btn locked" disabled>' + (missingPre.length ? '前置未完成' : '材料不足') + '</button>';
-      const unlocks: string[] = [];
-      for (const b of (t.unlocks.buildings || [])) unlocks.push(BUILDINGS[b].name);
-      for (const r of (t.unlocks.recipes || [])) unlocks.push(RECIPES[r].name + '配方');
-      if (t.unlocks.effect === 'ejector_speed') unlocks.push('弹射速度 ×2');
-      if (t.unlocks.effect === 'flight_1') unlocks.push('解锁飞行 · 速度上限 Lv.1 (34)');
-      if (t.unlocks.effect === 'flight_2') unlocks.push('速度上限 → Lv.2 (56)');
-      if (t.unlocks.effect === 'flight_3') unlocks.push('速度上限 → Lv.3 (84)');
-      return '<div class="tech-card ' + (done ? 'done ' : '') + (isAct ? 'active ' : '') + (rb.ok ? 'ready' : '') + '" data-tech="' + t.id + '">' +
-        '<div class="tech-head"><span class="tech-ic">' + String(TECHS.indexOf(t)+1).padStart(2,'0') + '</span><span class="tech-name">' + esc(t.name) + '</span><span class="tag">' + esc(t.tag) + ' · ' + t.time + 's</span></div>' +
-        '<div class="tech-desc">' + esc(t.desc) + '</div>' +
-        '<div class="tech-unlocks">解锁：' + esc(unlocks.join('、') || '—') + '</div>' +
-        '<div class="tech-cost">' + costChips(t.cost as any, inv) + (missingPre.length ? '<span class="chip lack">需先完成：' + missingPre.map(m => TECHS.find(x => x.id === m)!.name).join('、') + '</span>' : '') + '</div>' +
-        '<div class="tech-foot">' + btn + '</div></div>';
-    }).join('');
-    return '<div class="sheet modal-sheet"><div class="sheet-head"><h2> 科技研究</h2><button class="x" data-action="close-panel">✕</button></div>' +
-      '<div class="sheet-body">' + activeCard +
-      '<div class="hint">做出来的电磁、能量、结构、信息和时空矩阵会进入库存，用来支付科技花费。完成研究即可解锁新建筑与配方。</div>' +
-      '<div class="tech-list">' + cards + '</div></div></div>';
-  }
-
-  /** Update the already-rendered tech panel in place (no DOM rebuild → scroll + clickable buttons stay stable). */
-  private patchTech(state: GameState) {
-    const act = state.active;
-    const ta = this.modal.querySelector('.tech-active') as HTMLElement | null;
-    if (ta) {
-      if (act) {
-        const t = TECHS.find(x => x.id === act.id)!;
-        const pct = Math.max(0, Math.min(100, Math.round((1 - act.remaining / act.total) * 100)));
-        const tt = ta.querySelector('.ta-time'); if (tt) tt.textContent = Math.max(0, Math.ceil(act.remaining)) + 's';
-        const bar = ta.querySelector('.bar i') as HTMLElement | null; if (bar) bar.style.width = pct + '%';
-        const b = ta.querySelector('b'); const want = '正在研究：' + t.name; if (b && b.textContent !== want) b.textContent = want;
-      } else {
-        const b = ta.querySelector('b'); if (b && b.textContent !== '暂无研究') b.textContent = '暂无研究';
-        const bar = ta.querySelector('.bar i') as HTMLElement | null; if (bar) bar.style.width = '0%';
-      }
-    }
-    for (const card of Array.from(this.modal.querySelectorAll('.tech-card'))) {
-      const id = (card as HTMLElement).dataset.tech!;
-      const t = TECHS.find(x => x.id === id)!;
-      const done = state.done.includes(t.id);
-      const isAct = act?.id === t.id;
-      const rb = canResearch(state, t.id);
-      card.classList.toggle('done', done); card.classList.toggle('active', isAct); card.classList.toggle('ready', rb.ok && !done && !isAct);
-      const foot = card.querySelector('.tech-foot') as HTMLElement | null;
-      let key = done ? 'done' : isAct ? 'active' : rb.ok ? 'ready' : 'locked:' + (rb.reason || '');
-      if (foot && (foot as any).dataset.key !== key) {
-        (foot as any).dataset.key = key;
-        if (done) foot.innerHTML = '<span class="done-mark">已完成</span>';
-        else if (isAct) foot.innerHTML = '<span class="doing-mark">研究中</span>';
-        else if (rb.ok) foot.innerHTML = '<button class="btn primary" data-action="research" data-id="' + t.id + '">开始研究</button>';
-        else {
-          const prereq = TECH_REQUIRES[t.id] || [];
-          const missingPre = prereq.filter(r => !state.done.includes(r));
-          foot.innerHTML = '<button class="btn locked" disabled>' + (missingPre.length ? '前置未完成' : '材料不足') + '</button>';
-        }
-      }
-      // cost chips affordability
-      const cost = card.querySelector('.tech-cost') as HTMLElement | null;
-      if (cost) {
-        for (const chip of Array.from(cost.querySelectorAll('.chip'))) { void chip; }
-        const chips = cost.querySelectorAll('.chip');
-        const entries = Object.entries(t.cost as Record<string, number>);
-        let okAll = true; for (const [it, n] of entries) if ((state.inv[it as ItemId] || 0) < n) okAll = false;
-        cost.classList.toggle('afford', okAll);
-      }
-    }
   }
 
   /** Backpack: inventory + handcrafting. Mirrors DSP's inventory/crafting panel: item list on the left, recipes on the right. */
@@ -935,7 +890,7 @@ export class UI {
   private helpHtml(): string {
     return '<div class="sheet modal-sheet"><div class="sheet-head"><h2> 玩法帮助</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body help">' +
       '<p><b> 目标</b>：在星球上搭建自动化工厂，造出 100 枚太阳帆并发射升空，完成首层。研究恒星工程后，通过图谱交付火箭与集光板。</p>' +
-      '<p><b> 第三人称操作</b><br>· 左下任意处按住拖动：摇杆会出现在手指下方，只动内圈（跟手摇杆）；也支持 WASD / 方向键<br>· 拖动屏幕：抓住星球转动视角；双指捏合：缩放 · 轻点建筑：打开面板<br>· 底部小图标：选建筑 → 点地图预览 → 旋转或微调 → 确认。绿色可建，红色表示冲突<br>· 传送带：按住并拖动连续铺设，自动拐弯；方向键切换朝向<br>·  飞行（需研究「喷气背包」）：点一下起飞/降落，按住 » / Shift 加速，越飞越快，上限由「离子推进」「光帆翼」逐步提升</p>' +
+      '<p><b> 第三人称操作</b><br>· 左下任意处按住拖动：摇杆会出现在手指下方，只动内圈（跟手摇杆）；也支持 WASD / 方向键<br>· 拖动屏幕：抓住星球转动视角；双指捏合：缩放 · 轻点建筑：打开面板<br>· 底部小图标：选建筑 → 点地图预览 → 旋转或微调 → 确认。绿色可建，红色表示冲突<br>· 传送带：按住并拖动连续铺设，自动拐弯；方向键切换朝向<br>·  初始可飞行，研究矢量加速后可加力。离子推进与光帆翼提升速度、峰值功率和容量</p>' +
       '<p><b> 背包 · 随身合成（F 键）</b>：点右上背包打开；矿石直接炼成锭、齿轮、线圈、电路板；前期大部分材料都能在背包里手搓，不用先建厂。点底栏的空库存设备可定位到制造配方。背包有 40 格，顶部显示制造队列。小储存箱每层 24 格，四边中央可直接接地面带，下层满后向上存放。</p>' +
       '<p><b> 怎么开始</b><br>点星图查看矿点坐标与剩余量，油井由采矿机采集，水由岸边抽水机无限抽取。点 MJ 能源表装填燃料。<br>① 在铁矿外围放<b>采矿机</b>，让扇区朝向矿脉，出口朝外<br>② 放一台<b>风机</b>（没有电机器不动）<br>③ 从出口顺向铺带，旁边建<b>电弧熔炉</b>，选铁锭配方，用分拣器从带拖向熔炉<br>④ 分拣器从熔炉拖向另一条带出料，再从带拖向货栈入库<br>⑤ 造出电路板等零件后，打开「科技」研究新配方（矩阵需要矩阵研究站）</p>' +
       '<p><b>电力</b>：风机 300 kW、光伏 600 kW；采矿机 120、熔炉 180、装配机 150、研究站 240、弹射器 400。供电不足时全场按比例减速。</p>' +

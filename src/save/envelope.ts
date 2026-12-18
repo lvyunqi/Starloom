@@ -1,3 +1,4 @@
+import {flightTier,FLIGHT_TIERS} from '../game/data';
 import {cargoLimit,goal} from '../game/expedition';
 import {reserves,validGeology} from '../game/deposits';
 // Save envelope: format, creation, validation and summaries. Pure logic (no DOM).
@@ -44,7 +45,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
   if (typeof g.seed !== 'number' || !Number.isFinite(g.seed)) return { ok: false, reason: '存档的种子无效' };
   if (typeof g.time !== 'number' || !Number.isFinite(g.time) || g.time < 0) return { ok: false, reason: '存档的游戏时间无效' };
   if(!validGeology(g.geology)||g._map!==undefined) return {ok:false,reason:'矿点数据无效'};
-  if(g.charge!==undefined && (typeof g.charge!=='number'||!Number.isFinite(g.charge)||g.charge<0||g.charge>120)) return {ok:false,reason:'机甲能量无效'};
+  if(g.charge!==undefined && (typeof g.charge!=='number'||!Number.isFinite(g.charge)||g.charge<0||!Array.isArray(g.done)||g.charge>FLIGHT_TIERS[flightTier(g.done)].capacity)) return {ok:false,reason:'机甲能量无效'};
   if(g.visitedSystems!==undefined||g.scouting!==undefined) {
     const ids=new Set(isObj(g.galaxy)&&Array.isArray(g.galaxy.systems)?g.galaxy.systems.map((sys:any)=>sys?.id):[]);
     const visited=g.visitedSystems??[];

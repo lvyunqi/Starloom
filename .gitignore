@@ -11,3 +11,6 @@ dist-apk/
 playwright-report/
 test-results/
 .vite/
+
+# Local-only visual research references
+research/dsp-reference/

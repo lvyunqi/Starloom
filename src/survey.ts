@@ -1,8 +1,9 @@
 import {BUILDINGS,ITEMS,RECIPES,SAIL_GOAL,TECHS} from './game/data';
-import {explored,scoutPlan,cargoLimit,distanceAU,fuelMJ,goal,requirements,route} from './game/expedition';
+import {explored,scoutPlan,cargoLimit,distanceAU,fuelMJ,flightProfile,goal,requirements,route} from './game/expedition';
 import type {GameState,Inventory,ItemId,RecipeId} from './game/types';
 import {hasWater,type Galaxy} from './game/galaxy';
 import {itemIcon} from './iconKit';
+import {orbitalPeriod,rotationHours,isTidallyLocked} from './game/astronomy';
 
 const esc=(text:string)=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const num=(n:number)=>n.toLocaleString('zh-CN',{maximumFractionDigits:1});
@@ -13,11 +14,12 @@ const sheet=(name:string,body:string)=>`<div class="sheet survey"><div class="sh
 
 export function fuelPanel(s:GameState) {
   const charge=s.charge??60;
-  return sheet('机甲能源',`<h3>${num(charge)} / 120 MJ</h3><div class="bar"><i style="width:${charge/1.2}%"></i></div>
-    <p>悬停与巡航每秒消耗 1 MJ，加速消耗 3 MJ。耗尽时自动降落。选择一种燃料装填 1 份，超出上限的能量会损失。</p>
+  const {capacity:cap,cruise,speed,peak}=flightProfile(s);
+  return sheet('机甲能源',`<h3>${num(charge)} / ${cap} MJ</h3><div class="bar"><i style="width:${Math.min(100,charge/cap*100)}%"></i></div>
+    <p>巡航 ${cruise} m/s · 上限 ${speed} m/s · 巡航 1 MJ/s · 峰值 ${peak} MJ/s<br>能源耗尽自动降落，装填超出容量的部分会损失。</p>
     ${Object.entries(fuelMJ).map(([key,v])=>{
       const id=key as ItemId,n=s.inv[id]??0;
-      return `<button class="fuel-row" data-action="fuel" data-id="${key}" ${!n||charge>=120?'disabled':''}>${sku(id)}<span>库存 ${n}</span><b>＋${num(Math.min(v,120-charge))} MJ</b></button>`;
+      return `<button class="fuel-row" data-action="fuel" data-id="${key}" ${!n||charge>=cap?'disabled':''}>${sku(id)}<span>库存 ${n}</span><b>＋${num(Math.min(v,cap-charge))} MJ</b></button>`;
     }).join('')}`);
 }
 
@@ -75,6 +77,7 @@ export function survey(g:Galaxy,i:number,j:number,state?:GameState) {
   const au=i===0?'本地恒星系':`${num(distanceAU(system))} AU · ${system.starType==='blue_giant'?'蓝巨星':system.starType==='red'?'红矮星':system.starType==='radio'?'射电星':'恒星'}`;
   return tabs+`<h3>${esc(p.name)}　${esc(p.ecology)}</h3>
     <p>${p.hasLife?'生命星球':'未探测到生命'} · ${p.type==='gas_giant'?'气态巨行星':'轨道 '+p.orbit}${p.orbitAU?` · ${num(p.orbitAU)} AU`:''} · ${au} · 半径 ${num(p.radius)} R⊕ · 剩余储量</p>
+    <p>公转 ${num(orbitalPeriod(p,system))} 日 · 自转 ${num(rotationHours(p,system))} 小时${isTidallyLocked(p,system)?' · 潮汐锁定，同一面恒昼、背面恒夜':''}<br><small>星图轨道按 AU 比例展示，天体大小放大。公转与自转时间分别压缩。</small></p>
     ${local?'<p>点资源查看矿点坐标与余量。岸边可持续取水。</p>':state?'<p>每次往返消耗聚变棒 ×1'+(i?'、曲率芯 ×2':'')+'，最多带回 '+cargoLimit+' 份。航程按三维 AU 距离估算。</p>':''}
     <div class="stock">${list}</div>`;
 }

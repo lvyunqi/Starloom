@@ -1,8 +1,12 @@
 import {pitch,snapColumn} from './game/rings';
+import {MineralHUD} from './mineralHUD';
+import {flightTier} from './game/data';
 import { goal,burn,refuel,fuelMJ,deliver,dispatch,scout } from './game/expedition';
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
 import './console.css';
+import './engineer.css';
+import './mineralHUD.css';
 import {createUpdater,prepareResources} from './platform/updates';
 import {removeSelection,upgradeIndustry} from './game/sim';
 import {beltSegment,paths} from './game/logistics';
@@ -39,6 +43,7 @@ async function boot() {
   const canvas = document.getElementById('gl') as HTMLCanvasElement;
   const uiRoot = document.getElementById('ui') as HTMLElement;
   const stage = new Stage(canvas);
+  const mineralHUD=new MineralHUD(uiRoot);
   const adapter = await getAdapter();
   const save = new SaveService(adapter);
   const outcome = await save.load();
@@ -177,20 +182,17 @@ async function boot() {
       buildMode, beltDir, selected, hoverTile, ghostOk, guide: guideText(), dysonMode: stage.mode === 'dyson',
       lastSavedISO: save.lastSavedISO, storageKind: adapter.kind, showVictory: state.flags.victory,
       saveSlots, saveSlot: save.activeSlot,
-      flightUnlocked: flightTierNow() >= 1,
-      flight: { tier: flightTierNow(), flying: stage.botFlying, airborne: stage.isAirborne(), speed: stage.flightSpeed, cap: stage.flightCap(), boost: boosting || joystick.boostHeld },
+      flightBoostUnlocked: flightTierNow()>0,
+      flight: { tier: flightTierNow(), flying: stage.botFlying, airborne: stage.isAirborne(), alt:stage.botAlt,speed: stage.flightSpeed, cap: stage.flightCap(), boost: canBoost() },
       hand: state.hand ? { id: state.hand.recipe, remaining: state.hand.remaining, total: state.hand.total, queue: state.hand.queue } : null,
     };
   }
   let strokeDirty=false;
-  function refreshUI() { strokeDirty=false; ui.updateState(state, currentInfo()); }
-  /** 0..3 from completed mobility techs (jetpack → ion_drive → solar_wing). */
-  function flightTierNow(): number {
-    if (state.done.includes('solar_wing')) return 3;
-    if (state.done.includes('ion_drive')) return 2;
-    if (state.done.includes('jetpack')) return 1;
-    return 0;
+  function refreshUI() { strokeDirty=false; ui.updateState(state, currentInfo());
+    mineralHUD.update(state,stage,ui.startVisible||!!ui.panel||stage.mode!=='planet'||!!buildMode||sorting||demolition.active);
   }
+  function flightTierNow() {return flightTier(state.done);}
+  function canBoost() {return stage.botFlying && flightTierNow()>0 && (boosting||joystick.boostHeld);}
   function syncFlightTier() { stage.setFlightTier(flightTierNow()); }
 
   function clampSelection() {
@@ -855,10 +857,10 @@ async function boot() {
       case 'toggle-dyson': setDyson(stage.mode !== 'dyson'); break;
       case 'fly': {
         const wasFlying = stage.botFlying;
-        if(!wasFlying && flightTierNow()>0 && !(state.charge??60)) {ui.openPanel('fuel'); break;}
-        if (!stage.setFlying(!wasFlying)) { ui.toast('还没有喷气背包 —— 先点 ⚛ 研究「喷气背包」', 'warn'); ui.openPanel('tech'); break; }
+        if(!wasFlying && !(state.charge??60)) {ui.openPanel('fuel'); break;}
+        if (!stage.setFlying(!wasFlying)) { ui.toast('飞行系统暂不可用', 'warn'); break; }
         if (wasFlying) { ui.toast('降落中…'); }
-        else ui.toast('喷气背包启动 · 按住 ⏩ 或 Shift 加速');
+        else ui.toast(flightTierNow()?'推进器启动':'基础巡航 · 22 m/s');
         stage.landDenied = false;
         refreshUI();
         break;
@@ -934,10 +936,10 @@ async function boot() {
     if (stage.mode === 'planet' && !paused() && !demolition.active) {
       const j = joystick.value;
       stage.setGround(state);
-      if(stage.botFlying && !burn(state,dtReal,boosting||joystick.boostHeld)) {
+      if(stage.botFlying && !burn(state,dtReal,canBoost())) {
         stage.setFlying(false);ui.toast('能源耗尽 · 自动降落，点能源表补充燃料','warn');
       }
-      stage.updateBot(dtReal, j.active ? j.x : 0, j.active ? j.y : 0, boosting || joystick.boostHeld);
+      stage.updateBot(dtReal, j.active ? j.x : 0, j.active ? j.y : 0, canBoost());
       if (stage.landDenied) { stage.landDenied = false; ui.toast('下方有建筑，先飞开一点再降落', 'warn'); }
       // grounded landing auto-disables the button state when a flight tier is lost etc.
       if (!stage.botFlying && boosting) setBoost(false);

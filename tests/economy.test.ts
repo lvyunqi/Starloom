@@ -83,9 +83,11 @@ describe('finite deposits',()=>{
 describe('energy and voyages',()=>{
   it('burns, clamps and refuses to refuel a full battery',()=>{
     const s=world();
+    s.done.push("jetpack");
     expect(burn(s,10,true)).toBe(true);
     expect(s.charge).toBe(30);
     expect(burn(s,31,false)).toBe(false);
+    s.done=[];
     s.inv.rod=2;
     expect(refuel(s,'rod')).toBe(true);
     expect(refuel(s,'rod')).toBe(false);

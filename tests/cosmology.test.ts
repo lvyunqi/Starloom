@@ -7,7 +7,7 @@ import { drainLiquid, makeLiquidTank, transferLiquid } from '../src/game/liquids
 describe('cosmology and portable utilities', () => {
   it('keeps the home system authored while remote worlds vary by type', () => {
     const galaxy = generateGalaxy(20261218, { galaxySize: 'vast', resourceMultiplier: 1, ecology: 'varied' });
-    expect(galaxy.systems[0].planets.map(p => p.type)).toEqual(['starter', 'lava', 'gas_giant']);
+    expect(galaxy.systems[0].planets.map(p => p.type)).toEqual(['starter', 'lava', 'gas_giant', 'ice']);
     const gas = galaxy.systems.flatMap(s => s.planets).find(p => p.type === 'gas_giant');
     const rocky = galaxy.systems.flatMap(s => s.planets).find(p => ['forest', 'desert', 'barren', 'ice'].includes(p.type));
     expect(gas?.radius).toBeGreaterThan(rocky?.radius ?? 0);

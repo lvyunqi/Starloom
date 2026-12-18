@@ -12,7 +12,7 @@ describe('seeded galaxy generation', () => {
     const galaxy = generateGalaxy(1234, { galaxySize: 'standard' });
     const home = galaxy.systems.find((system) => system.id === galaxy.homeSystemId)!;
     expect(home.starType).toBe('yellow');
-    expect(home.planets.map((planet) => planet.type)).toEqual(['starter', 'lava', 'gas_giant']);
+    expect(home.planets.map((planet) => planet.type)).toEqual(['starter', 'lava', 'gas_giant', 'ice']);
     expect(galaxy.systems.filter((system) => system.starType === 'black_hole')).toHaveLength(1);
     const hole = galaxy.systems.find((system) => system.id === galaxy.blackHoleId)!;
     const holeDistance = Math.hypot(hole.position.x, hole.position.y, hole.position.z);

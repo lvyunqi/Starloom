@@ -118,15 +118,15 @@ export const TECHS: Tech[] = [
     unlocks: { buildings: ['ejector'], recipes: ['sail'] } },
   { id: 'sail_boost', name: '光子推进', tag: '星茧', time: 28, cost: { purple_matrix: 12, solar_sail: 12 },
     desc: '优化弹射轨道：所有电磁弹射器的弹射速度翻倍。', unlocks: { effect: 'ejector_speed' } },
-  // ---- flight progression: speed cap grows with each tier ----
-  { id: 'jetpack', name: '喷气背包', tag: '机动', time: 14, cost: { iron_ingot: 24, gear: 8, circuit: 8, coil: 6 },
-    desc: '背包装上矢量喷口：点「飞行」升空越过矿脉与建筑。飞行速度上限 Lv.1（34 m/s）。',
-    unlocks: { effect: 'flight_1' } },
+  // ---- flight progression: base hover is available immediately; research adds boost and capacity ----
+  { id: 'jetpack', name: '矢量加速', tag: '机动', time: 14, cost: { iron_ingot: 24, gear: 8, circuit: 8, coil: 6 },
+    desc: '为初始悬浮系统接入矢量喷口，解锁速率飞行与加速控制。',
+    unlocks: { effect: 'flight_boost' } },
   { id: 'ion_drive', name: '离子推进', tag: '机动', time: 24, cost: { blue_matrix: 10, gear: 12, steel: 8 },
-    desc: '离子环流加速起飞响应，飞行速度上限提升到 Lv.2（56 m/s）。',
+    desc: '离子环流加速起飞响应，速度上限提升到 Lv.2（56 m/s），能量舱扩大至 200 MJ。',
     unlocks: { effect: 'flight_2' } },
   { id: 'solar_wing', name: '光帆翼', tag: '机动', time: 32, cost: { yellow_matrix: 12, purple_matrix: 10, solar_sail: 8 },
-    desc: '将星帆的光压化作升力：飞行速度上限提升到 Lv.3（84 m/s）。',
+    desc: '将星帆的光压化作升力：速度上限提升到 Lv.3（84 m/s），能量舱扩大至 280 MJ。',
     unlocks: { effect: 'flight_3' } },
   ...(Object.keys(stages) as IndustryStage[]).map((id,i)=>({
     id,name:stages[id][0],tag:'深空',time:30+i*10,cost:costs[id],desc:stages[id][1],
@@ -146,7 +146,7 @@ export const TECH_REQUIRES: Record<TechId, TechId[]> = {
   assembly: [], matrix_lab: ['assembly'], energy_matrix: ['matrix_lab'],
   structure_matrix: ['energy_matrix'], silicon: ['energy_matrix'],
   info_matrix: ['structure_matrix', 'silicon'], dyson_theory: ['info_matrix'], sail_boost: ['dyson_theory'],
-  jetpack: ['assembly'], ion_drive: ['jetpack', 'matrix_lab'], solar_wing: ['ion_drive', 'structure_matrix'],
+  jetpack: ['assembly'], ion_drive: ['jetpack', 'matrix_lab'], solar_wing: ['ion_drive', 'dyson_theory'],
   industrial_2:['structure_matrix','info_matrix'],industrial_3:['industrial_2','fusion'],
 };
 
@@ -162,13 +162,15 @@ export const INDUSTRY_RECIPE_TIER: Partial<Record<RecipeId,2|3>> = Object.fromEn
   ...batches.filter(([,r])=>['fusion','curvature','orbital'].includes(r.stage)).map(([id])=>[id,3]),
 ]) as Partial<Record<RecipeId,2|3>>;
 
-/** Flight speed tiers unlocked by the three mobility techs (world units/s). Tier 0 = on foot only. */
-export const FLIGHT_TIERS: { speed: number; label: string; tech: TechId }[] = [
-  { speed: 0, label: '步行', tech: 'jetpack' },
-  { speed: 34, label: 'Lv.1 喷气背包', tech: 'jetpack' },
-  { speed: 56, label: 'Lv.2 离子推进', tech: 'ion_drive' },
-  { speed: 84, label: 'Lv.3 光帆翼', tech: 'solar_wing' },
-];
+export const FLIGHT_TIERS = [
+  {speed:22, cruise:22, capacity:120, peak:1, label:'基础巡航', tech:null},
+  {speed:34, cruise:24, capacity:150, peak:3, label:'矢量加速', tech:'jetpack'},
+  {speed:56, cruise:32, capacity:200, peak:4, label:'离子推进', tech:'ion_drive'},
+  {speed:84, cruise:46, capacity:280, peak:5, label:'光帆翼', tech:'solar_wing'},
+] as const;
+export function flightTier(done:readonly string[]) {
+  return done.includes('solar_wing')?3:done.includes('ion_drive')?2:done.includes('jetpack')?1:0;
+}
 export const WALK_SPEED = 19;
 
 /** Backpack handcrafting: turn raw ore into parts anytime, anywhere. (id = result item id) */
