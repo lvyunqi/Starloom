@@ -1,3 +1,4 @@
+import {pitch} from './rings';
 import {onShore} from './coast';
 import {address,blocked,wrap} from './layout';
 import {canReturn} from './inventory';
@@ -25,15 +26,18 @@ export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=fal
   }
   for(const t of parts) {
     const p={x:wrap(t.x+dx),y:t.y+dy};
+    const step=pitch(p.y,s.geology?.rings);
+    if(p.x%step || (parts.length>1 && step!==(t.pitch??1))) return '选区与目标纬圈格距不符';
     const dest=grid.tiles[address(p)];
     const stack=dest?.type==='belt' && t.type==='belt' && !dest.bridge && !t.bridge;
     if(!stack && blocked(grid,p,t.size??(t.wide?t.type==='smelter'?2:3:1),t.type)) return '占地冲突';
     if(t.type==='pump' && (!s._map||!onShore(s._map,p.x,p.y,t.facing))) return '抽水机背面需要紧邻水域';
     if(t.type==='miner' && s._map && !harvest(s._map,{...p,facing:t.facing}).ore) return '采集范围内无矿';
     const copy={...t,...p};
+    if(step>1) copy.pitch=step; else delete copy.pitch;
     if(copy.type==='belt') {
-      if(copy.bridge) copy.bridge={...copy.bridge,...p};
-      if(copy.decks) copy.decks=copy.decks.map(d=>({...d,...p}));
+      if(copy.bridge) copy.bridge={...copy.bridge,...p,pitch:step};
+      if(copy.decks) copy.decks=copy.decks.map(d=>({...d,...p,pitch:step}));
     }
     if(chosen.has(s.tiles[address(t)])) moved.set(address(t),address(p));
     if(stack && copy.type==='belt') {

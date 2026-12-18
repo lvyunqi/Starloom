@@ -1,3 +1,4 @@
+import {pitch,snapColumn} from './rings';
 import { beltOwner,owner,blocked,offset,wrap } from './layout';
 import { MAP_W } from './data';
 import { neighbor } from './sim';
@@ -13,15 +14,27 @@ export function extendStroke(path:Draft[], target:Cell, belt:boolean, facing:Dir
   if(!last || equal(last,target)) return '';
   // Walk cell boundaries in crossing order, preferring the current axis at a tie.
   const dx=delta(last.x,target.x), dy=target.y-last.y;
-  const w=Math.abs(dx), h=Math.abs(dy);
+  const rings=state.geology?.rings;
+  if(target.x%pitch(target.y,rings)) return '未对齐当前纬圈';
+  const w=Math.abs(dx)/pitch(last.y,rings), h=Math.abs(dy);
   let x=0,y=0;
-  while(x<w || y<h) {
+  for(let guard=0;guard<384;guard++) {
     const tail=path[path.length-1];
     const diff=(2*x+1)*h-(2*y+1)*w;
-    const horizontal=diff<0 || (diff===0 && tail.dir%2===1);
-    const dir:Direction=horizontal ? dx>0?1:3 : dy>0?2:0;
-    if(horizontal) x++; else y++;
-    const next=neighbor(tail.x,tail.y,dir);
+    const remaining=delta(tail.x,target.x);
+    if(!remaining && tail.y===target.y) break;
+    const step=pitch(tail.y,rings);
+    const vertical=target.y>tail.y?2:0;
+    let dir:Direction=remaining>0?1:3;
+    if(tail.y!==target.y && (Math.abs(remaining)<step || diff>0 || (diff===0 && tail.dir%2===0))) {
+      const nextY=tail.y+(vertical===2?1:-1);
+      if(tail.x%pitch(nextY,rings)) {
+        const align=delta(tail.x,snapColumn(tail.x,nextY,rings));
+        dir=(remaining||align)>0?1:3;
+      } else dir=vertical;
+    }
+    if(dir%2) x++; else y++;
+    const next=neighbor(tail.x,tail.y,dir,rings);
     if(!next) break;
     if(path.length>1 && equal(next,path[path.length-2])) {
       path.pop();
@@ -48,12 +61,13 @@ export function extendStroke(path:Draft[], target:Cell, belt:boolean, facing:Dir
 }
 
 export function extendRow(path:Draft[],t:Cell,facing:Direction,s:GameState,size:number) {
-  const pitch=size+(size%2===0?2:1);
+  const spacing=size+(size%2===0?2:1);
   while(path.length<128) {
-    const tail=path[path.length-1],dx=offset(tail.x,t.x),dy=t.y-tail.y;
-    if(Math.max(Math.abs(dx),Math.abs(dy))<pitch) return '';
+    const tail=path[path.length-1],dx=offset(tail.x,t.x)/pitch(tail.y,s.geology?.rings),dy=t.y-tail.y;
+    if(Math.max(Math.abs(dx),Math.abs(dy))<spacing) return '';
     const horizontal=Math.abs(dx)>=Math.abs(dy);
-    const next={x:wrap(tail.x+(horizontal?pitch*Math.sign(dx):0)),y:tail.y+(horizontal?0:pitch*Math.sign(dy))};
+    const next={x:wrap(tail.x+(horizontal?spacing*pitch(tail.y,s.geology?.rings)*Math.sign(dx):0)),y:tail.y+(horizontal?0:spacing*Math.sign(dy))};
+    next.x=snapColumn(next.x,next.y,s.geology?.rings);
     if(path.length>1 && equal(next,path[path.length-2])) {path.pop();continue;}
     if(path.some(c=>equal(c,next))||blocked(s,next,size)) return '前方占用';
     path.push({...next,dir:facing});

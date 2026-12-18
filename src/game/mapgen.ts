@@ -128,6 +128,7 @@ export function legacyMap(seed = 20261216,expandedAt=128): GeneratedMap {
   return { W, H, res, deco, patches, seed };
 }
 
+import {spreadSites} from './rings';
 import { deposits,reserves,type Resource } from './deposits';
 import type { GameState, Inventory } from './types';
 import { harvest } from './mining';
@@ -148,18 +149,23 @@ export function generateMap(seed=20261216, expandedAt=128, factor=1,
     const type=id as Resource;
     sites.set(+k,{type,x:+k%MAP_W,y:Math.floor(+k/MAP_W),amount:Math.round(reserves[type]*factor)});
   }
-  for(const {type,x,y,amount} of sites.values()) {
+  const rings=expanded?geology.rings:undefined;
+  const positions=rings?spreadSites(sites,rings):undefined;
+  const sourceSites:Record<number,number>={};
+  for(const [key,{type,y,amount}] of sites) {
+    const x=(positions?.get(key)??key)%MAP_W;
     const row=!expanded && y>=48 && y<112 ? y-48:y;
     const index=row*MAP_W+x;
+    if(rings && key!==index) sourceSites[index]=key;
     res[index]=type;
-    amounts[index]=Math.max(0,amount-(geology.spent[index]??0));
+    amounts[index]=Math.max(0,amount-(geology.spent[sourceSites[index]??index]??0));
     resourceTotals[type]=(resourceTotals[type]??0)+amounts[index];
     // Pre-expansion saves used a compact survey panel. Keep that metadata
     // bounded for compatibility while the actual resource array still carries
     // every finite site and its remaining amount.
     if (expanded || patches.length < 32) patches.push({x,y:row,type,rx:.5,ry:.5,name:ITEMS[type].name});
   }
-  return {W:MAP_W,H:MAP_H,seed,res,amounts,resourceTotals,patches,deco:[],depleted:0};
+  return {W:MAP_W,H:MAP_H,seed,res,rings,sourceSites,amounts,resourceTotals,patches,deco:[],depleted:0};
 }
 
 // Preserve only the ore actually under working fans on old worlds. Persist

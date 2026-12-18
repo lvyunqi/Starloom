@@ -1,3 +1,4 @@
+import {gridNeighbor} from './rings';
 import { beltOwner,wrap,socket,offset } from './layout';
 import { canReturn,bins,receiving,used,BOX } from './inventory';
 import { harvest } from './mining';
@@ -5,9 +6,8 @@ import { BELT_GAP, BELT_SPEED, DIRS, EJECTOR_CAP, INDUSTRY_RATE, MACHINE_IN_CAP,
 import type { BeltTile, Direction, GameState, ItemId, Sorter, Tile } from './types';
 
 export function adjacent(s: GameState, t: Tile, d: number) {
-  const [dx, dy] = DIRS[d];
-  const y = t.y + dy;
-  return y < 0 || y >= MAP_H ? undefined : s.tiles[((t.x + dx + MAP_W) % MAP_W) + ',' + y];
+  const p=gridNeighbor(t.x,t.y,d,s.geology?.rings);
+  return p?s.tiles[p.x+','+p.y]:undefined;
 }
 
 export function accepts(t: Tile, item?: ItemId) {
@@ -115,7 +115,7 @@ export function sorterError(s:GameState, from:string, to:string) {
   const a=s.tiles[from], b=s.tiles[to];
   if (!a || !b || a===b) return '选择两个不同的端点';
   const pa=socket(a,b),pb=socket(b,a);
-  const dx=offset(pa.x,pb.x),dy=pa.y-pb.y;
+  const dx=offset(pa.x,pb.x)/Math.min(a.pitch??1,b.pitch??1),dy=pa.y-pb.y;
   if(dx*dx+dy*dy>4) return '分拣距离最多两格';
   for(const t of [a,b]) {
     if(!t.wide) continue;
@@ -190,7 +190,7 @@ export function connections(s: GameState): Network {
   for (const source of Object.values(s.tiles)) {
     if(source.type==='storage') for(const d of [0,1,2,3] as Direction[]) {
       const [dx,dy]=DIRS[d];
-      const b=s.tiles[((source.x+dx*2+MAP_W)%MAP_W)+','+(source.y+dy*2)];
+      const b=s.tiles[((source.x+dx*2*(source.pitch??1)+MAP_W)%MAP_W)+','+(source.y+dy*2)];
       if(b?.type!=='belt'||b.level||b.rise) continue;
       if(b.dir===d || (b.feed===d && b.dir%2!==d%2)) connect({source,target:b,entry:(d+2)%4 as Direction});
       if(b.dir===(d+2)%4) connect({source:b,target:source,entry:d});
@@ -225,7 +225,7 @@ export function beltRun(s:GameState,b:BeltTile) {
 export function endsAtMachine(s:GameState,b:BeltTile,side:number) {
   if(b.level || b.rise || b.elevated) return false;
   const [dx,dy]=DIRS[side];
-  const t=beltOwner(s,{x:wrap(b.x+dx),y:b.y+dy},b);
+  const t=beltOwner(s,{x:wrap(b.x+dx*(b.pitch??1)),y:b.y+dy},b);
   if(!t || t.type==='belt') return false;
   const net=connections(s);
   const direct=side===b.dir?net.outgoing.get(b):net.incoming.get(b);
@@ -252,7 +252,7 @@ export function beltStart(s:GameState,p:{x:number;y:number;level?:number}) {
 export function junction(b:BeltTile,from:Direction,p:number) {
   const [ax,ay]=DIRS[from], [bx,by]=DIRS[b.dir];
   const t=p-0.5;
-  return {x:b.x+(t<0 ? -ax*t : bx*t),y:b.y+(t<0 ? -ay*t : by*t),dx:t<0?-ax:bx,dy:t<0?-ay:by};
+  return {x:b.x+(b.pitch??1)*(t<0 ? -ax*t : bx*t),y:b.y+(t<0 ? -ay*t : by*t),dx:t<0?-ax:bx,dy:t<0?-ay:by};
 }
 
 // Grid-space path between shared edge midpoints. Quarter turns meet the straight sections tangentially.
@@ -265,5 +265,5 @@ export function track(b: BeltTile, from: Direction, p: number) {
   const v = straight ? p : 1 - Math.cos(angle);
   const dx = straight ? bx : -ax * Math.cos(angle) + bx * Math.sin(angle);
   const dy = straight ? by : -ay * Math.cos(angle) + by * Math.sin(angle);
-  return { x: b.x + (ax * u + bx * v) / 2, y: b.y + (ay * u + by * v) / 2, dx, dy };
+  return { x: b.x + (b.pitch??1)*(ax * u + bx * v) / 2, y: b.y + (ay * u + by * v) / 2, dx, dy };
 }

@@ -1,3 +1,4 @@
+import {pitch,snapColumn} from './game/rings';
 import { goal,burn,refuel,fuelMJ,deliver,dispatch,scout } from './game/expedition';
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
@@ -261,7 +262,7 @@ async function boot() {
     if(!start && !dragOrigin && buildMode==='belt' && first?.feed!==undefined && path.length===1) {
       const dx=offset(first.x,t.x),dy=t.y-first.y;
       const [fx,fy]=[[0,-1],[1,0],[0,1],[-1,0]][first.feed];
-      if(dx*fx+dy*fy<0 && (dx*fy || dy*fx)) t=fx?{x:first.x,y:t.y}:{x:t.x,y:first.y};
+      if(dx*fx+dy*fy<0 && (dx*fy || dy*fx)) t=fx?{x:snapColumn(first.x,t.y,state.geology?.rings),y:t.y}:{x:snapColumn(t.x,first.y,state.geology?.rings),y:first.y};
     }
     const belt=buildMode==='belt';
     const hit=(belt?beltOwner:owner)(state,t,start?undefined:path.at(-1));
@@ -284,7 +285,7 @@ async function boot() {
       if(dx||dy) {
         focus=null; stopped='';
         const machineAt=(p:Draft,d:number)=>{
-          const n=neighbor(p.x,p.y,d);
+          const n=neighbor(p.x,p.y,d,state.geology?.rings);
           const target=n && owner(state,n,p);
           if(p.level || p.rise || !target) return null;
           if((target.type==='miner'||target.type==='pump')) return (target.facing??1)===(d+2)%4 && d!==p.dir?target:null;
@@ -302,7 +303,7 @@ async function boot() {
         toMachine=beforeStroke.toMachine;
       }
     } else if(start || !path.length) {
-      const i=path.findIndex(c=>Math.abs(offset(c.x,t.x))<=r && Math.abs(c.y-t.y)<=r);
+      const i=path.findIndex(c=>Math.abs(offset(c.x,t.x))<=r*pitch(c.y,state.geology?.rings) && Math.abs(c.y-t.y)<=r);
       if(i>=0) {
         if(!belt || i!==path.length-1) dragOrigin=t;
         if(!belt) { focus=i; beltDir=path[i].dir; }
@@ -318,16 +319,16 @@ async function boot() {
           fromMachine=hit;
           const dir=(hit.type==='miner'||hit.type==='pump')?hit.facing??1:socket(hit,t).side;
           const p=socket(hit,t);
-          anchor=neighbor(p.x,p.y,dir)??t;
+          anchor=neighbor(p.x,p.y,dir,state.geology?.rings)??t;
           beltDir=dir;
         } else if(belt && !height && hit && hit.type!=='belt' && hit.type!=='solar' && hit.type!=='wind') {
           const p=socket(hit,t);
-          anchor=hit.type==='smelter'&&hit.wide?{x:p.x,y:p.y}:neighbor(p.x,p.y,p.side)??t;
+          anchor=hit.type==='smelter'&&hit.wide?{x:p.x,y:p.y}:neighbor(p.x,p.y,p.side,state.geology?.rings)??t;
           beltDir=p.side;
           stopped='需分拣器';
         } else if(belt && !height) {
           for(let d=0;d<4;d++) {
-            const p=neighbor(t.x,t.y,(d+2)%4);
+            const p=neighbor(t.x,t.y,(d+2)%4,state.geology?.rings);
             const m=p && owner(state,p);
             if(((m?.type==='miner'||m?.type==='pump') && (m.facing??1)===d) || (m?.type==='storage' && p && coord(socket(m,t))===coord(p) && socket(m,t).side===d)) {fromMachine=m; beltDir=d;break;}
           }
@@ -344,7 +345,7 @@ async function boot() {
         if((hit.type==='miner'||hit.type==='pump')) {stopped='采集设备仅出料';strokeDirty=true;return;}
         if(hit.type==='wind'||hit.type==='solar'||height) {stopped=hit.type==='wind'||hit.type==='solar'?'无物流口':'需分拣器';strokeDirty=true;return;}
         const p=socket(hit,tail);
-        const outer=hit.type==='smelter'&&hit.wide?{x:p.x,y:p.y}:neighbor(p.x,p.y,p.side);
+        const outer=hit.type==='smelter'&&hit.wide?{x:p.x,y:p.y}:neighbor(p.x,p.y,p.side,state.geology?.rings);
         if(outer) {
           stopped=extendStroke(path,outer,true,beltDir as Direction,state);
           const last=path[path.length-1];
@@ -619,7 +620,7 @@ async function boot() {
         if(path.length>1) break;
         fromMachine=toMachine=null; stopped='';
         if(anchor) {
-          anchor=neighbor(anchor.x,anchor.y,Number(id))??anchor;
+          anchor=neighbor(anchor.x,anchor.y,Number(id),state.geology?.rings)??anchor;
           path=[{x:anchor.x,y:anchor.y,dir:beltDir as Direction}];
         }
         refreshUI(); break;

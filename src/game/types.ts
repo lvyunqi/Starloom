@@ -75,6 +75,7 @@ export interface BeltItem {
 }
 
 interface TileBase {
+  pitch?: number;
   wide?: boolean;
   size?: number;
   facing?: Direction;
@@ -140,6 +141,8 @@ export interface GeneratedMap {
   W: number;
   H: number;
   res: Array<ItemId | null>;
+  rings?: import('./rings').Rings;
+  sourceSites?: Record<number,number>;
   amounts?: Record<number,number>;
   depleted?: number;
   /** Seeded totals used by the map inspector and depletion summary. */
@@ -174,7 +177,7 @@ export type Kit=BuildingId|'sorter';
 export interface GameState {
   kits?:Partial<Record<Kit,number>>;
   jobs?:{id:Kit|ItemId;left:number;duration:number}[];
-  geology?: { spent: Record<number,number>; retained?: Record<number,ItemId>; veins?: boolean };
+  geology?: { spent: Record<number,number>; retained?: Record<number,ItemId>; veins?: boolean; rings?: import('./rings').Rings };
   charge?: number;
   visitedSystems?: string[];
   scouting?: {system:string;left:number;total:number};

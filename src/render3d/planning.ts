@@ -4,6 +4,7 @@ import { buildDeck,elevation } from './beltKit';
 import { downstream, adjacent, entries, track, connections } from '../game/logistics';
 import type { BeltTile, Tile } from '../game/types';
 import { TILE_ALT } from './geoKit';
+import {pitch} from '../game/rings';
 import { MAP_W, DIRS, type Direction, type GameState } from '../game';
 import { harvest } from '../game/mining';
 import { tilePoint, beltQuat, SPHERE_RADIUS } from '../geo/sphere';
@@ -73,7 +74,7 @@ export class PortHints {
     const dummy=new THREE.Object3D();
     const color=new THREE.Color();
     for(const t of Object.values(s.tiles)) {
-      if(t.type==='belt'||t.type==='wind'||t.type==='solar'||Math.abs(offset(x,t.x))>18||Math.abs(y-t.y)>14) continue;
+      if(t.type==='belt'||t.type==='wind'||t.type==='solar'||Math.abs(offset(x,t.x))>18*(t.pitch??1)||Math.abs(y-t.y)>14) continue;
       const direct=(t.type==='miner'||t.type==='pump')||t.type==='storage';
       if(type==='sorter' && direct) continue;
       const selected=a && address(t)===address(a)?b:b && address(t)===address(b)?a:undefined;
@@ -82,13 +83,13 @@ export class PortHints {
         const lanes=t.wide&&!direct&&t.type!=='smelter'?[-1,0,1]:[0];
         for(const i of lanes) {
           if(count>=this.pads.instanceMatrix.count) break;
-          const outer={x:wrap(t.x+dx*3+Math.abs(dy)*i),y:t.y+dy*3+Math.abs(dx)*i};
+          const outer={x:wrap(t.x+(dx*3+Math.abs(dy)*i)*(t.pitch??1)),y:t.y+dy*3+Math.abs(dx)*i};
           const p=port(t,outer);
           const active=type==='sorter'?selected && port(t,selected).id===p.id:
-            [a,b].some(c=>c && (t.type==='smelter'&&t.wide ? address(p)===address(c) : wrap(p.x+dx)===c.x && p.y+dy===c.y));
+            [a,b].some(c=>c && (t.type==='smelter'&&t.wide ? address(p)===address(c) : wrap(p.x+dx*(t.pitch??1))===c.x && p.y+dy===c.y));
           const pad=socket(t,outer);
           const shift=t.wide ? .3 : .61;
-          dummy.position.copy(point({x:pad.x+dx*shift,y:pad.y+dy*shift},2.6));
+          dummy.position.copy(point({x:pad.x+dx*shift*(t.pitch??1),y:pad.y+dy*shift},2.6));
           dummy.quaternion.copy(turn(t,0));
           dummy.scale.setScalar(active?1.22:1);
           dummy.updateMatrix();
@@ -239,7 +240,7 @@ export class Blueprint {
     this.mat.color.setHex(color); this.fill.color.setHex(color); this.edge.color.setHex(ok?0x82ffbb:0xff5151);
     if(type==='belt') {
       const temp={...s,tiles:{...s.tiles}};
-      const belts:BeltTile[]=cells.map(c=>({...c,type:'belt',items:[]}));
+      const belts:BeltTile[]=cells.map(c=>({...c,pitch:pitch(c.y,s.geology?.rings),type:'belt',items:[]}));
       for(const b of belts) temp.tiles[b.x+','+b.y]=b;
       const affected=new Set(belts);
       const mark=(p:Cell)=>{
@@ -269,7 +270,7 @@ export class Blueprint {
         const arrow=mesh(this.group,triangle,this.edge);
         arrow.position.copy(point(mid,2+elevation(b,.5)));
         arrow.up.copy(arrow.position).normalize();
-        arrow.lookAt(point({x:mid.x+mid.dx*.1,y:mid.y+mid.dy*.1},2+elevation(b,.5)));
+        arrow.lookAt(point({x:mid.x+mid.dx*.1*(b.pitch??1),y:mid.y+mid.dy*.1},2+elevation(b,.5)));
         arrow.renderOrder=13;
       }
       return;

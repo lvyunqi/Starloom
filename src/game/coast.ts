@@ -1,4 +1,5 @@
-import {DIRS,MAP_H,MAP_W} from './data';
+import {gridNeighbor} from './rings';
+import {MAP_H,MAP_W} from './data';
 import {randomAt} from './deposits';
 import type {EcologyMode} from './galaxy';
 import type {Direction, GeneratedMap} from './types';
@@ -19,7 +20,16 @@ export function landscape(seed:number,mode:EcologyMode, sites:GeneratedMap['patc
   const ocean={frontier:.34,varied:.43,abundant:.49}[mode];
   const nearby=Array.from({length:MAP_H+1},(_,row)=>sites.filter(s=>Math.abs(s.y-row)<=5));
   return (x:number,y:number)=>{
-    const noise=(w:number)=>field(x*w/MAP_W,y*w/MAP_W,w);
+    const angle=x*2*Math.PI/MAP_W;
+    const polarDistance=Math.min(y+.5,MAP_H-.5-y);
+    const blendPolar=1-smooth(polarDistance,18,38);
+    const px=Math.cos(angle)*polarDistance, py=Math.sin(angle)*polarDistance;
+    const noise=(w:number)=>{
+      const scale=w/MAP_W;
+      const base=field(x*scale,y*scale,w);
+      if(!blendPolar) return base;
+      return lerp(base,field(px*scale,(py+(y<MAP_H/2?256:512))*scale,w),blendPolar);
+    };
     const n=noise(16)*.55+noise(32)*.25+noise(64)*.14+noise(128)*.06;
     const dx=((x-24+480)%320)-160;
     const d=Math.hypot(dx,y-67);
@@ -31,7 +41,10 @@ export function landscape(seed:number,mode:EcologyMode, sites:GeneratedMap['patc
     const u=(x+MAP_W)%MAP_W;
     for(const site of nearby[Math.round(y)] ?? []) {
       if(Math.abs(site.y-y)>4) continue;
-      const delta=Math.abs(u-site.x),r=Math.hypot(Math.min(delta,MAP_W-delta),site.y-y);
+      const delta=Math.abs(u-site.x),dist=Math.min(delta,MAP_W-delta);
+      const chord=2*Math.sin(dist*Math.PI/MAP_W)*MAP_H/Math.PI;
+      const east=chord*Math.sqrt(Math.max(0,Math.sin((y+.5)*Math.PI/MAP_H)*Math.sin((site.y+.5)*Math.PI/MAP_H)));
+      const r=Math.hypot(lerp(dist,east,blendPolar),site.y-y);
       if(r>4) continue;
       const target=Math.max(.085,h);
       h=lerp(target,h,smooth(r,1,4));
@@ -52,6 +65,6 @@ export function terrain(map:GeneratedMap) {
 }
 
 export function onShore(map:GeneratedMap,x:number,y:number,facing:Direction=1) {
-  const [dx,dy]=DIRS[facing], h=terrain(map);
-  return y-dy>=0 && y-dy<MAP_H && h(x,y)>.006 && h(x-dx,y-dy)<-.006;
+  const intake=gridNeighbor(x,y,(facing+2)%4,map.rings),h=terrain(map);
+  return !!intake && h(x,y)>.006 && h(intake.x,intake.y)<-.006;
 }
