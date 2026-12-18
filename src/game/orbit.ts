@@ -8,11 +8,11 @@ export interface Orbit { epoch:number; lon:number; lat:number; offset:number }
 export type Parcel = Orbit & { id:ItemId };
 export const MAX_PARCELS = 12;
 
-// Compressed home-world units. A 24-hour day lasts 600 s. Set the gravity
-// well so the synchronous cruise remains reachable with the starter drive.
+// Compressed home-world units. Keep seed-dependent synchronous orbit heights
+// below 600 m so the starter mech can reach orbit without an excessive climb.
 const SYNC_OMEGA = TAU / 600;
-const SYNC_SPEED = 17.5;
-const SYNC_RADIUS = SYNC_SPEED / SYNC_OMEGA;
+const SYNC_REFERENCE_ALTITUDE = 400;
+const SYNC_RADIUS = R + SYNC_REFERENCE_ALTITUDE;
 const MU = SYNC_OMEGA ** 2 * SYNC_RADIUS ** 3;
 export const gravity = (alt:number) => MU / (R + alt) ** 2;
 export const escapeSpeed = (alt:number) => Math.sqrt(2 * MU / (R + alt));

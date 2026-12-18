@@ -63,6 +63,8 @@ try {
   await p.evaluate(()=>{
     const g=window.__starloom;
     const s=g.stage;
+    g.state.galaxy.systems[0].planets[0].rotationHours=29;
+    s.setGround(g.state);
     s.restoreFlight(0,false);
     s.setFlying(true);
     let peak=0;
@@ -74,6 +76,7 @@ try {
     s.setFlying(true);
     for(let i=0;i<2000&&!s.orbit;i++) {g.state.time+=.05;s.updateBot(.05,0,0,false,1)}
     if(!s.orbit) throw Error('Failed to reach orbit from ground');
+    if(s.botAlt>600) throw Error('Synchronous altitude exceeds 600m');
     const speed=s.flightSpeed,alt=s.botAlt,charge=g.state.charge;
     for(let i=0;i<1200;i++){
       g.state.time+=.05;s.updateBot(.05,0,0);
