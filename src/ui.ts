@@ -9,7 +9,7 @@ import { Quaternion, Vector3 } from 'three';
 // DOM UI layer: HUD, build bar, inspector, tech tree, inventory, save panel, help, toasts.
 import {
   ITEMS, RECIPES, BUILDINGS, BUILD_ORDER, TECHS, DIR_NAMES, DIRS, SAIL_GOAL, RECIPE_BY_BUILDING, INDUSTRY_RATE, INDUSTRY_POWER, INDUSTRY_RECIPE_TIER, INDUSTRY_UPGRADE_COST,
-  unlocked, powerStats, canResearch, summarize, FLIGHT_TIERS, HAND_RECIPES, handcraftInfo,
+  unlocked, powerStats, renewableOutputKW, planetWindPercent, canResearch, summarize, FLIGHT_TIERS, HAND_RECIPES, handcraftInfo,
 } from './index-reexports';
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary, WorldSettings } from './index-reexports';
 import { BAG,BOX,STACK,bag,bins,equipment,isKit,used,kitSeconds } from './game/inventory';
@@ -555,7 +555,7 @@ export class UI {
         logistics:{name:'物流',ids:['belt','sorter','storage','tower','relay']},
         extraction:{name:'采集',ids:['miner','pump','well']},
         production:{name:'生产',ids:['smelter','assembler','refinery','chemical','separator','lab']},
-        power:{name:'能源',ids:['wind','solar','exchange']},
+        power:{name:'能源',ids:['wind','solar','thermal','nuclear','fusionPlant','exchange']},
         orbital:{name:'轨道',ids:['ejector','launchpad']},
       };
       const known=new Set(Object.values(groups).flatMap(g=>g.ids));
@@ -642,8 +642,15 @@ export class UI {
       html='<div class="ins-row" data-dyn="tower"></div><div class="ins-actions"><button class="btn primary" data-action="manage-tower" data-id="'+t.x+','+t.y+'">管理物流塔</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'storage') {
       html='<div class="ins-actions"><button class="btn" data-action="stack-storage">叠加一层</button><button class="btn danger" data-action="remove-building">删除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div><div data-dyn="bins"></div>';
+    } else if(t.type==='tank'){
+      html='<div class="ins-row" data-dyn="tank-stock"></div><div class="ins-row sub" data-dyn="tank-ports"></div><div class="ins-actions"><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
+    } else if(t.type==='thermal'||t.type==='nuclear'||t.type==='fusionPlant'){
+      html='<div class="ins-row"><span>当前输出 <b class="good" data-dyn="gen"></b></span><span>额定 '+(-b.power)+' kW</span></div>'+
+        '<div class="ins-row" data-dyn="fuel"></div><div class="ins-row sub" data-dyn="buffer"></div>'+
+        '<div class="ins-actions"><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if (t.type === 'wind' || t.type === 'solar') {
-      html = '<div class="ins-row"><span>发电 <b class="good">' + (-b.power) + ' kW</b></span><span>电网 ' + Math.round(ps.supply) + ' / ' + Math.round(ps.demand) + ' kW</span></div>' +
+      html = '<div class="ins-row"><span>当前发电 <b class="good" data-dyn="gen"></b></span><span data-dyn="env"></span></div>' +
+        '<div class="ins-row"><span>额定功率 '+(-b.power)+' kW</span><span data-dyn="grid"></span></div>' +
         '<div class="ins-actions"><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     } else if(t.type==='launchpad'){
       html='<div class="ins-row">装填 '+fmt(PAD_TIME/INDUSTRY_RATE[t.tier??1])+' 秒 · '+machinePower(t.type,t.tier??1)+' kW</div>'+
@@ -680,7 +687,7 @@ export class UI {
         (rec ? '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">等待原料</span><span data-dyn="out">产出 —</span></div><div class="ins-row sub"><span data-dyn="in">进料 —</span></div>' : '') +
         '<div class="ins-actions">' + tools + '<button class="btn" data-action="collect"> 收取</button><button class="btn danger" data-action="remove-building">拆除</button><button class="btn ghost" data-action="close-inspector">关闭</button></div>';
     }
-    if('inbuf' in t) html+='<div class="buffers"></div>';
+    if('inbuf' in t&&'recipe' in t) html+='<div class="buffers"></div>';
     const pos=t.x+','+t.y;
     const links=(root===t?state.sorters??[]:[]).map((f,i)=>f.from===pos || f.to===pos ?
       tierTools(f.tier,'upgrade-sorter',i)+'<button class="btn" data-action="detach" data-id="'+i+'">拆 '+(f.from===pos?'出 → '+f.to:'入 ← '+f.from)+'</button>' : '').join('');
@@ -694,7 +701,12 @@ export class UI {
     }
     // update dynamic text
     const set = (dyn: string, text: string) => { const el = this.inspectorWrap.querySelector('[data-dyn="' + dyn + '"]') as HTMLElement | null; if (el && el.textContent !== text) el.textContent = text; };
-    if ('inbuf' in t) {
+    if(t.type==='thermal'||t.type==='nuclear'||t.type==='fusionPlant'){
+      const network=connections(state),queued=Object.values(t.outbuf).reduce((n,v)=>n+(v??0),0);
+      set('gen',Math.round(t.outputKW??0)+' kW');
+      set('fuel',t.fire?ITEMS[t.fire.id].name+' 燃烧中 · 剩余 '+fmt(t.fire.mj)+' MJ':'等待 '+Object.keys(t.inbuf).filter(id=>(t.inbuf[id as ItemId]??0)>0).map(id=>ITEMS[id as ItemId].name+' ×'+t.inbuf[id as ItemId]).join(' · '));
+      set('buffer','入口 '+(network.incoming.get(t)?.length??0)+'/3 · 出口 '+(network.outgoing.get(t)?.length??0)+'/3 · 转运 '+queued+' 件');
+    } else if ('inbuf' in t && 'recipe' in t) {
       const buffers=this.inspectorWrap.querySelector('.buffers')!;
       const content='进料'+slots(t.inbuf,1)+'产出'+slots(t.outbuf,1);
       if(buffers.innerHTML!==content) buffers.innerHTML=content;
@@ -722,6 +734,16 @@ export class UI {
     else if (t.type === 'storage') {
       const pane=this.inspectorWrap.querySelector<HTMLElement>('[data-dyn=bins]')!;
       this.storage.update(pane,state,t,slots);
+    } else if(t.type==='tank'){
+      const id=Object.keys(t.stock).find(key=>(t.stock[key as ItemId]??0)>0) as ItemId|undefined;
+      const network=connections(state);
+      set('tank-stock',(id?ITEMS[id].name:'空')+' · '+Object.values(t.stock).reduce((n,v)=>n+(v??0),0)+' / 10000');
+      set('tank-ports','入口 '+(network.incoming.get(t)?.length??0)+'/4 · 出口 '+(network.outgoing.get(t)?.length??0)+'/4');
+    } else if(t.type==='wind'||t.type==='solar'){
+      const output=renewableOutputKW(state,t);
+      set('gen',Math.round(output)+' kW');
+      set('env',t.type==='wind'?'星球风力 '+planetWindPercent(state)+'%':'局部受光 '+Math.round(output/-BUILDINGS.solar.power*100)+'%');
+      set('grid','电网 '+Math.round(ps.supply)+' / '+Math.round(ps.demand)+' kW');
     }
     if (t.type === 'miner'||t.type==='pump'||t.type==='well') {
       const p = Math.round(t.progress * 100);
@@ -815,7 +837,7 @@ export class UI {
     const ps = powerStats(state);
     const map = getMap(state);
     for (const t of Object.values(state.tiles)) {
-      if (!('inbuf' in t)) continue;
+      if (!('inbuf' in t)||!('recipe' in t)) continue;
       const d = diagnose(t, map, ps.eff,state);
       if (d.code === 'running'||d.code==='standby'||d.code==='complete') continue;
       const k = t.type + d.code + d.hint;

@@ -51,7 +51,7 @@ describe('simulation', () => {
     expect(s.inv.iron_ingot).toBe(initialIron);
     const store=s.tiles['24,18'];
     expect(store.type==='storage'&&store.slots.iron_ingot).toBeGreaterThan(0);
-    expect(powerStats(s)).toEqual({ supply: 300, demand: 300, eff: 1 });
+    expect(powerStats(s)).toEqual({ supply: 210, demand: 300, eff: 0.7 });
   });
 
   it('no power: machines stay idle when supply is missing', () => {

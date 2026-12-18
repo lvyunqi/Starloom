@@ -7,26 +7,96 @@ export const cargoLimit=600;
 export const warpAUPerSecond=10000;
 export const tripFuel={warp:2,rod:1};
 export const tripSeconds=(system:Galaxy['systems'][number])=>Math.ceil(2*distanceAU(system)/warpAUPerSecond)+20;
-export const fuelMJ={coal:12,graphite:30,fuel:75,rod:120};
+export const fuelMJ=Object.fromEntries(Object.entries(ITEMS)
+  .filter(([,item])=>!!item.fuel)
+  .map(([id,item])=>[id,item.fuel!.mj])) as Partial<Record<ItemId,number>>;
 export const flightProfile=(s:GameState)=>FLIGHT_TIERS[flightTier(s.done)];
+export const MECH_SOLAR_RECHARGE_MJ_PER_SECOND=.35;
+export function solarRecharge(s:GameState,dt:number,efficiency:number){
+  const cap=flightProfile(s).capacity,current=s.charge??60;
+  const next=Math.min(cap,current+Math.max(0,dt)*MECH_SOLAR_RECHARGE_MJ_PER_SECOND*Math.max(0,Math.min(1,efficiency)));
+  s.charge=next;
+  return next-current;
+}
 /** Three-dimensional interstellar distance used by the route planner. */
 export function distanceAU(system:{position?:{x:number;y:number;z:number};positionAU?:{x:number;y:number;z:number}}) {
   const p=system.positionAU??system.position;
   return p?Math.hypot(p.x,p.y,p.z):0;
 }
-export function refuel(s:GameState,id:keyof typeof fuelMJ) {
-  if(!Object.hasOwn(fuelMJ,id)||!s.inv[id]) return false;
+export function refuel(s:GameState,id:ItemId) {
+  const energy=fuelMJ[id];
+  if(!energy||!s.inv[id]) return false;
   const current=s.charge??60;
   const cap=flightProfile(s).capacity;
   if(current>=cap) return false;
   s.inv[id]!--;
-  s.charge=Math.min(cap,current+fuelMJ[id]);
+  s.charge=Math.min(cap,current+energy);
   return true;
 }
 
+export function loadFuelChamber(s:GameState,id:ItemId,requested=99){
+  const available=Math.max(0,Math.floor(s.inv[id]??0));
+  if(!fuelMJ[id]||!available)return {ok:false,loaded:0,reason:'背包里没有这种燃料'};
+  const chambers=s.chambers??=(Array.from({length:6},()=>null));
+  const slot=chambers.findIndex(c=>c?.id===id);
+  const index=slot>=0?slot:chambers.findIndex(c=>c===null);
+  if(index<0)return {ok:false,loaded:0,reason:'燃烧舱已满，请先腾出一个燃料格'};
+  const current=chambers[index]?.count??0;
+  const loaded=Math.min(available,Math.max(1,Math.floor(requested)),99-current);
+  if(!loaded)return {ok:false,loaded:0,reason:'该燃料格已满 99 件'};
+  chambers[index]={id,count:current+loaded};
+  s.inv[id]=available-loaded;
+  return {ok:true,loaded};
+}
+
+export function unloadFuelChamber(s:GameState,index:number,requested=99){
+  const slot=s.chambers?.[index];
+  if(!slot)return {ok:false,unloaded:0};
+  const unloaded=Math.min(slot.count,Math.max(1,Math.floor(requested)));
+  s.inv[slot.id]=(s.inv[slot.id]??0)+unloaded;
+  slot.count-=unloaded;
+  if(!slot.count)s.chambers![index]=null;
+  return {ok:true,unloaded};
+}
+
+export function loadBoostChamber(s:GameState,id:ItemId,count=50){
+  if(!ITEMS[id]?.boost)return {ok:false,loaded:0,reason:'该物品不是速率飞行燃料'};
+  const amount=Math.min(Math.max(0,Math.floor(s.inv[id]??0)),Math.max(1,Math.floor(count)),50-(s.burstCount??0));
+  if(!amount)return {ok:false,loaded:0,reason:'速率物品格已满或背包库存不足'};
+  s.inv[id]=(s.inv[id]??0)-amount;s.burstCell=id;s.burstCount=(s.burstCount??0)+amount;
+  return {ok:true,loaded:amount};
+}
+
+export function unloadBoostChamber(s:GameState,count=50){
+  const id=s.burstCell,amount=Math.min(Math.max(0,Math.floor(s.burstCount??0)),Math.max(1,Math.floor(count)));
+  if(!id||!amount)return {ok:false,unloaded:0};
+  s.inv[id]=(s.inv[id]??0)+amount;s.burstCount=(s.burstCount??0)-amount;
+  if(!s.burstCount)s.burstCell=undefined;
+  return {ok:true,unloaded:amount};
+}
+
 export function burn(s:GameState,dt:number,boost:boolean) {
-  s.charge=Math.max(0,(s.charge??60)-Math.max(0,dt)*(boost?flightProfile(s).peak:1));
-  return s.charge>0;
+  const rate=boost?flightProfile(s).peak:1;
+  if(boost&&(s.boostLeft??0)<=0){
+    if(!s.burstCell||!(s.burstCount??0))return false;
+    s.burstCount!--;s.boostLeft=ITEMS[s.burstCell].boost!.duration;
+    if(!s.burstCount)s.burstCell=undefined;
+  }
+  let charge=Math.max(0,s.charge??60),needed=Math.max(0,dt)*rate;
+  while(charge+1e-9<needed){
+    if(!s.core||s.core.mj<=1e-9){
+      const chamber=s.chambers?.find(slot=>slot&&slot.count>0&&fuelMJ[slot.id]);
+      if(!chamber)break;
+      chamber.count--;
+      s.core={id:chamber.id,mj:fuelMJ[chamber.id]!};
+      if(!chamber.count)s.chambers![s.chambers!.indexOf(chamber)]=null;
+    }
+    const transfer=Math.min(needed-charge,s.core.mj);
+    charge+=transfer;s.core.mj-=transfer;
+  }
+  s.charge=Math.max(0,charge-needed);
+  if(boost)s.boostLeft=Math.max(0,(s.boostLeft??0)-Math.max(0,dt));
+  return s.charge>0||!!s.core?.mj||!!s.chambers?.some(slot=>slot&&slot.count>0);
 }
 
 export function explored(g:Galaxy,i:number,s?:GameState) {

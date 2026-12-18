@@ -5,7 +5,7 @@ import type { GameState, ItemId, MachineTile } from './types';
 export function factoryGuide(s: GameState): string | null {
   const m = s.milestones;
   if (m?.circuitStored || s.done.includes('matrix_lab') && !m) return null;
-  const machines = Object.values(s.tiles).filter((t): t is MachineTile => 'inbuf' in t);
+  const machines = Object.values(s.tiles).filter((t): t is MachineTile => 'inbuf' in t&&'recipe' in t);
   const hasOre = (id: ItemId) => machines.some(t => t.type === 'miner' && harvest(getMap(s),t).ore === id);
   const hasRecipe = (id: string) => machines.some(t => t.recipe === id);
   if (m?.circuit) return '首块电路板已完成 · 将装配机接到储存箱';

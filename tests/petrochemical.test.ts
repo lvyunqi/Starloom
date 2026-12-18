@@ -42,7 +42,8 @@ describe('oil to red science',()=>{
     const s=newGame();
     s.done=['petroleum'];
     const r=s.tiles['10,10']=newMachine('refinery',10,10,'naphtha');
-    s.tiles['6,6']={type:'solar',x:6,y:6};
+    s.galaxy!.systems[0].planets[0].windPercent=200;
+    for(const x of [4,6,8,12])s.tiles[x+',6']={type:'wind',x,y:6};
     r.inbuf={oil:8};
     expect(portBudget(r)).toEqual({inputs:1,outputs:2});
     for(const x of [9,11]){
@@ -66,7 +67,8 @@ describe('oil to red science',()=>{
   });
   it('can sustain red research on crude and coal without a chemical plant or separator',()=>{
     const s=newGame();
-    for(let i=0;i<4;i++)s.tiles[i+',8']={type:'solar',x:i,y:8};
+    s.galaxy!.systems[0].planets[0].windPercent=200;
+    for(let i=0;i<4;i++)s.tiles[i+',8']={type:'wind',x:i,y:8};
     const refine=s.tiles['10,10']=newMachine('refinery',10,10,'naphtha');
     const crack=s.tiles['11,10']=newMachine('refinery',11,10,'cracking');
     const second=s.tiles['13,10']=newMachine('lab',13,10,'red_matrix');

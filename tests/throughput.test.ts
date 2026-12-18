@@ -8,7 +8,8 @@ import {installSorter} from '../src/game/logistics';
 import {requirements} from '../src/game/expedition';
 
 function power(s:GameState){
-  for(let i=0;i<10;i++)s.tiles[i+',60']={type:'solar',x:i,y:60};
+  s.galaxy!.systems[0].planets[0].windPercent=200;
+  for(let i=0;i<10;i++)s.tiles[i+',60']={type:'wind',x:i,y:60};
 }
 describe('rated throughput at the game tick rate',()=>{
   for(const tier of tiers){

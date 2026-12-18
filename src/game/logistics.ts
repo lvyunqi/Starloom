@@ -4,7 +4,8 @@ import { beltOwner,wrap,socket,offset } from './layout';
 import { equipment,canReturn,bins,receiving,used,BOX } from './inventory';
 import { harvest } from './mining';
 import {recipeRate} from './rates';
-import { DIRS, EJECTOR_CAP, MACHINE_IN_CAP, MAP_W, MAP_H, RECIPES } from './data';
+import {isLiquid,LIQUID_TANK_CAPACITY} from './liquids';
+import { DIRS, EJECTOR_CAP, MACHINE_IN_CAP, MAP_W, MAP_H, RECIPES, ITEMS } from './data';
 import type { BeltTile, Direction, GameState, ItemId, Sorter, Tile } from './types';
 
 export function adjacent(s: GameState, t: Tile, d: number) {
@@ -13,6 +14,15 @@ export function adjacent(s: GameState, t: Tile, d: number) {
 }
 
 export function accepts(t: Tile, item?: ItemId) {
+  if(t.type==='thermal'||t.type==='nuclear'||t.type==='fusionPlant'){
+    const count=Object.values(t.inbuf).reduce((sum,n)=>sum+(n??0),0);
+    return item?ITEMS[item]?.fuel?.plant===t.type&&(t.inbuf[item]??0)<99:count<99;
+  }
+  if(t.type==='tank'){
+    const id=Object.keys(t.stock).find(key=>(t.stock[key as ItemId]??0)>0);
+    const amount=id?t.stock[id as ItemId]??0:0;
+    return item?isLiquid(item)&&(!id||id===item)&&amount<LIQUID_TANK_CAPACITY:amount<LIQUID_TANK_CAPACITY;
+  }
   if(isTower(t)){
     if(!item)return t.bays.some(b=>room(b)>0);
     const b=bayFor(t,item);
@@ -28,6 +38,9 @@ export function accepts(t: Tile, item?: ItemId) {
 }
 
 export function outputs(s: GameState, t: Tile): ItemId[] {
+  if(t.type==='thermal'||t.type==='nuclear'||t.type==='fusionPlant')
+    return Object.keys(ITEMS).filter(id=>ITEMS[id as ItemId]?.fuel?.plant===t.type) as ItemId[];
+  if(t.type==='tank')return Object.keys(ITEMS).filter(id=>ITEMS[id as ItemId]?.kind==='fluid') as ItemId[];
   if(isTower(t))return t.bays.map(b=>b.id);
   if(t.type==='storage') return bins(t).flatMap(bin=>Object.keys(bin).filter(k=>bin[k as ItemId]) as ItemId[]);
   if(t.type==='pump') return ['water'];
@@ -111,6 +124,8 @@ export function portBudget(t: Tile) {
   if (t.type === 'storage') return { inputs: 4, outputs: 4 };
   if (t.type==='launchpad')return {inputs:2,outputs:0};
   if (t.type === 'ejector') return { inputs: 1, outputs: 0 };
+  if(t.type==='thermal'||t.type==='nuclear'||t.type==='fusionPlant')return {inputs:3,outputs:3};
+  if(t.type==='tank')return {inputs:4,outputs:4};
   const r = 'recipe' in t && t.recipe && RECIPES[t.recipe];
   if (!r) return { inputs: 0, outputs: 0 };
   if(!('recipe' in t)||!t.recipe)return {inputs:0,outputs:0};
@@ -140,7 +155,7 @@ export function sorterError(s:GameState, from:string, to:string) {
   if (s.sorters?.some(f=>f.from===from && f.to===to || f.from===to && f.to===from)) return '已有分拣器';
   if (a.type!=='belt' && (s.sorters?.filter(f=>f.from===from).length ?? 0)>=portBudget(a).outputs) return '起点无可用出口';
   if (b.type!=='belt' && (s.sorters?.filter(f=>f.to===to).length ?? 0)>=portBudget(b).inputs) return '终点无可用入口';
-  if (a.type!=='belt' && b.type!=='belt' && !outputs(s,a).some(id=>isTower(b)&&accepts(b,id)||(b.type==='launchpad'?id==='rocket'||id==='panel':b.type==='ejector'?id==='solar_sail':'recipe' in b && b.recipe && RECIPES[b.recipe].in[id]))) return '两端配方不匹配';
+  if (a.type!=='belt' && b.type!=='belt' && !outputs(s,a).some(id=>accepts(b,id))) return '两端配方不匹配';
   if(s.kits) return s.kits.sorter?'':'请先制造分拣器';
   if (!s.inv.gear || !s.inv.iron_ingot) return '需要齿轮和铁锭各 1';
   return '';
@@ -213,6 +228,12 @@ export function connections(s: GameState): Network {
       if(b?.type!=='belt'||b.level||b.rise) continue;
       if(b.dir===d || (b.feed===d && b.dir%2!==d%2)) connect({source,target:b,entry:(d+2)%4 as Direction});
       if(b.dir===(d+2)%4) connect({source:b,target:source,entry:d});
+    }
+    if(source.type==='tank') for(const d of [0,1,2,3] as Direction[]){
+      const b=adjacent(s,source,d);
+      if(b?.type!=='belt'||b.level||b.rise)continue;
+      if(b.dir===d||(b.feed===d&&b.dir%2!==d%2))connect({source,target:b,entry:(d+2)%4 as Direction});
+      if(b.dir===(d+2)%4)connect({source:b,target:source,entry:d});
     }
     if(source.type!=='well' && source.type!=='miner' && source.type!=='pump') continue;
     const d=source.facing ?? 1;

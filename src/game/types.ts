@@ -11,12 +11,13 @@ export type RecipeId = Product
   | 'gear' | 'coil' | 'circuit' | 'sail'
   | 'blue_matrix' | 'red_matrix' | 'yellow_matrix' | 'purple_matrix';
 
-export type BuildingId =
+export type Generator = 'thermal'|'nuclear'|'fusionPlant';
+export type BuildingId = Generator | 'tank'
   | 'tower' | 'relay' | 'storage' | 'belt' | 'miner' | 'pump' | 'well' | 'launchpad' | 'exchange' | 'refinery' | 'chemical' | 'separator' | 'smelter' | 'assembler' | 'lab'
   | 'wind' | 'solar' | 'ejector';
 
 export type MachineType = 'miner' | 'pump' | 'well' | 'launchpad' | 'exchange' | 'refinery' | 'chemical' | 'separator' | 'smelter' | 'assembler' | 'lab' | 'ejector';
-export type TechId = IndustryStage
+export type TechId = IndustryStage | 'combustion' | 'fluid_storage' | 'fission' | 'stellar_power'
   | 'rare_materials' | 'petroleum' | 'sulfur_process' | 'separation' | 'assembly' | 'matrix_lab' | 'energy_matrix' | 'structure_matrix'
   | 'silicon' | 'info_matrix' | 'dyson_theory' | 'sail_boost'
   | 'jetpack' | 'ion_drive' | 'solar_wing' | 'industrial_2' | 'industrial_3'
@@ -33,6 +34,8 @@ import type { Galaxy, WorldSettings } from './galaxy.js';
 export type Inventory = Partial<Record<ItemId, number>>;
 
 export interface ItemDef {
+  fuel?:{mj:number;plant:Generator};
+  boost?:{duration:number};
   name: string;
   color: string;
   kind: 'ore' | 'ingot' | 'part' | 'sail' | 'matrix' | 'battery' | 'fluid';
@@ -154,9 +157,20 @@ export interface StorageTile extends TileBase {
 
 export interface PowerTile extends TileBase {
   type: 'wind' | 'solar';
+  outputKW?:number;
 }
 
-export type Tile = BeltTile | MachineTile | TowerTile | StorageTile | PowerTile;
+export interface Fire { id:ItemId; mj:number }
+export interface BufferTile extends TileBase {
+  type:Generator|'tank';
+  stock:Inventory;
+  inbuf:Inventory;
+  outbuf:Inventory;
+  fire?:Fire;
+  outputKW?:number;
+}
+export type GeneratorTile=BufferTile & {type:Generator};
+export type Tile = BufferTile | BeltTile | MachineTile | TowerTile | StorageTile | PowerTile;
 
 export interface MapPatch {
   type: ItemId;
@@ -211,6 +225,13 @@ export interface GameState {
   jobs?:{id:Kit|ItemId;left:number;duration:number}[];
   geology?: { spent: Record<number,number>; retained?: Record<number,ItemId>; veins?: boolean; rings?: import('./rings').Rings };
   charge?: number;
+  chambers?:(null|{id:ItemId;count:number})[];
+  core?:Fire;
+  warpStock?:number;
+  boostLeft?:number;
+  burstCell?:ItemId;
+  burstCount?:number;
+  burstActive?:boolean;
   visitedSystems?: string[];
   scouting?: {owner:string;system:string;left:number;total:number};
   outposts?:Record<string,TowerTile>;

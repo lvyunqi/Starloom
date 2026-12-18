@@ -3,7 +3,8 @@ import {STEP} from './game/rates';
 import {MineralHUD} from './mineralHUD';
 import {flightTier,walkSpeed} from './game/data';
 import {scout,deploy} from './game/freight';
-import { goal,burn,refuel,fuelMJ,deliver } from './game/expedition';
+import { goal,burn,refuel,fuelMJ,deliver,loadFuelChamber,unloadFuelChamber,loadBoostChamber,unloadBoostChamber,solarRecharge } from './game/expedition';
+import {solarEfficiency} from './game/astronomy';
 // Starloom entry: wires Stage (three.js), UI, gestures, save service and the game loop.
 import './styles.css';
 import './console.css';
@@ -197,7 +198,10 @@ async function boot() {
     mineralHUD.update(state,stage,ui.startVisible||!!ui.panel||stage.mode!=='planet'||!!buildMode||sorting||demolition.active);
   }
   function flightTierNow() {return flightTier(state.done);}
-  function canBoost() {return stage.botFlying && flightTierNow()>0 && (boosting||joystick.boostHeld);}
+  function canBoost() {
+    const held=boosting||joystick.boostHeld;
+    return stage.botFlying&&flightTierNow()>0&&held&&((state.boostLeft??0)>0||(state.burstCount??0)>0);
+  }
   function syncFlightTier() { stage.setFlightTier(flightTierNow());stage.walkSpeed=walkSpeed(state.done); }
 
   function clampSelection() {
@@ -530,6 +534,28 @@ async function boot() {
     switch (action) {
       case 'fuel': {
         if(refuel(state,id as keyof typeof fuelMJ)) {save.markDirty(); ui.openPanel('fuel');refreshUI();}
+        break;
+      }
+      case 'fuel-load': {
+        const result=loadFuelChamber(state,id as ItemId,Number(_value)||1);
+        if(result.ok){save.markDirty();ui.openPanel('fuel');refreshUI();}
+        else ui.toast(result.reason??'无法装填燃料','warn');
+        break;
+      }
+      case 'fuel-unload': {
+        const result=unloadFuelChamber(state,Number(id));
+        if(result.ok){save.markDirty();ui.openPanel('fuel');refreshUI();}
+        break;
+      }
+      case 'fuel-boost-load': {
+        const result=loadBoostChamber(state,id as ItemId,50);
+        if(result.ok){save.markDirty();ui.openPanel('fuel');refreshUI();}
+        else ui.toast(result.reason??'无法装载速率燃料','warn');
+        break;
+      }
+      case 'fuel-boost-unload': {
+        const result=unloadBoostChamber(state,50);
+        if(result.ok){save.markDirty();ui.openPanel('fuel');refreshUI();}
         break;
       }
       case 'deliver': {
@@ -958,6 +984,11 @@ async function boot() {
       stage.setGround(state);
       if(stage.botFlying && !burn(state,dtReal,canBoost())) {
         stage.setFlying(false);ui.toast('能源耗尽 · 自动降落，点能源表补充燃料','warn');
+      }
+      if(!stage.botFlying&&stage.botAlt===0){
+        const {x,y}=stage.botTile(),planet=state.galaxy?.systems[0]?.planets[0],system=state.galaxy?.systems[0];
+        const efficiency=solarEfficiency(planet,state.time,x/MAP_W*Math.PI*2,(.5-y/(MAP_H-1))*Math.PI,system);
+        solarRecharge(state,dtReal,efficiency);
       }
       stage.updateBot(dtReal, j.active ? j.x : 0, j.active ? j.y : 0, canBoost());
       if (stage.landDenied) { stage.landDenied = false; ui.toast('下方有建筑，先飞开一点再降落', 'warn'); }

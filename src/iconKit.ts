@@ -206,6 +206,10 @@ const blade = path('#B9E6F7', 'M14 15Q10 10 12 2Q17 7 17 14Z')
   + shade('M12 2Q17 7 17 14L15 13Z');
 
 const buildings: Record<BuildingId, string> = {
+  thermal:wrap(path('#707F91','M7 27H25L22 17H10Z'),path('#263244','M11 19H21L23 25H9Z'),path('#FF9F54','M14 20Q10 15 15 10Q15 14 19 15Q22 10 19 5Q27 13 22 19Z'),line(silver,'M7 28H25',2)),
+  nuclear:wrap(path('#788DA5','M9 28V13H23V28Z'),circle('#263244',16,16,5),path('#76D7E6','M15 9Q12 4 16 2Q20 6 17 10Z'),line(silver,'M6 28H26',2)),
+  fusionPlant:wrap(path('#8299B0','M6 28V16L11 11H21L26 16V28Z'),circle('#263244',16,19,8),circle('#85DFFF',16,19,5),path('#FFCF6B','M16 14Q11 19 16 24Q21 19 16 14Z')),
+  tank:wrap(path('#8DA5B9','M6 7H26V27H6Z'),path('#182B3E','M9 10H23V24H9Z'),path('#62CDE2','M10 18Q16 13 22 18V23H10Z'),line('#D8E9F1','M6 13H9M23 13H26M6 21H9M23 21H26',2)),
   belt: wrap(
     path(slate, 'M2.5 21L7 9L28 6V20L24 25L2.5 28Z'),
     path('#263244', 'M2.5 21L7 9L28 6L24 18Z'),

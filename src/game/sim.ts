@@ -34,9 +34,12 @@ import { BAG,bag,bins,canReturn,fits,receiving,work } from './inventory';
 import { machineStatus, record, startWindow } from './production.js';
 import { migrateGeology, generateMap } from './mapgen.js';
 import { generateGalaxy, upgradeGalaxy, type WorldSettings } from './galaxy.js';
+import { solarEfficiency, windEfficiency } from './astronomy.js';
 export { generateMap } from './mapgen.js';
 import type {
   BeltTile,
+  BufferTile,
+  GeneratorTile,
   BuildingId,
   Direction,
   GameEvent,
@@ -111,6 +114,7 @@ export function newGame(seed = 20261216, world: Partial<WorldSettings> = {}): Ga
   const state: GameState = {
     version: 1,
     geology:{spent:{},veins:true}, charge:60,
+    chambers:Array.from({length:6},()=>null),
     seed,
     world: settings,
     galaxy: generateGalaxy(seed, settings),
@@ -213,6 +217,59 @@ export function powerStats(state:GameState):PowerStats {
   return grid(state,0);
 }
 
+function homePlanet(state:GameState){
+  return state.galaxy?.systems.find(system=>system.id===state.galaxy?.homeSystemId)?.planets[0];
+}
+
+/** Current generated output of a renewable generator at a surface tile. */
+export function renewableOutputKW(state:GameState,tile:import('./types').PowerTile){
+  const rated=-BUILDINGS[tile.type].power;
+  const planet=homePlanet(state);
+  if(tile.type==='wind') return rated*windEfficiency(planet);
+  // Match the tile-centre normal used by geo/sphere.ts and the mirrored
+  // longitude used by the 3D surface. This keeps the power simulation aligned
+  // with the visible day/night terminator.
+  const longitude=((MAP_W-.5-tile.x)/MAP_W)*Math.PI*2;
+  const latitude=Math.PI*.5-((tile.y+.5)/MAP_H)*Math.PI;
+  return rated*solarEfficiency(planet,state.time,longitude,latitude,
+    state.galaxy?.systems.find(system=>system.id===state.galaxy?.homeSystemId));
+}
+
+export function planetWindPercent(state:GameState){
+  return Math.round(windEfficiency(homePlanet(state))*100);
+}
+
+function isGenerator(tile:Tile):tile is GeneratorTile{
+  return tile.type==='thermal'||tile.type==='nuclear'||tile.type==='fusionPlant';
+}
+
+function generatorKW(state:GameState,tile:BufferTile,dt:number){
+  const rated=-BUILDINGS[tile.type].power;
+  if(dt===0){tile.outputKW=tile.fire?rated:0;return tile.outputKW;}
+  if(!tile.fire){
+    const id=(Object.keys(tile.inbuf) as ItemId[]).find(item=>ITEMS[item]?.fuel?.plant===tile.type&&(tile.inbuf[item]??0)>0);
+    if(id){
+      tile.inbuf[id]!--;
+      tile.fire={id,mj:ITEMS[id].fuel!.mj};
+      record(state,'used',id);
+    }
+  }
+  if(!tile.fire){tile.outputKW=0;return 0;}
+  let queued=Object.values(tile.outbuf).reduce((sum,n)=>sum+(n??0),0);
+  for(const id of Object.keys(tile.inbuf) as ItemId[]){
+    if(ITEMS[id]?.fuel?.plant!==tile.type||!tile.inbuf[id]||queued>=MACHINE_OUT_CAP)continue;
+    const moved=Math.min(tile.inbuf[id]!,MACHINE_OUT_CAP-queued);
+    tile.inbuf[id]!-=moved;tile.outbuf[id]=(tile.outbuf[id]??0)+moved;queued+=moved;
+  }
+  const output=dt>0?Math.min(rated,tile.fire.mj*1000/dt):rated;
+  if(dt>0){
+    tile.fire.mj=Math.max(0,tile.fire.mj-output*dt/1000);
+    if(tile.fire.mj<=1e-9)delete tile.fire;
+  }
+  tile.outputKW=output;
+  return output;
+}
+
 function grid(state:GameState,dt:number):PowerStats {
   let supply = 0;
   let demand = 0;
@@ -238,7 +295,9 @@ function grid(state:GameState,dt:number):PowerStats {
       }
       if(tile.recipe!=='battery_charge'||!tile.inbuf.battery_pack||outbufCount(tile)>=MACHINE_OUT_CAP)continue;
     }
-    if (building.power < 0) supply += -building.power;
+    if(isGenerator(tile)) supply+=generatorKW(state,tile,dt);
+    else if(tile.type==='wind'||tile.type==='solar') supply += renewableOutputKW(state,tile);
+    else if (building.power < 0) supply += -building.power;
     else if (building.power > 0) demand += machinePower(tile.type,'tier' in tile?tile.tier??1:1);
   }
   for(const source of sources){
@@ -352,6 +411,10 @@ export function place(state: GameState, type: BuildingId, x: number, y: number, 
     tile = { type: 'storage', x, y, slots: {}, capacity: 24, stacked: 0, pulse: 0 };
   } else if (type === 'wind' || type === 'solar') {
     tile = { type, x, y };
+  } else if(type==='thermal'||type==='nuclear'||type==='fusionPlant'){
+    tile={type,x,y,stock:{},inbuf:{},outbuf:{}};
+  } else if(type==='tank'){
+    tile={type,x,y,stock:{},inbuf:{},outbuf:{}};
   } else {
     tile = newMachine(type, x, y, type === 'miner' ? null : recipe);
   }
@@ -391,7 +454,9 @@ export function canRemove(s:GameState,tiles:Tile[]) {
     load[t.type]=(load[t.type]??0)+(t.type==='storage'?bins(t).length:1);
     if(t.type==='storage') bins(t).forEach(add);
     if(isTower(t))add(towerStock(t));
-    if('inbuf' in t) {add(t.inbuf);add(t.outbuf);if(t.recipe==='discharge'&&t.progress>0)add({battery_pack:1});}
+    if(t.type==='tank')add(t.stock);
+    if('inbuf' in t) {add(t.inbuf);add(t.outbuf);if('recipe' in t&&t.recipe==='discharge'&&t.progress>0)add({battery_pack:1});}
+    if(isGenerator(t)&&t.fire)add({[t.fire.id]:1});
   }
   return canReturn(s,load);
 }
@@ -424,12 +489,16 @@ export function removeSelection(state:GameState,tiles:Tile[]):RemovalResult {
   if (tile.type === 'belt') {
     for (const item of tile.items) add(item.id, 1);
   } else if(isTower(tile))refundItems(state,towerStock(tile));
+  else if(tile.type==='tank'){
+    refundItems(state,tile.stock);refundItems(state,tile.inbuf);refundItems(state,tile.outbuf);
+  }
   else if(tile.type==='storage') {
     for(const bin of bins(tile)) refundItems(state,bin);
   } else if ('inbuf' in tile) {
-    if(tile.recipe==='discharge'&&tile.progress>0)add('battery_pack',1);
+    if('recipe' in tile&&tile.recipe==='discharge'&&tile.progress>0)add('battery_pack',1);
     for (const item of Object.keys(tile.inbuf) as ItemId[]) add(item, tile.inbuf[item] ?? 0);
     for (const item of Object.keys(tile.outbuf) as ItemId[]) add(item, tile.outbuf[item] ?? 0);
+    if(isGenerator(tile)&&tile.fire)add(tile.fire.id,1);
   }
   }
   refundItems(state, refund);
@@ -563,6 +632,10 @@ function acceptItem(state: GameState, tile: Tile, id: ItemId): boolean {
     if(!bin) return false;
     bin[id]=(bin[id]??0)+1; tile.pulse=1; state.stats.delivered++; record(state,'stored',id); return true;
   }
+  if(tile.type==='tank'){
+    tile.stock[id]=(tile.stock[id]??0)+1;
+    state.stats.delivered++;record(state,'stored',id);return true;
+  }
   if (!('inbuf' in tile)) return false;
   tile.inbuf[id] = (tile.inbuf[id] ?? 0) + 1;
   return true;
@@ -672,6 +745,45 @@ function pushTower(s:GameState,t:import('./types').TowerTile){
     if(!bay||link.target.type!=='belt'&&!accepts(link.target,bay.id))continue;
     bay.stock--;
     arm.cargo={id:bay.id,progress:0};
+  }
+}
+
+function pushGenerator(state:GameState,tile:BufferTile){
+  for(const item of Object.keys(tile.outbuf) as ItemId[]){
+    if(!tile.outbuf[item])continue;
+    for(const link of connections(state).outgoing.get(tile)??[]){
+      const arm=link.sorter;
+      if(arm){
+        if(arm.cargo||link.target.type!=='belt'&&!accepts(link.target,item))continue;
+        arm.cargo={id:item,progress:0};
+      }else if(link.target.type==='belt'){
+        const run=beltRun(state,link.target),p=-run.start/run.length;
+        if(link.target.items.some(it=>Math.abs(it.p-p)*run.length<BELT_GAP))continue;
+        link.target.items.push({id:item,p,from:link.entry});
+      }else if(!acceptItem(state,link.target,item))continue;
+      tile.outbuf[item]!--;
+      break;
+    }
+  }
+}
+
+function pushTank(state:GameState,tile:BufferTile){
+  for(const item of Object.keys(tile.stock) as ItemId[]){
+    if(!tile.stock[item])continue;
+    for(const link of connections(state).outgoing.get(tile)??[]){
+      const arm=link.sorter;
+      if(arm){
+        if(arm.cargo||link.target.type!=='belt'&&!accepts(link.target,item))continue;
+        arm.cargo={id:item,progress:0};
+      }else if(link.target.type==='belt'){
+        const run=beltRun(state,link.target),p=-run.start/run.length;
+        if(link.target.items.some(it=>Math.abs(it.p-p)*run.length<BELT_GAP))continue;
+        link.target.items.push({id:item,p,from:link.entry});
+      }else if(!acceptItem(state,link.target,item))continue;
+      tile.stock[item]!--;
+      if(!tile.stock[item])delete tile.stock[item];
+      break;
+    }
   }
 }
 
@@ -831,6 +943,10 @@ export function tick(state: GameState, dt: number): void {
   const eff = grid(state,dt).eff;
   advanceFreight(state,dt);
   updateSorters(state,dt);
+  for(const tile of Object.values(state.tiles)){
+    if(isGenerator(tile))pushGenerator(state,tile);
+    else if(tile.type==='tank')pushTank(state,tile);
+  }
   updateBelts(state, dt);
   for (const tile of Object.values(state.tiles)) {
     if(isTower(tile))pushTower(state,tile);
@@ -964,6 +1080,17 @@ export function loadFromJSON(text: string): LoadResult {
     }
     : { placed: 0, removed: 0, delivered: 0, launched: 0 };
   state.events = [];
+  state.chambers=Array.from({length:6},(_,index)=>{
+    const slot=Array.isArray(raw.chambers)?raw.chambers[index]:null;
+    if(!isRecord(slot)||typeof slot.id!=='string'||!ITEMS[slot.id as ItemId]?.fuel)return null;
+    const count=typeof slot.count==='number'?Math.max(1,Math.min(99,Math.floor(slot.count))):0;
+    return count?{id:slot.id as ItemId,count}:null;
+  });
+  state.core=isRecord(raw.core)&&typeof raw.core.id==='string'&&ITEMS[raw.core.id as ItemId]?.fuel&&typeof raw.core.mj==='number'&&raw.core.mj>0
+    ?{id:raw.core.id as ItemId,mj:Math.min(ITEMS[raw.core.id as ItemId].fuel!.mj,raw.core.mj)}:undefined;
+  state.burstCell=typeof raw.burstCell==='string'&&ITEMS[raw.burstCell as ItemId]?.boost?raw.burstCell as ItemId:undefined;
+  state.burstCount=typeof raw.burstCount==='number'?Math.max(0,Math.min(50,Math.floor(raw.burstCount))):0;
+  state.burstActive=raw.burstActive===true;
   if (typeof raw.seed !== 'number' || !raw.seed) state.seed = 20261216;
   state.world = isRecord(raw.world)
     ? {

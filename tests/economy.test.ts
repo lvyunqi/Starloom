@@ -84,6 +84,8 @@ describe('energy and voyages',()=>{
   it('burns, clamps and refuses to refuel a full battery',()=>{
     const s=world();
     s.done.push("jetpack");
+    s.inv.boost_cell=1;
+    s.burstCell='boost_cell';s.burstCount=1;s.inv.boost_cell=0;
     expect(burn(s,10,true)).toBe(true);
     expect(s.charge).toBe(30);
     expect(burn(s,31,false)).toBe(false);
@@ -119,7 +121,7 @@ describe('stellar engineering',()=>{
       s.done.push(t.id);
     }
     learn();
-    expect(unlocked(s).recipes.size).toBe(72);
+    expect(unlocked(s).recipes.size).toBe(75);
     for(const id of Object.keys(ITEMS)) expect(have.has(id),id).toBe(true);
     const bill=requirements({solar_sail:100,rocket:40,panel:240});
     expect(bill.totals).toMatchObject({solar_sail:580,truss:320,cell:480,radiator:80});
@@ -135,8 +137,8 @@ describe('stellar engineering',()=>{
     s.inv={panel:250,rocket:1};
     s.done=['orbital','launch_vehicle'];
     const pad=s.tiles['20,70']=newMachine('launchpad',20,70);
-    s.tiles['32,70']={type:'solar',x:32,y:70};
-    s.tiles['36,70']={type:'solar',x:36,y:70};
+    s.galaxy!.systems[0].planets[0].windPercent=200;
+    for(const x of [32,36,40,44])s.tiles[x+',70']={type:'wind',x,y:70};
     expect(deliver(s)).toBe(0);
     s.dyson.sails=SAIL_GOAL;
     expect(deliver(s)).toBe(1);

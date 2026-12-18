@@ -488,6 +488,48 @@ export function getBuildingKit(): BuildingKit {
       ...[-1,1].map(i=>box(.68,4,.68,PAL.cream,[i*4,2.5,d*4]))
     ])
   ]);
+  bodies.thermal=merge([
+    rbox(8.8,1.1,8.8,PAL.gunmetal,[0,.55,0]),
+    cyl(3.8,4.3,3.2,PAL.slate,[0,2.7,0],undefined,12),
+    cyl(3.15,3.7,3.4,PAL.steel,[0,5.9,0],undefined,12),
+    ...radial(8,3.9,()=>rbox(.7,2.2,.7,PAL.copper,[0,6.4,0])),
+    rbox(5.4,2.2,5.4,PAL.navy,[0,8.4,0]),
+    cyl(1.25,1.45,4.2,PAL.silver,[0,11.2,0],undefined,12),
+    ...radial(6,3.4,()=>box(.65,1.8,.72,PAL.slate,[0,3.2,0]))
+  ]);
+  lights.thermal=merge([sph(1.7,PAL.orange,[0,8.3,0],12,8,2.4),...radial(8,3.9,()=>box(.22,1.8,.22,PAL.amber,[0,6.3,0],undefined,2.2))]);
+  bodies.nuclear=merge([
+    rbox(10,1.1,10,PAL.gunmetal,[0,.55,0]),
+    cyl(4.5,5.3,2.1,PAL.silver,[0,2.1,0],undefined,16),
+    cyl(4.1,4.4,3.2,PAL.slate,[0,4.7,0],undefined,16),
+    torus(4.4,.28,PAL.copper,[0,3.1,0],horizontal,1,8,24),
+    torus(4.25,.18,PAL.teal,[0,5.4,0],horizontal,1,8,24),
+    cyl(3.4,3.8,1.2,PAL.steel,[0,6.9,0],undefined,16),
+    ...radial(6,3.7,()=>rbox(.72,2,.72,PAL.silver,[0,4.2,0]))
+  ]);
+  lights.nuclear=merge([sph(1.3,PAL.green,[0,6.9,0],12,8,2.8),torus(4.4,.12,PAL.cyan,[0,3.1,0],horizontal,2.5,6,24)]);
+  bodies.fusionPlant=merge([
+    rbox(12,1.1,12,PAL.gunmetal,[0,.55,0]),
+    cyl(5,5.8,2,PAL.silver,[0,2.2,0],undefined,20),
+    cyl(4.45,4.9,3.2,PAL.slate,[0,4.8,0],undefined,20),
+    ...radial(4,4.6,()=>cyl(.48,.7,4.2,PAL.steel,[0,5.1,0],undefined,12)),
+    torus(4.8,.42,PAL.silver,[0,5.2,0],[1.08,.35,0],1,8,32),
+    torus(4.8,.38,PAL.copper,[0,5.2,0],[.32,1.1,.42],1,8,32),
+    sph(2.45,PAL.navy,[0,7,0],20,14),
+    ...radial(8,3.6,()=>box(.34,1.5,.4,PAL.teal,[0,7.2,0]))
+  ]);
+  lights.fusionPlant=merge([sph(2.1,PAL.cyan,[0,7,0],20,14,3.2),torus(5,.16,PAL.amber,[0,5.2,0],[1.08,.35,0],2.6,6,32),torus(5,.14,PAL.violet,[0,5.2,0],[.32,1.1,.42],2.3,6,32)]);
+  bodies.tank=merge([
+    rbox(8.8,.9,8.8,PAL.gunmetal,[0,.45,0]),
+    rbox(7.2,5.8,7.2,PAL.slate,[0,3.8,0]),
+    rbox(7.5,.55,7.5,PAL.silver,[0,6.9,0]),
+    ...[-1,1].flatMap(d=>[
+      rbox(7.6,.28,.38,PAL.copper,[0,1.1,d*3.62]),rbox(.38,.28,7.6,PAL.copper,[d*3.62,1.1,0]),
+      cyl(.3,.38,1.2,PAL.teal,[d*3.2,4.2,0],[Math.PI/2,0,0],10)
+    ]),
+    cyl(2.6,3,.3,PAL.teal,[0,7.2,0],undefined,16)
+  ]);
+  lights.tank=merge([rbox(5.4,.12,5.4,PAL.cyan,[0,6.99,0],undefined,2),...[-1,1].flatMap(d=>[box(.14,.12,6.4,PAL.cyan,[d*3.64,1.25,0],undefined,2),box(6.4,.12,.14,PAL.cyan,[0,1.25,d*3.64],undefined,2)])]);
   // ---------------------------------------------------------------- ejector
   bodies.ejector = merge([
     cyl(4.9, 5.1, 1.3, PAL.charcoal, [0, 0.65, 0], undefined, 8),
