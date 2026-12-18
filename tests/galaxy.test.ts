@@ -36,6 +36,21 @@ describe('seeded galaxy generation', () => {
     }
   });
 
+  it('changes interstellar and planetary distances with the world seed', () => {
+    const a=generateGalaxy(1101,{galaxySize:'vast'}),b=generateGalaxy(2202,{galaxySize:'vast'});
+    const pairwise=(g:typeof a)=>g.systems.slice(0,-1).map((left,i)=>g.systems.slice(i+1,-1).map(right=>
+      Math.hypot(left.positionAU!.x-right.positionAU!.x,left.positionAU!.y-right.positionAU!.y,left.positionAU!.z-right.positionAU!.z)
+    )).flat();
+    expect(pairwise(a)).not.toEqual(pairwise(b));
+    for(const system of a.systems.filter(s=>s.planets.length>1)) {
+      const sameSeed=generateGalaxy(a.seed,{galaxySize:'vast'}).systems.find(s=>s.id===system.id)!;
+      expect(system.planets.map(p=>p.orbitAU)).toEqual(sameSeed.planets.map(p=>p.orbitAU));
+      const ordered=[...system.planets].sort((x,y)=>x.orbitAU!-y.orbitAU!);
+      expect(ordered.every((p,i)=>!i||p.orbitAU!>ordered[i-1].orbitAU!)).toBe(true);
+    }
+    expect(a.systems[0].planets.map(p=>p.orbitAU)).not.toEqual(b.systems[0].planets.map(p=>p.orbitAU));
+  });
+
   it('gives ocean worlds coal and water resources', () => {
     const galaxy = generateGalaxy(20261216, { galaxySize: 'vast' });
     const ocean = galaxy.systems.flatMap((system) => system.planets).find((planet) => planet.type === 'ocean');

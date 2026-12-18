@@ -18,7 +18,9 @@ export function atlasLayout(system:StarSystem) {
     const span=Math.log(au(sorted[sorted.length-1])/au(sorted[0]));
     const relative=span>0?Math.log(au(p)/au(sorted[0]))/span:rank;
     return {
-      orbit:T.MathUtils.lerp(inner,.33,.75*rank+.25*relative),
+      // Let the seed-specific AU ratios read clearly in the atlas while rank
+      // still guarantees a clean lane for every body.
+      orbit:T.MathUtils.lerp(inner,.33,.45*rank+.55*relative),
       radius:T.MathUtils.clamp(.0095*Math.pow(p.radius,.32),.008,.019)
     };
   });

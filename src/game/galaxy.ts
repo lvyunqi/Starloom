@@ -17,7 +17,7 @@ export interface PlanetSeed {
   name: string;
   type: PlanetType;
   orbit: number;
-  /** Semi-major orbit in AU. The home system keeps its authored values. */
+  /** Seeded semi-major orbit in AU. `orbit` remains the display/order index. */
   orbitAU?: number;
   radius: number;
   hasLife: boolean;
@@ -172,9 +172,10 @@ export function generateGalaxy(seed = 20261216, settings: Partial<WorldSettings>
       planet(seed, 0, 3, 'ice', world, '霜冥'),
     ],
   };
-  // The home topology is stable. Spacing, star properties and planetary details are seeded.
+  // The home topology is stable. Each seed gets a distinct, still plausible
+  // orbital architecture rather than imperceptible jitter around fixed radii.
   const homeOrbits=[1,.42,5.2,12.8];
-  home.planets.forEach((p,i)=>{p.orbitAU=Math.round(homeOrbits[i]*num(seed,520+i,.94,1.06)*100)/100;});
+  home.planets.forEach((p,i)=>{p.orbitAU=Math.round(homeOrbits[i]*num(seed,520+i,.82,1.18)*100)/100;});
   systems.push(home);
   const auScale=100;
   // Reserve two different destinations, even in a five-system galaxy.
@@ -200,8 +201,9 @@ export function generateGalaxy(seed = 20261216, settings: Partial<WorldSettings>
       site.resources[ore]=Math.round(num(seed,5600+i,7200,14400)*world.resourceMultiplier);
     }
     const mass=Math.round(num(seed,1200+i,STAR_PROFILE[type].mass[0],STAR_PROFILE[type].mass[1])*100)/100;
-    planets.forEach((p,j)=>{p.orbitAU=Math.round(.28*Math.pow(mass,.7)*Math.pow(1.95,j)*num(seed,2100+i*11+j,.94,1.06)*100)/100;});
-    const position=systemPosition(seed, i, num(seed, 800 + i, 680, 1520), systems);
+    const spacing=num(seed,2000+i,.88,1.12);
+    planets.forEach((p,j)=>{p.orbitAU=Math.round(.28*Math.pow(mass,.7)*Math.pow(1.95,j)*spacing*num(seed,2100+i*11+j,.88,1.12)*100)/100;});
+    const position=systemPosition(seed, i, num(seed, 800 + i, 620, 1780), systems);
     const profile=STAR_PROFILE[type];
     systems.push({
       id: `system-${i}`, name: `${STAR_NAMES[i % STAR_NAMES.length]}星系`, starType: type,
