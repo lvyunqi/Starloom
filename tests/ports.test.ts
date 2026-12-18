@@ -97,7 +97,7 @@ it('admits three different ingredients and distributes a three-port assembler ou
   const s = newGame();
   const t = s.tiles['10,10'] = newMachine('assembler',10,10,'sail');
   expect(portBudget(t)).toEqual({inputs:3,outputs:3});
-  belt(s,10,9,2).items.push({id:'steel',p:1});
+  belt(s,10,9,2).items.push({id:'graphene',p:1});
   belt(s,10,11,0).items.push({id:'glass',p:1});
   belt(s,9,10,1).items.push({id:'circuit',p:1});
   const exits = [belt(s,11,10,1),belt(s,11,9,1),belt(s,11,11,1)];
@@ -109,7 +109,7 @@ it('admits three different ingredients and distributes a three-port assembler ou
   for(let i=0;i<4;i++) tick(s,0.1);
   expect(exits.reduce((sum,b)=>sum+b.items.length,0)+s.sorters!.filter(f=>f.from==='10,10' && f.cargo).length).toBe(3);
   tick(s,.1);
-  expect(t.inbuf).toEqual({steel:1,glass:1,circuit:1});
+  expect(t.inbuf).toEqual({graphene:1,glass:1,circuit:1});
   expect(exits.map(b=>b.items.length)).toEqual([1,1,1]);
 });
 

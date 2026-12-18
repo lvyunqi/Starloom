@@ -3,7 +3,6 @@ import {
   BELT_GAP,
   BELT_SPEED,
   INDUSTRY_RATE, upgradeTech,
-  INDUSTRY_POWER,
   INDUSTRY_RECIPE_TIER,
   INDUSTRY_UPGRADE_COST,
   BUILDINGS,
@@ -22,7 +21,9 @@ import {
   TECHS,
   TECH_REQUIRES,
 } from './data.js';
-import { advanceVoyage } from './expedition';
+import {MINER_TIME,EJECTOR_TIME,PAD_TIME,SORTER_TIME,PAYLOAD,machinePower,capacityMJ} from './rates';
+import {advanceFreight,isTower,bayFor,busy,specs,newTower,towerStock} from './freight';
+import { advanceRockets,flightSeconds,goal,reserved } from './expedition';
 import {pitch,initRings,gridNeighbor,type Rings} from './rings';
 import {onShore} from './coast';
 import { validGeology } from './deposits';
@@ -55,8 +56,7 @@ import type {
 
 export const START_X = 24;
 export const START_Y = 18;
-export const MINER_TIME = 0.9;
-export const EJECTOR_TIME = 1.5;
+export {MINER_TIME,EJECTOR_TIME};
 
 export interface Neighbor { x: number; y: number }
 export interface PlaceOptions { wide?:boolean; dir?: Direction; recipe?: RecipeId }
@@ -128,7 +128,7 @@ export function newGame(seed = 20261216, world: Partial<WorldSettings> = {}): Ga
     hand: null,
   };
   state.tiles[key(START_X, START_Y)] = {
-    type: 'depot', x: START_X, y: START_Y, count: 0, pulse: 0,
+    type:'storage',x:START_X,y:START_Y,slots:{},capacity:24,stacked:0,pulse:0,
   };
   return state;
 }
@@ -209,15 +209,63 @@ function completeResearch(state: GameState): void {
 }
 
 // Power
-export function powerStats(state: GameState): PowerStats {
+export function powerStats(state:GameState):PowerStats {
+  return grid(state,0);
+}
+
+function grid(state:GameState,dt:number):PowerStats {
   let supply = 0;
   let demand = 0;
+  const charging:{tower:import('./types').TowerTile;kw:number}[]=[];
+  let towerKW=0;
+  const sources:MachineTile[]=[];
   for (const tile of Object.values(state.tiles)) {
     const building = BUILDINGS[tile.type];
     if (!building) continue;
+    if(isTower(tile)){
+      const gap=specs[tile.type].mj-tile.energy;
+      if(gap>1e-9){
+        const kw=Math.min(building.power,dt?gap*1000/dt:Infinity);
+        charging.push({tower:tile,kw});towerKW+=kw;
+      }
+      continue;
+    }
+    if(tile.type==='exchange'){
+      if(tile.recipe==='discharge'){
+        if(dt>0)tile.working=false;
+        if((tile.progress>0||tile.inbuf.battery_charge)&&outbufCount(tile)<MACHINE_OUT_CAP)sources.push(tile);
+        continue;
+      }
+      if(tile.recipe!=='battery_charge'||!tile.inbuf.battery_pack||outbufCount(tile)>=MACHINE_OUT_CAP)continue;
+    }
     if (building.power < 0) supply += -building.power;
-    else if (building.power > 0) demand += building.power * (('tier' in tile ? INDUSTRY_POWER[tile.tier??1] : 1));
+    else if (building.power > 0) demand += machinePower(tile.type,'tier' in tile?tile.tier??1:1);
   }
+  for(const source of sources){
+    const rate=machinePower('exchange',source.tier??1);
+    const remaining=(1-source.progress)*capacityMJ*1000;
+    const kw=Math.min(rate,Math.max(0,demand-supply),dt?remaining/dt:Infinity);
+    supply+=kw;
+    if(dt>0){
+      source.working=kw>0;
+      if(!kw)continue;
+      if(!source.progress){
+        source.inbuf.battery_charge!--;
+        record(state,'used','battery_charge');
+      }
+      source.progress+=dt*kw/(capacityMJ*1000);
+      if(source.progress>=1-1e-9){
+        source.progress=0;
+        source.outbuf.battery_pack=(source.outbuf.battery_pack??0)+1;
+        record(state,'made','battery_pack');
+      }
+    }
+  }
+  // Towers share surplus proportionally. Their capacitors never drain grid batteries.
+  const draw=Math.min(towerKW,Math.max(0,supply-demand));
+  if(dt&&draw>0)for(const {tower,kw} of charging)
+    tower.energy=Math.min(specs[tower.type].mj,tower.energy+dt*kw*draw/towerKW/1000);
+  demand+=draw;
   return { supply, demand, eff: demand <= 0 ? 1 : Math.min(1, supply / demand) };
 }
 
@@ -231,6 +279,7 @@ export function canPlace(state: GameState, type: BuildingId, x: number, y: numbe
   const available = unlocked(state);
   if (!available.buildings.has(type)) return { ok: false, reason: `尚未解锁：${building.name}` };
   if(type==='pump' && !onShore(getMap(state),x,y,facing)) return {ok:false,reason:'机身放在岸上，旋转使背面吸水管朝水'};
+  if(type==='well'&&!harvest(getMap(state),{type,x,y}).ore)return {ok:false,reason:'请将采油井放在未耗尽的原油点上'};
   if (type === 'miner' && !harvest(getMap(state),{x,y,facing}).ore) {
     return { ok: false, reason: '采集扇区内无矿脉，旋转或移近矿区' };
   }
@@ -254,7 +303,7 @@ export function upgradeIndustry(state: GameState, tile: Tile, sorterIndex?: numb
     const sorter = state.sorters?.[sorterIndex];
     if (!sorter) return { ok: false, reason: '分拣器不存在' };
     target = sorter;
-  } else if (tile.type === 'belt' || ['miner', 'pump', 'smelter', 'assembler', 'lab', 'ejector'].includes(tile.type)) {
+  } else if (tile.type === 'belt' || 'recipe' in tile) {
     target = tile as BeltTile | MachineTile;
   } else {
     return { ok: false, reason: '该设备不能升级' };
@@ -297,8 +346,8 @@ export function place(state: GameState, type: BuildingId, x: number, y: number, 
   if (type === 'belt') {
     const dir = options.dir ?? 1;
     tile = { type: 'belt', x, y, tier: 1, dir, items: [] };
-  } else if (type === 'depot') {
-    tile = { type: 'depot', x, y, count: 0, pulse: 0 };
+  } else if(type==='tower'||type==='relay'){
+    tile=newTower(type,x,y);
   } else if (type === 'storage') {
     tile = { type: 'storage', x, y, slots: {}, capacity: 24, stacked: 0, pulse: 0 };
   } else if (type === 'wind' || type === 'solar') {
@@ -329,6 +378,7 @@ function beltReturns(belts:BeltTile[]) {
   return load;
 }
 export function canRemove(s:GameState,tiles:Tile[]) {
+  if(tiles.some(t=>isTower(t)&&busy(s,key(t.x,t.y))))return false;
   if(!s.kits) return true;
   const keys=new Set(tiles.filter(t=>s.tiles[key(t.x,t.y)]===t).map(t=>key(t.x,t.y)));
   const load:Record<string,number>={sorter:s.sorters?.filter(f=>keys.has(f.from)||keys.has(f.to)).length??0};
@@ -340,7 +390,8 @@ export function canRemove(s:GameState,tiles:Tile[]) {
     if(t.type==='belt') {add(beltReturns([t]));continue;}
     load[t.type]=(load[t.type]??0)+(t.type==='storage'?bins(t).length:1);
     if(t.type==='storage') bins(t).forEach(add);
-    if('inbuf' in t) {add(t.inbuf);add(t.outbuf);}
+    if(isTower(t))add(towerStock(t));
+    if('inbuf' in t) {add(t.inbuf);add(t.outbuf);if(t.recipe==='discharge'&&t.progress>0)add({battery_pack:1});}
   }
   return canReturn(s,load);
 }
@@ -361,6 +412,7 @@ export function removeSelection(state:GameState,tiles:Tile[]):RemovalResult {
       return {ok:false,reason:'选区已变化'};
     cells.add(cell);
   }
+  if(tiles.some(t=>isTower(t)&&busy(state,key(t.x,t.y))))return {ok:false,reason:'请等待物流塔航班结束'};
   if(!chosen.size || !canRemove(state,[...chosen])) return {ok:false,reason:'背包空间不足，无法回收'};
   const refund: Inventory = {};
   const add = (item: ItemId, amount: number): void => {
@@ -371,9 +423,11 @@ export function removeSelection(state:GameState,tiles:Tile[]):RemovalResult {
   else for (const item of Object.keys(BUILDINGS[tile.type].cost) as ItemId[]) add(item, BUILDINGS[tile.type].cost[item] ?? 0);
   if (tile.type === 'belt') {
     for (const item of tile.items) add(item.id, 1);
-  } else if(tile.type==='storage') {
+  } else if(isTower(tile))refundItems(state,towerStock(tile));
+  else if(tile.type==='storage') {
     for(const bin of bins(tile)) refundItems(state,bin);
   } else if ('inbuf' in tile) {
+    if(tile.recipe==='discharge'&&tile.progress>0)add('battery_pack',1);
     for (const item of Object.keys(tile.inbuf) as ItemId[]) add(item, tile.inbuf[item] ?? 0);
     for (const item of Object.keys(tile.outbuf) as ItemId[]) add(item, tile.outbuf[item] ?? 0);
   }
@@ -398,6 +452,7 @@ export function removeSelection(state:GameState,tiles:Tile[]):RemovalResult {
 export function setRecipe(state: GameState, x: number, y: number, recipeId: RecipeId): OperationResult {
   const tile = state.tiles[key(x, y)];
   if (!tile || !('recipe' in tile)) return { ok: false, reason: '这里没有可设置配方的机器' };
+  if(tile.recipe==='discharge'&&tile.progress>0)return {ok:false,reason:'请先完成当前电池放电'};
   const recipe = RECIPES[recipeId];
   if (!recipe || recipe.building !== tile.type) return { ok: false, reason: '该建筑不能生产这个配方' };
   if (!unlocked(state).recipes.has(recipeId)) return { ok: false, reason: '配方尚未解锁' };
@@ -495,19 +550,18 @@ function outbufCount(tile: MachineTile): number {
 /** Accept one item into a tile from a belt or another machine. */
 function acceptItem(state: GameState, tile: Tile, id: ItemId): boolean {
   if (!accepts(tile, id)) return false;
-  if (tile.type === 'depot') {
-    if(state.kits && !fits(bag(state),id,1,BAG)) return false;
-    state.inv[id] = (state.inv[id] ?? 0) + 1;
-    tile.count += 1;
-    tile.pulse = 1;
-    state.stats.delivered += 1;
-    record(state, 'stored', id);
+  if(isTower(tile)){
+    const bay=bayFor(tile,id);
+    if(bay)bay.stock++;
+    else tile.dock[id]=(tile.dock[id]??0)+1;
+    state.stats.delivered++;
+    record(state,'stored',id);
     return true;
   }
   if (tile.type === 'storage') {
     const bin=receiving(tile,id);
     if(!bin) return false;
-    bin[id]=(bin[id]??0)+1; tile.pulse=1; record(state,'stored',id); return true;
+    bin[id]=(bin[id]??0)+1; tile.pulse=1; state.stats.delivered++; record(state,'stored',id); return true;
   }
   if (!('inbuf' in tile)) return false;
   tile.inbuf[id] = (tile.inbuf[id] ?? 0) + 1;
@@ -520,13 +574,13 @@ function updateSorters(state:GameState,dt:number) {
     if(!cargo) continue;
     const dest=state.tiles[arm.to];
     if(!dest) continue;
-    const next=Math.min(1,cargo.progress+dt/.48*INDUSTRY_RATE[arm.tier??1]);
+    const next=Math.min(1,cargo.progress+dt/SORTER_TIME*INDUSTRY_RATE[arm.tier??1]);
     if(next<.77) { cargo.progress=next; continue; }
     const run=dest.type==='belt'?beltRun(state,dest):null;
     const p=run?(.5-run.start)/run.length:0;
     const blocked=dest.type==='belt'
       ? dest.items.some(it=>Math.abs(it.p-p)*run!.length<BELT_GAP)
-      : !accepts(dest,cargo.id) || (dest.type==='depot' && state.kits && !fits(bag(state),cargo.id,1,BAG));
+      : !accepts(dest,cargo.id);
     // Hold the load above the delivery shoe until there is space below.
     cargo.progress=blocked?.77:next;
     if(cargo.progress<1) continue;
@@ -610,15 +664,29 @@ function pushStorage(state: GameState, tile: import('./types').StorageTile): voi
   }
 }
 
+function pushTower(s:GameState,t:import('./types').TowerTile){
+  for(const link of connections(s).outgoing.get(t)??[]){
+    const arm=link.sorter;
+    if(!arm||arm.cargo)continue;
+    const bay=t.bays.find(b=>b.id===arm.filter&&b.stock>0);
+    if(!bay||link.target.type!=='belt'&&!accepts(link.target,bay.id))continue;
+    bay.stock--;
+    arm.cargo={id:bay.id,progress:0};
+  }
+}
+
 function pushOutputs(state: GameState, tile: MachineTile): void {
   for (const item of Object.keys(tile.outbuf) as ItemId[]) {
     if (!tile.outbuf[item]) continue;
     const links = connections(state).outgoing.get(tile);
     if (!links) continue;
+    const ports=tile.type==='refinery'&&tile.recipe?Object.keys(RECIPES[tile.recipe].out):[];
     const offset = outputCursor.get(tile) ?? 0;
     for (let i = 0; i < links.length; i++) {
       const index = (offset + i) % links.length;
       const { target, entry, sorter } = links[index];
+      // Keep co-products on dedicated sorters even when one belt backs up.
+      if(ports.length===2&&ports[((sorter?.outlet??index)+Number(!!tile.swapOutputs))%2]!==item)continue;
       if(sorter) {
         if(sorter.cargo || (target.type!=='belt' && !accepts(target,item))) continue;
         sorter.cargo={id:item,progress:0};
@@ -637,16 +705,32 @@ function pushOutputs(state: GameState, tile: MachineTile): void {
 }
 
 function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: number, map: GeneratedMap): void {
+  if(tile.type==='exchange'&&tile.recipe==='discharge'){
+    pushOutputs(state,tile);
+    return;
+  }
   const status = machineStatus(tile, map, eff);
   tile.working = status === 'running' || status === 'slow';
   if (!tile.working) {
     if (tile.type !== 'ejector') pushOutputs(state, tile);
     return;
   }
+  if(tile.type==='launchpad'){
+    if(state.dyson.sails<SAIL_GOAL||reserved(state)>=goal.rockets){tile.working=false;return;}
+    tile.progress+=dt*eff*INDUSTRY_RATE[tile.tier??1]/PAD_TIME;
+    while(tile.progress>=1-1e-9&&(tile.inbuf.rocket??0)>0&&(tile.inbuf.panel??0)>=PAYLOAD.panel&&reserved(state)<goal.rockets){
+      tile.progress=Math.max(0,tile.progress-1);
+      tile.inbuf.rocket!--;tile.inbuf.panel!-=PAYLOAD.panel;
+      record(state,'used','rocket');record(state,'used','panel',PAYLOAD.panel);
+      (state.rocketsInFlight??=[]).push(flightSeconds(state));
+    }
+    tile.progress%=1;
+    return;
+  }
   if(tile.type==='pump') {
     tile.progress+=dt*eff*INDUSTRY_RATE[tile.tier??1];
-    while(tile.progress>=1 && outbufCount(tile)<MACHINE_OUT_CAP) {
-      tile.progress--;
+    while(tile.progress>=1-1e-9 && outbufCount(tile)<MACHINE_OUT_CAP) {
+      tile.progress=Math.max(0,tile.progress-1);
       tile.outbuf.water=(tile.outbuf.water??0)+1;
       record(state,'made','water');
     }
@@ -654,13 +738,13 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
     pushOutputs(state,tile);
     return;
   }
-  if (tile.type === 'miner') {
+  if (tile.type === 'miner'||tile.type==='well') {
     const head=harvest(map,tile);
     const ore=head.ore!;
     if (eff > 0) {
-      tile.progress += dt * eff * head.rate * INDUSTRY_RATE[tile.tier??1] / MINER_TIME;
-      while (tile.progress >= 1) {
-        tile.progress -= 1;
+      tile.progress += dt * eff * head.rate * INDUSTRY_RATE[tile.tier??1] / (tile.type==='well'?1:MINER_TIME);
+      while (tile.progress >= 1-1e-9) {
+        tile.progress = Math.max(0,tile.progress-1);
         if(outbufCount(tile)>=MACHINE_OUT_CAP || !extract(state,map,tile,ore)) { tile.progress=0; break; }
         tile.outbuf[ore] = (tile.outbuf[ore] ?? 0) + 1;
         record(state, 'made', ore);
@@ -670,14 +754,14 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
     return;
   }
 
-  if (tile.type === 'smelter' || tile.type === 'assembler' || tile.type === 'lab') {
+  if (tile.type !== 'ejector') {
     const recipe = tile.recipe ? RECIPES[tile.recipe] : null;
     if (!recipe) { tile.working = false; return; }
     const outputAdded = Object.values(recipe.out).reduce((sum, n) => sum + n, 0);
     if (eff > 0) {
       tile.progress += dt * eff * INDUSTRY_RATE[tile.tier ?? 1] / recipe.time;
-      while (tile.progress >= 1) {
-        tile.progress -= 1;
+      while (tile.progress >= 1-1e-9) {
+        tile.progress = Math.max(0,tile.progress-1);
         let canRunNow = true;
         for (const item of Object.keys(recipe.in) as ItemId[]) {
           if ((tile.inbuf[item] ?? 0) < (recipe.in[item] ?? 0)) { canRunNow = false; break; }
@@ -702,9 +786,9 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
     tile.working = eff > 0;
     if (eff > 0) {
       const speed = state.done.includes('sail_boost') ? 2 : 1;
-      tile.progress += dt * eff * speed / EJECTOR_TIME;
-      while (tile.progress >= 1) {
-        tile.progress -= 1;
+      tile.progress += dt * eff * speed * INDUSTRY_RATE[tile.tier??1] / EJECTOR_TIME;
+      while (tile.progress >= 1-1e-9) {
+        tile.progress = Math.max(0,tile.progress-1);
         if ((tile.inbuf.solar_sail ?? 0) <= 0) break;
         tile.inbuf.solar_sail = (tile.inbuf.solar_sail ?? 0) - 1;
         state.dyson.sails += 1;
@@ -741,22 +825,25 @@ export function tick(state: GameState, dt: number): void {
   startWindow(state);
   state.time += dt;
   work(state,dt);
-  advanceVoyage(state,dt);
+
+  advanceRockets(state,dt);
   const map = getMap(state);
-  const eff = powerStats(state).eff;
+  const eff = grid(state,dt).eff;
+  advanceFreight(state,dt);
   updateSorters(state,dt);
   updateBelts(state, dt);
   for (const tile of Object.values(state.tiles)) {
-    if (tile.type === 'depot' || tile.type === 'storage') {
+    if(isTower(tile))pushTower(state,tile);
+    else if (tile.type === 'storage') {
       if (tile.pulse > 0) tile.pulse = Math.max(0, tile.pulse - dt * 3.5);
-      if (tile.type === 'storage') pushStorage(state,tile);
-    } else if (tile.type === 'miner' || tile.type === 'pump' || tile.type === 'smelter' || tile.type === 'assembler' || tile.type === 'lab' || tile.type === 'ejector') {
+      pushStorage(state,tile);
+    } else if ('recipe' in tile) {
       tickMachine(state, tile, dt, eff, map);
     }
   }
   if (state.active) {
     state.active.remaining -= dt;
-    if (state.active.remaining <= 0) completeResearch(state);
+    if (state.active.remaining <= 1e-9) completeResearch(state);
   }
   if (state.hand) {
     const h = state.hand;

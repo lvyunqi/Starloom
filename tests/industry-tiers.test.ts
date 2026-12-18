@@ -23,8 +23,9 @@ describe('industry equipment tiers', () => {
     expect(place(s,'smelter',20,20).ok).toBe(true);
     const smelter = Object.values(s.tiles).find(t => t.type === 'smelter')!;
     if(smelter.type!=='smelter') throw new Error('expected smelter');
-    s.done.push('chemistry');
+    s.done.push('chemistry','industrial_2');
     expect(setRecipe(s, smelter.x, smelter.y, 'titanium').ok).toBe(false);
+    s.done.pop();
     expect(upgradeIndustry(s, smelter).ok).toBe(false);
     s.done.push('industrial_2');
     s.inv.steel=0; s.inv.circuit=0; s.inv.coil=0;

@@ -25,7 +25,7 @@ export function legacyMap(seed = 20261216,expandedAt=128): GeneratedMap {
   const res: Array<ItemId | null> = new Array(W * H).fill(null);
   // Ore fields over the whole sphere. Radii are in tiles (128 x 64 equirectangular grid: square at the equator).
   const patches: MapPatch[] = [
-    // home region (around the landing depot at 24,18) — starter iron visible from the initial camera
+    // home region (around the landing crate at 24,18) — starter iron visible from the initial camera
     { type: 'iron_ore', x: 29, y: 21, rx: 2.7, ry: 2.1, name: '启明铁矿' },
     { type: 'iron_ore', x: 17, y: 21, rx: 3.6, ry: 3.0, name: '西岭铁矿' },
     { type: 'copper_ore', x: 18, y: 12, rx: 3.2, ry: 2.8, name: '橙谷铜矿' },

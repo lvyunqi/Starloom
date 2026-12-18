@@ -5,7 +5,7 @@ import {legacyMap} from '../src/game/mapgen';
 import {harvest,extract} from '../src/game/mining';
 import {reserves,initialStock,deposits} from '../src/game/deposits';
 import {ITEMS,MAP_W,TECHS,RECIPES,TECH_REQUIRES,SAIL_GOAL} from '../src/game/data';
-import {deliver,requirements,refuel,burn,advanceVoyage,dispatch,cargoLimit} from '../src/game/expedition';
+import {deliver,requirements,refuel,burn} from '../src/game/expedition';
 import {makeEnvelope,validateEnvelope} from '../src/save/envelope';
 import type {ItemId} from '../src/game/types';
 
@@ -93,38 +93,10 @@ describe('energy and voyages',()=>{
     expect(refuel(s,'rod')).toBe(false);
     expect(s.inv.rod).toBe(1);
   });
-  it('charges for both warp legs, reserves stock and waits for free slots',()=>{
-    const s=world(),p=s.galaxy!.systems[1].planets[0],n=p.resources.oil!;
-    s.inv={rod:1,warp:2,stone:3500};
-    expect(dispatch(s,1,0,'oil')).toBe(false);
-    s.done=['fusion'];
-    expect(dispatch(s,1,0,'oil')).toBe(false);
-    s.done.push('curvature');
-    expect(dispatch(s,1,0,'oil')).toBe(false);
-    s.visitedSystems=[s.galaxy!.systems[1].id];
-    expect(dispatch(s,1,0,'oil')).toBe(true);
-    expect(dispatch(s,1,0,'oil')).toBe(false);
-    expect(p.resources.oil).toBe(n-cargoLimit);
-    expect(s.inv.warp).toBe(0);
-    expect(s.inv.rod).toBe(0);
-    advanceVoyage(s,500);
-    expect(s.voyage?.left).toBe(0);
-    expect(validateEnvelope(makeEnvelope(s)).ok).toBe(true);
-    s.inv.stone=0;
-    advanceVoyage(s,1);
-    expect(s.inv.oil).toBe(cargoLimit);
-    expect(s.voyage).toBeUndefined();
+  it('budgets the two warp legs and fusion fuel',()=>{
     const bill=requirements({rod:1,warp:2});
     expect(bill.totals.lens).toBe(2);
-    expect(Object.values(bill.raw).reduce((a,b)=>a+b,0)).toBeLessThan(cargoLimit);
-  });
-  it('limits local trips to available reserves and persists depletion',()=>{
-    const s=world(),p=s.galaxy!.systems[0].planets[1];
-    p.resources.stone=12;s.done=['fusion'];s.inv.rod=2;
-    expect(dispatch(s,0,1,'stone')).toBe(true);
-    tick(s,20);
-    expect(s.inv.stone).toBe(12);
-    expect(dispatch(s,0,1,'stone')).toBe(false);
+    expect(Object.values(bill.raw).reduce((a,b)=>a+b,0)).toBeLessThan(600);
   });
 });
 describe('stellar engineering',()=>{
@@ -133,6 +105,9 @@ describe('stellar engineering',()=>{
     const have=new Set(Object.keys(reserves));
     function learn(){
       for(let n=0;n<52;n++) for(const id of unlocked(s).recipes){
+        if(s.done.includes('warp_engineering')&&have.has('warp')&&have.has('rod')){
+          have.add('lodestone');have.add('prism_ore');
+        }
         const r=RECIPES[id];
         if(Object.keys(r.in).every(k=>have.has(k))) Object.keys(r.out).forEach(k=>have.add(k));
       }
@@ -144,25 +119,38 @@ describe('stellar engineering',()=>{
       s.done.push(t.id);
     }
     learn();
-    expect(unlocked(s).recipes.size).toBe(60);
+    expect(unlocked(s).recipes.size).toBe(72);
     for(const id of Object.keys(ITEMS)) expect(have.has(id),id).toBe(true);
     const bill=requirements({solar_sail:100,rocket:40,panel:240});
     expect(bill.totals).toMatchObject({solar_sail:580,truss:320,cell:480,radiator:80});
-    expect(bill.raw).toEqual({iron_ore:8420,copper_ore:3460,stone:12320,coal:9800,oil:8720,titanium_ore:4000,water:2440});
-    expect(bill.times).toEqual({smelter:71336,assembler:41576,lab:0});
-    for(const [k,v] of Object.entries(bill.raw)) if(k!=='water') expect(initialStock(123,1)[k as ItemId]).toBeGreaterThan(v);
+    expect(bill.raw).toEqual({iron_ore:7320,copper_ore:3780,stone:10240,coal:10340,oil:2612,titanium_ore:4160,water:5250,lodestone:320,prism_ore:960});
+    expect(bill.times).toEqual({exchange:0,smelter:53652,assembler:24856,lab:0,refinery:5224,chemical:28535,separator:640});
+    expect(bill).toMatchObject({refine:973,treat:333,split:0,excess:{hydrogen:0,naphtha:0}});
+    expect(bill.totals).toMatchObject({sulfuric:2850,graphene:2420,hydrogen:640,flux_core:80,spectral:480});
+    for(const [k,v] of Object.entries(bill.raw)) if(!['water','lodestone','prism_ore'].includes(k)) expect(initialStock(123,1)[k as ItemId]).toBeGreaterThan(v);
     expect(requirements({panel:0}).raw).toEqual({});
   });
   it('requires 100 sails, then one rocket per six panels and caps delivery',()=>{
     const s=world();
     s.inv={panel:250,rocket:1};
-    s.done=['orbital'];
+    s.done=['orbital','launch_vehicle'];
+    const pad=s.tiles['20,70']=newMachine('launchpad',20,70);
+    s.tiles['32,70']={type:'solar',x:32,y:70};
+    s.tiles['36,70']={type:'solar',x:36,y:70};
     expect(deliver(s)).toBe(0);
     s.dyson.sails=SAIL_GOAL;
-    expect(deliver(s)).toBe(7);
+    expect(deliver(s)).toBe(1);
     expect(deliver(s)).toBe(0);
     expect(s.inv.panel).toBe(244);
-    s.inv.rocket=40;deliver(s);
+    tick(s,12);
+    expect(s.project).toBeUndefined();
+    expect(s.rocketsInFlight).toHaveLength(1);
+    expect(validateEnvelope(makeEnvelope(s)).ok).toBe(true);
+    s.inv.rocket=40;
+    for(let n=0;n<39;n++){deliver(s);tick(s,12);}
+    expect(pad.inbuf.panel).toBe(0);
+    expect(s.project!.rockets).toBeLessThan(40);
+    tick(s,30);
     expect(s.project).toEqual({rockets:40,panels:240});
     expect(s.inv).toEqual({panel:10,rocket:1});
     s.project!.panels++;

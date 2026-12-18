@@ -8,7 +8,7 @@ it('migrates once, preserving ore and view',()=>{
   const s=newGame(), view={by:18};
   expandWorld(s,view); expandWorld(s,view);
   expect(view.by).toBe(66);
-  expect(s.tiles['24,66'].type).toBe('depot');
+  expect(s.tiles['24,66'].type).toBe('storage');
   expect(getMap(s).res[68*MAP_W+17]).toBe('iron_ore');
 });
 it('reserves four squares across longitude, previews and charges one sorter on confirmation',()=>{

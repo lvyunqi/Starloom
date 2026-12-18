@@ -1,9 +1,10 @@
 import type { GameState } from './types';
 
 /** Portable cells are binary inventory items so they can use belts, sorters and storage boxes. */
-export const BATTERY_CAPACITY_MJ = 300;
-export const BATTERY_CHARGE_RATE_KW = 300;
-export const BATTERY_DISCHARGE_RATE_KW = 300;
+import {capacityMJ,chargingKW,chargeEfficiency} from './rates';
+export const BATTERY_CAPACITY_MJ = capacityMJ;
+export const BATTERY_CHARGE_RATE_KW = chargingKW;
+export const BATTERY_DISCHARGE_RATE_KW = chargingKW;
 export const BATTERY_EMPTY = 'battery_pack' as const;
 export const BATTERY_FULL = 'battery_charge' as const;
 
@@ -16,7 +17,7 @@ export interface BatteryTransfer {
 /** Charge complete empty cells from a dedicated charger or spare grid power. */
 export function chargeBatteries(state: GameState, seconds: number, availableKW: number): BatteryTransfer {
   const empty = Math.max(0, Math.floor(state.inv[BATTERY_EMPTY] ?? 0));
-  const units = Math.min(empty, Math.floor(Math.max(0, seconds) * Math.max(0, availableKW) / BATTERY_CAPACITY_MJ));
+  const units = Math.min(empty, Math.floor(Math.max(0, seconds)*Math.min(BATTERY_CHARGE_RATE_KW,Math.max(0,availableKW))*chargeEfficiency/(1000*BATTERY_CAPACITY_MJ)));
   if (units) {
     state.inv[BATTERY_EMPTY] = empty - units;
     state.inv[BATTERY_FULL] = (state.inv[BATTERY_FULL] ?? 0) + units;

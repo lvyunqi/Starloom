@@ -1,3 +1,4 @@
+import {newTower,configure} from '../src/game/freight';
 import { installSorter } from '../src/game/logistics';
 import { expect, it } from 'vitest';
 import { advance, getMap, newGame, newMachine, tick, serialize, loadFromJSON, setRecipe, BUILDINGS, place } from '../src/game';
@@ -24,8 +25,10 @@ it('uses the same full-buffer rule for production and diagnostics', () => {
   expect(diagnose(t, map, 1).code).toBe('noRecipe');
 });
 
-it('distinguishes production, consumption and depot receipts, then expires inactive rows', () => {
+it('distinguishes production, consumption and tower receipts, then expires inactive rows', () => {
   const s = newGame();
+  const tower=s.tiles['24,18']=newTower('tower',24,18);
+  configure(tower,0,'iron_ingot',3000);
   const t = s.tiles['23,18'] = newMachine('smelter', 23, 18, 'smelt_iron');
   s.tiles['1,1'] = { type: 'wind', x: 1, y: 1 };
   expect(installSorter(s,'23,18','24,18').ok).toBe(true);
@@ -52,6 +55,8 @@ it('advances on the matching receipt, not starting inventory or arbitrary delive
   const t = place(s, 'assembler', 24, 17, { recipe: 'circuit' }).tile;
   if (t?.type !== 'assembler') throw new Error('Assembler placement failed');
   expect(place(s,'wind',1,1).ok).toBe(true);
+  const tower=s.tiles['24,18']=newTower('tower',24,18);
+  configure(tower,0,'circuit',3000);
   expect(installSorter(s,'24,17','24,18').ok).toBe(true);
   t.inbuf = { iron_ingot: 2, copper_ingot: 1 };
   advance(s, 3);

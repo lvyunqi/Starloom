@@ -41,10 +41,11 @@ export function workshop(s:GameState) {
     s.hand=null;
   }
 }
+export const kitSeconds=(id:Kit)=>(id==='belt'||id==='sorter') ? .45 : 1.5;
 function formula(id:Kit|ItemId) {
   if(isKit(id)) {
     const tech=TECHS.find(t=>id!=='sorter' && t.unlocks.buildings?.includes(id));
-    return {in:equipment[id].cost as Inventory,time:(id==='belt'||id==='sorter') ? 0.45 : 1.5,need:tech?[tech.id]:[]};
+    return {in:equipment[id].cost as Inventory,time:kitSeconds(id),need:tech?[tech.id]:[]};
   }
   return HAND_RECIPES.find(r=>r.id===id);
 }
@@ -72,7 +73,7 @@ export function work(s:GameState,dt:number) {
   const j=s.jobs?.[0];
   if(!j) return;
   j.left=Math.max(0,j.left-dt);
-  if(j.left || !fits(bag(s),j.id,1,BAG)) return;
+  if(j.left>1e-9 || !fits(bag(s),j.id,1,BAG)) return;
   if(isKit(j.id)) s.kits![j.id]=(s.kits![j.id]??0)+1;
   else s.inv[j.id]=(s.inv[j.id]??0)+1;
   s.jobs!.shift();

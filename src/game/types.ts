@@ -12,12 +12,12 @@ export type RecipeId = Product
   | 'blue_matrix' | 'red_matrix' | 'yellow_matrix' | 'purple_matrix';
 
 export type BuildingId =
-  | 'depot' | 'storage' | 'belt' | 'miner' | 'pump' | 'smelter' | 'assembler' | 'lab'
+  | 'tower' | 'relay' | 'storage' | 'belt' | 'miner' | 'pump' | 'well' | 'launchpad' | 'exchange' | 'refinery' | 'chemical' | 'separator' | 'smelter' | 'assembler' | 'lab'
   | 'wind' | 'solar' | 'ejector';
 
-export type MachineType = 'miner' | 'pump' | 'smelter' | 'assembler' | 'lab' | 'ejector';
+export type MachineType = 'miner' | 'pump' | 'well' | 'launchpad' | 'exchange' | 'refinery' | 'chemical' | 'separator' | 'smelter' | 'assembler' | 'lab' | 'ejector';
 export type TechId = IndustryStage
-  | 'assembly' | 'matrix_lab' | 'energy_matrix' | 'structure_matrix'
+  | 'rare_materials' | 'petroleum' | 'sulfur_process' | 'separation' | 'assembly' | 'matrix_lab' | 'energy_matrix' | 'structure_matrix'
   | 'silicon' | 'info_matrix' | 'dyson_theory' | 'sail_boost'
   | 'jetpack' | 'ion_drive' | 'solar_wing' | 'industrial_2' | 'industrial_3'
   | 'exoskeleton' | 'mobility_2' | 'mobility_3'
@@ -41,7 +41,7 @@ export interface ItemDef {
 
 export interface Recipe {
   name: string;
-  building: 'smelter' | 'assembler' | 'lab';
+  building: 'exchange' | 'smelter' | 'assembler' | 'lab' | 'refinery' | 'chemical' | 'separator';
   time: number;
   in: Partial<Record<ItemId, number>>;
   out: Partial<Record<ItemId, number>>;
@@ -104,6 +104,7 @@ export interface BeltTile extends TileBase {
 }
 
 export interface MachineTile extends TileBase {
+  swapOutputs?: boolean;
   type: MachineType;
   tier?: 1 | 2 | 3;
   recipe: RecipeId | null;
@@ -113,12 +114,35 @@ export interface MachineTile extends TileBase {
   working: boolean;
 }
 
-export interface DepotTile extends TileBase {
-  type: 'depot';
-  count: number;
-  pulse: number;
+export type Range='local'|'system'|'inter';
+export type Policy='store'|'supply'|'demand';
+export interface Bay {
+  id: ItemId;
+  cap: number;
+  stock: number;
+  incoming:number;
+  local: Policy;
+  system: Policy;
+  inter: Policy;
+  mine?:boolean;
+  minimum?:number;
 }
-
+export interface TowerTile extends TileBase {
+  type: 'tower'|'relay';
+  bays:Bay[];
+  energy:number;
+  dock:Inventory;
+}
+export interface Freight {
+  from:string;
+  to:string;
+  owner:string;
+  id:ItemId;
+  amount:number;
+  left:number;
+  total:number;
+  range:Range;
+}
 export interface StorageTile extends TileBase {
   type: 'storage';
   slots: Inventory;
@@ -132,7 +156,7 @@ export interface PowerTile extends TileBase {
   type: 'wind' | 'solar';
 }
 
-export type Tile = BeltTile | MachineTile | DepotTile | StorageTile | PowerTile;
+export type Tile = BeltTile | MachineTile | TowerTile | StorageTile | PowerTile;
 
 export interface MapPatch {
   type: ItemId;
@@ -188,8 +212,12 @@ export interface GameState {
   geology?: { spent: Record<number,number>; retained?: Record<number,ItemId>; veins?: boolean; rings?: import('./rings').Rings };
   charge?: number;
   visitedSystems?: string[];
-  scouting?: {system:string;left:number;total:number};
-  voyage?: {id:ItemId; amount:number; left:number; total:number};
+  scouting?: {owner:string;system:string;left:number;total:number};
+  outposts?:Record<string,TowerTile>;
+  freight?:Freight[];
+  deploying?:{owner:string;destination:string;kit:'tower'|'relay';left:number;total:number};
+  dispatchIn?:number;
+  rocketsInFlight?:number[];
   project?: { rockets:number; panels:number };
   gridWidth?: number;
   expandedAt?: number;
@@ -214,6 +242,8 @@ export interface GameState {
 }
 
 export interface Sorter {
+  filter?:ItemId;
+  outlet?:0|1;
   from:string;
   to:string;
   tier?: 1 | 2 | 3;

@@ -52,6 +52,11 @@ export function validateCatalog(data:typeof catalog) {
     if('stage' in base) ensure('stage' in r && r.stage===base.stage);
     sameKeys(r.in,base.in);
     sameKeys(r.out,base.out);
+    // Outlet indices are persisted. Never silently swap the two oil products.
+    ensure(Object.keys(r.out).join()===Object.keys(base.out).join());
+    if(id==='battery_charge'||id==='discharge'){
+      ensure(r.time===base.time && Object.values(r.in)[0]===1 && Object.values(r.out)[0]===1);
+    }
     for(const n of Object.values(r.in)) ensure(integer(n)&&n<=MACHINE_IN_CAP);
     const outputs:number[]=Object.values(r.out);
     ensure(outputs.every(integer) && outputs.reduce((sum,n)=>sum+n,0)<=MACHINE_OUT_CAP);

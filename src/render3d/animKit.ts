@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PAL } from './geoKit';
 
-export type BuildingType = 'miner' | 'smelter' | 'assembler' | 'lab' | 'solar' | 'depot' | 'ejector';
+export type BuildingType = 'miner' | 'smelter' | 'assembler' | 'lab' | 'solar' | 'tower'|'relay' | 'ejector';
 
 export interface RotorPart {
   geometry: THREE.BufferGeometry;
@@ -206,30 +206,10 @@ function solar() {
   return dish([-4.05, 4.35, -3.02], 0.48, PAL.teal, PAL.amber);
 }
 
-function depot() {
-  const hoist = rotor([1.94, 9.3, 0.6], 'z', 1.42, [
-    cyl(0.36, 0.36, 0.6, PAL.dark).rotateX(HALF_PI),
-    cyl(0.23, 0.23, 0.64, PAL.silver).rotateX(HALF_PI),
-    ...[-1, 1].map(s => box(0.085, 1.46, 0.1, PAL.slate, [s * 0.25, -0.98, 0])),
-    box(1.12, 0.48, 0.58, PAL.yellow, [0, -1.77, 0]),
-    ...[-1, 0, 1].map(i => box(0.15, 0.46, 0.61, PAL.charcoal, [0, 0, 0])
-      .rotateZ(-0.43).translate(i * 0.34, -1.77, 0)),
-    paint(new THREE.TorusGeometry(0.28, 0.1, 6, 16, 1.6 * Math.PI), PAL.copper)
-      .rotateZ(HALF_PI).translate(0, -2.28, 0),
-  ], { pendulum: 0.3, phase: 0.65 });
-
-  const mast: V3 = [-3.38, 7.66, 0.12];
-  const scanner = rotor(mast, 'y', 2.35, [
-    cyl(0.22, 0.36, 1.48, PAL.slate, -0.74),
-    cyl(0.42, 0.46, 0.23, PAL.blue, -1.31),
-    cyl(0.39, 0.39, 0.18, PAL.yellow, -0.23),
-    box(2.02, 0.33, 0.43, PAL.dark, [0, 0, 0]),
-    box(1.47, 0.12, 0.38, PAL.silver, [0, 0.2, 0]),
-  ]);
-  const lamps = rotor(mast, 'y', 2.35, [
-    ...[-1, 1].map(s => box(0.32, 0.38, 0.48, PAL.amber, [s * 0.95, 0, 0], 1.55)),
-  ], { glow: true });
-  return [hoist, scanner, lamps];
+function trafficBeacon(h:number,tint:number){
+  return [rotor([0,h,0],'y',.65,[
+    ...[0,1,2].map(i=>arc(3.2,.14,.16,.68,tint,0,1.6).rotateY(i*TAU/3))
+  ],{glow:true})];
 }
 
 function ejector() {
@@ -258,7 +238,7 @@ export function getAnimKit(): Partial<Record<BuildingType, RotorPart[]>> {
     assembler: assembler(),
     lab: lab(),
     solar: solar(),
-    depot: depot(),
+    tower:trafficBeacon(14,PAL.cyan),relay:trafficBeacon(22,PAL.amber),
     ejector: ejector(),
   };
 }

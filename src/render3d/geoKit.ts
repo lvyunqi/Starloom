@@ -103,6 +103,57 @@ export function getBuildingKit(): BuildingKit {
   const bodies: Record<string, THREE.BufferGeometry> = {};
   const lights: Record<string, THREE.BufferGeometry> = {};
 
+  bodies.launchpad=merge([
+    rbox(9.6,1.3,9.6,PAL.charcoal,[0,.7,0]),
+    cyl(3.2,3.6,1,PAL.steel,[0,1.6,0]),
+    cyl(1.24,1.4,9,PAL.cream,[0,6.6,0]),cone(1.23,3.2,PAL.orange,[0,12.7,0]),
+    ...sides.flatMap(s=>[
+      cyl(.57,.72,5,PAL.steel,[s*1.85,4.6,0]),cone(.6,1.5,PAL.cream,[s*1.85,7.85,0]),
+      box(.54,12,.54,PAL.copper,[s*1.4,7.1,-2.9]),
+      ...[2,5,8,11].map(y=>strut([s*1.4,y,-2.9],[-s*1.4,y+2.9,-2.9],.13,PAL.silver))
+    ])
+  ]);
+  lights.launchpad=merge([torus(3.26,.15,PAL.cyan,[0,2,0],horizontal),torus(1.27,.14,PAL.amber,[0,10,0],horizontal)]);
+  bodies.exchange=merge([
+    rbox(9.5,1.4,9.5,PAL.charcoal,[0,.8,0]),cyl(1.7,2,6,PAL.slate,[0,4,0]),
+    ...radial(6,3,()=>cyl(.85,.85,4.6,PAL.steel,[0,3.6,0])),
+    cyl(1.9,2.3,.5,PAL.cream,[0,7,0])
+  ]);
+  lights.exchange=merge([torus(1.92,.15,PAL.green,[0,6.6,0],horizontal),
+    ...radial(6,3,()=>torus(.87,.12,PAL.cyan,[0,5.3,0],horizontal))]);
+  bodies.well=merge([
+    rbox(8.5,1,8.5,PAL.charcoal,[0,.65,0]),cyl(1.1,1.5,10,PAL.steel,[0,5,0]),
+    ...sides.flatMap(x=>sides.flatMap(z=>[
+      strut([x*3.4,1,z*3.4],[x,12,z],.32,PAL.copper),
+      strut([x*3,2,z*3],[-x*2,7,z*2],.16,PAL.cream)
+    ])),
+    rbox(3.2,1.7,3.2,PAL.orange,[0,12,0]),rbox(4,2,2.6,PAL.slate,[0,1.8,3.6]),
+    box(3,1.4,.2,PAL.dark,[0,1.7,4.95])
+  ]);
+  lights.well=merge([torus(1.48,.16,PAL.amber,[0,11,0],horizontal,1.6),box(3,.24,.3,PAL.cyan,[0,2.65,4.9])]);
+
+  // Shared insulated deck, separate tower profiles and pipework. Merge
+  // static parts by material for the construction preview and instancing.
+  for(const kind of ['refinery','chemical','separator'] as const){
+    const accent=kind==='refinery'?PAL.amber:kind==='chemical'?PAL.green:PAL.cyan;
+    const towers=kind==='refinery'?[10,6,8]:kind==='chemical'?[5,5]:[8,8,8];
+    const deck=[rbox(9.7,.8,9.7,PAL.charcoal,[0,.5,0]),rbox(9,.8,9,PAL.slate,[0,1.25,0])];
+    const lamps=[box(7,.16,.16,accent,[0,1.46,4.5])];
+    for(const [i,h] of towers.entries()){
+      const x=(i-(towers.length-1)/2)*(towers.length===2?4:3),z=i%2?-1:1;
+      const r=kind==='chemical'?1.83:1.22;
+      deck.push(cyl(r,r,h,PAL.gunmetal,[x,1.5+h/2,z]),cyl(r*.7,r,.72,PAL.silver,[x,1.85+h,z]),
+        ...[.12,.52,.9].map(u=>cyl(r+.12,r+.12,.32,PAL.steel,[x,1.5+h*u,z])),
+        strut([x,h+2,z],[x,h+2,-3.6],.23,PAL.copper),strut([x,h+2,-3.6],[x,1.5,-3.6],.23,PAL.copper));
+      lamps.push(torus(r+.03,.09,accent,[x,h+1.35,z],horizontal,1.3));
+      if(kind==='separator')for(let k=0;k<4;k++)lamps.push(torus(r+.08,.08,accent,[x,3+k*1.4,z],horizontal));
+      if(kind==='chemical')deck.push(sph(r*.91,PAL.teal,[x,h+1.5,z]));
+    }
+    for(const side of sides)deck.push(rbox(1.8,1.5,1.6,PAL.cream,[3*side,2.2,3.6]));
+    bodies[kind]=merge(deck);
+    lights[kind]=merge(lamps);
+  }
+
   bodies.pump=merge([
     rbox(6.6,1,7.8,PAL.charcoal,[0,.65,0]),
     cyl(2.45,2.8,3.1,PAL.slate,[0,2.4,0]),
@@ -403,45 +454,29 @@ export function getBuildingKit(): BuildingKit {
     ]), panelCenter, panelTilt),
   ]);
 
-  // ---------------------------------------------------------------- depot
-  bodies.depot = merge([
-    rbox(10.2, 1.2, 10.2, PAL.gunmetal, [0, 0.6, 0]),
-    rbox(9.4, 3.6, 9.4, PAL.cream, [0, 3.0, 0]),
-    rbox(9.8, 0.8, 9.8, PAL.blue, [0, 5.2, 0]),
-    rbox(8.4, 0.6, 8.4, PAL.silver, [0, 5.9, 0]),
-    // lower bumper, corner guards and wall panels
-    rbox(9.6, 0.18, 9.6, PAL.copper, [0, 1.24, 0]),
-    ...[-4.1, 4.1].flatMap((x) => [
-      rbox(0.3, 2.5, 1.3, PAL.gunmetal, [x, 3.0, -2.9]),
-      rbox(0.3, 2.5, 1.3, PAL.gunmetal, [x, 3.0, 2.9]),
-    ]),
-    ...[-2.0, 0, 2.0].flatMap((x) => [
-      rbox(1.5, 1.8, 0.12, PAL.olive, [x, 3.0, 4.72]),
-      box(0.08, 1.4, 0.08, PAL.cream, [x - 0.48, 3.0, 4.81]),
-      box(0.08, 1.4, 0.08, PAL.cream, [x + 0.48, 3.0, 4.81]),
-    ]),
-    // cargo crates on roof
-    rbox(2.2, 1.4, 2.2, PAL.copper, [-2.6, 6.9, -2.4]), rbox(1.7, 1.0, 1.7, PAL.yellow, [2.4, 6.7, -2.0]),
-    rbox(2.0, 1.2, 2.0, PAL.olive, [2.6, 6.8, 2.4]), rbox(1.5, 0.9, 1.5, PAL.cream, [-2.2, 6.65, 2.4]),
-    ...[[-2.6, 6.9, -2.4, 2.2, 1.4], [2.4, 6.7, -2.0, 1.7, 1.0], [2.6, 6.8, 2.4, 2.0, 1.2]].flatMap(([x, y, z, w, h]) => [
-      box(0.12, h * 0.72, 0.12, PAL.dark, [x - w * 0.36, y, z + w * 0.51]),
-      box(0.12, h * 0.72, 0.12, PAL.dark, [x + w * 0.36, y, z + w * 0.51]),
-      box(w * 0.72, 0.1, 0.1, PAL.gold, [x, y, z + w * 0.53]),
-    ]),
-    // front loading bay
-    rbox(5.2, 0.5, 1.9, PAL.dark, [0, 1.3, 4.15], [0.3, 0, 0]),
-    box(4.4, 0.08, 1.45, PAL.yellow, [0, 1.58, 4.15], [0.3, 0, 0]),
-    box(5.6, 2.6, 0.4, PAL.cobalt, [0, 2.9, 4.75]),
-    rbox(4.6, 2.1, 0.14, PAL.gunmetal, [0, 2.9, 4.99]),
-    ...[-1.6, 0, 1.6].map((x) => box(0.12, 1.7, 0.08, PAL.silver, [x, 2.9, 5.08])),
-    // gantry crane
-    cyl(0.22, 0.22, 5.6, PAL.gold, [3.9, 6.7, 0.6], [0, 0, 0], 8),
-    box(4.4, 0.3, 0.3, PAL.gold, [1.9, 9.3, 0.6]), box(0.3, 1.2, 0.3, PAL.gunmetal, [-0.1, 8.6, 0.6]),
-    box(1.2, 0.7, 0.7, PAL.copper, [-0.1, 7.8, 0.6]),
-    cyl(0.12, 0.12, 1.05, PAL.silver, [-0.1, 7.1, 0.6], undefined, 8),
-    torus(0.34, 0.1, PAL.gold, [-0.1, 6.48, 0.6], [Math.PI / 2, 0, 0], 1, 6, 12),
-    box(0.12, 0.18, 0.12, PAL.gold, [-0.1, 6.34, 0.6]),
-  ]);
+  for(const kind of ['tower','relay'] as const){
+    const large=kind==='relay',h=large?20:12,tint=large?PAL.amber:PAL.cyan;
+    const decks=large?[6,12,18]:[5,10];
+    bodies[kind]=merge([
+      cyl(4.6,5.4,1.7,PAL.gunmetal,[0,.85,0],undefined,8),
+      cyl(1.38,2.4,h,PAL.slate,[0,1+h/2,0]),
+      ...radial(6,2.25,()=>rbox(.78,h-1,.68,PAL.cream,[0,h/2+.45,0])),
+      ...radial(6,4,()=>rbox(2.4,2.6,1.5,PAL.steel,[0,2.4,0])),
+      ...decks.flatMap(y=>[
+        cyl(4.2,3.2,.82,PAL.dark,[0,y,0]),
+        cyl(3.9,4.25,.46,PAL.cream,[0,y+.6,0]),
+        ...radial(6,3.3,()=>rbox(1.8,1.28,1.5,large?PAL.copper:PAL.teal,[0,y+1.1,0]))
+      ]),
+      cyl(.75,1.8,2,PAL.silver,[0,h+1,0]),
+      cyl(.12,.18,3,PAL.gunmetal,[0,h+3.1,0]),
+      ...radial(3,3.65,()=>cyl(.18,.32,2.3,PAL.steel,[0,h+.5,0]))
+    ]);
+    lights[kind]=merge([
+      ...decks.map(y=>torus(4.13,.12,tint,[0,y+.34,0],horizontal,2.4)),
+      ...radial(6,4.76,()=>box(1.44,.18,.08,tint,[0,2.8,0],undefined,2.1)),
+      sph(.26,tint,[0,h+4.65,0],8,5,3)
+    ]);
+  }
   bodies.storage=merge([
     rbox(8.4,4.3,8.4,PAL.slate,[0,2.3,0]),
     rbox(8.8,.6,8.8,PAL.steel,[0,.35,0]),
@@ -453,15 +488,6 @@ export function getBuildingKit(): BuildingKit {
       ...[-1,1].map(i=>box(.68,4,.68,PAL.cream,[i*4,2.5,d*4]))
     ])
   ]);
-  lights.depot = merge([
-    box(4.6, 0.2, 0.12, PAL.amber, [0, 1.75, 4.99], undefined, 3.6),
-    sph(0.3, PAL.amber, [-4.3, 5.7, -4.3], 8, 6, 3.0),
-    sph(0.3, PAL.amber, [4.3, 5.7, -4.3], 8, 6, 3.0),
-    sph(0.3, PAL.amber, [-4.3, 5.7, 4.3], 8, 6, 3.0),
-    sph(0.3, PAL.amber, [4.3, 5.7, 4.3], 8, 6, 3.0),
-    ...[-1.5, 1.5].map((x) => sph(0.18, PAL.cyan, [x, 5.55, 4.85], 8, 6, 2.8)),
-  ]);
-
   // ---------------------------------------------------------------- ejector
   bodies.ejector = merge([
     cyl(4.9, 5.1, 1.3, PAL.charcoal, [0, 0.65, 0], undefined, 8),

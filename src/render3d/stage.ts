@@ -1,3 +1,4 @@
+import {FleetView} from './fleet';
 import {pitch,snapColumn} from '../game/rings';
 import {biosphere} from './biome';
 import {textureUrl} from '../platform/resources';
@@ -689,7 +690,7 @@ export class Stage {
         sockets.push({t,origin:socketPoint(t,n),toward});
         this.ports.push({source,target,output});
       };
-      if(source.type!=='miner' && source.type!=='pump') socket(source,target,true);
+      if(source.type!=='miner' && source.type!=='pump'&&source.type!=='well') socket(source,target,true);
       socket(target,source,false);
     }
     if (sockets.length) {
@@ -733,7 +734,10 @@ export class Stage {
     }
   }
 
+  private fleet?:FleetView;
   private updateWeather(state: any, dt: number) {
+    if(this.fleet||state.freight?.length||state.deploying||state.scouting)
+      (this.fleet??=new FleetView(this.scene,tileDir)).update(state);
     this.clock += dt;
     this.markers.animate(state.time);
     if (this.beltDeckTex) this.beltDeckTex.offset.y = -(state.time * BELT_SPEED % 1);

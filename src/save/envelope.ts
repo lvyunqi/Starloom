@@ -1,6 +1,7 @@
 import {flightTier,FLIGHT_TIERS} from '../game/data';
-import {cargoLimit,goal} from '../game/expedition';
-import {reserves,validGeology} from '../game/deposits';
+import {validFreight} from './freight';
+import {goal} from '../game/expedition';
+import {validGeology} from '../game/deposits';
 // Save envelope: format, creation, validation and summaries. Pure logic (no DOM).
 import type { GameState } from '../game/types';
 import { isKit,used,BOX } from '../game/inventory';
@@ -52,14 +53,9 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     if(!Array.isArray(visited)||visited.length>ids.size||new Set(visited).size!==visited.length||
        visited.some(id=>typeof id!=='string'||!ids.has(id))) return {ok:false,reason:'勘探记录无效'};
     const v=g.scouting;
-    if(v!==undefined && (g.voyage||!isObj(v)||typeof v.system!=='string'||!ids.has(v.system)||visited.includes(v.system)||
+    if(v!==undefined && (!isObj(v)||typeof v.system!=='string'||!ids.has(v.system)||visited.includes(v.system)||
       typeof v.left!=='number'||typeof v.total!=='number'||!Number.isFinite(v.total)||!Number.isFinite(v.left)||
       v.left<=0||v.left>v.total)) return {ok:false,reason:'勘探航程无效'};
-  }
-  if(g.voyage!==undefined) {
-    const v=g.voyage;
-    if(!isObj(v)||typeof v.id!=='string'||!(Object.hasOwn(reserves,v.id)||v.id==='hydrogen'||v.id==='deuterium')||typeof v.amount!=='number'||!Number.isInteger(v.amount)||v.amount<1||v.amount>cargoLimit||
-      typeof v.left!=='number'||typeof v.total!=='number'||v.total<=0||v.left<0||v.left>v.total||!Number.isFinite(v.total)||!Number.isFinite(v.left)) return {ok:false,reason:'航程数据无效'};
   }
   if(g.world!==undefined && (!isObj(g.world)||typeof g.world.resourceMultiplier!=='number'||
     !Number.isFinite(g.world.resourceMultiplier)||g.world.resourceMultiplier<.25||g.world.resourceMultiplier>3||
@@ -80,6 +76,10 @@ export function validateEnvelope(raw: unknown): ValidationResult {
   }
   if(g.project!==undefined && (!isObj(g.project)||typeof g.project.rockets!=='number'||typeof g.project.panels!=='number'||
     g.project.rockets>goal.rockets||g.project.panels>g.project.rockets*6||[g.project.rockets,g.project.panels].some(n=>typeof n!=='number'||!Number.isSafeInteger(n)||n<0))) return {ok:false,reason:'球壳进度无效'};
+  if(g.rocketsInFlight!==undefined&&(!Array.isArray(g.rocketsInFlight)||
+     g.rocketsInFlight.length+Number(g.project?.rockets??0)>goal.rockets||
+     g.rocketsInFlight.some(n=>typeof n!=='number'||!Number.isFinite(n)||n<=0)))
+    return {ok:false,reason:'在途火箭数据无效'};
   if (!isObj(g.inv)) return { ok: false, reason: '存档缺少库存' };
   if (g.milestones !== undefined && (!isObj(g.milestones) ||
       Object.values(g.milestones).some(v => typeof v !== 'boolean'))) return { ok: false, reason: '产线引导进度无效' };
@@ -99,7 +99,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     const type = t.type as string;
     if (t.facing !== undefined && (typeof t.facing!=='number' || ![0,1,2,3].includes(t.facing))) return {ok:false,reason:'建筑朝向无效'};
     if(t.tier!==undefined&&(typeof t.tier!=='number'||![1,2,3].includes(t.tier as number))) return {ok:false,reason:'设备等级无效：'+k};
-    if (!['belt','miner','pump','smelter','assembler','lab','wind','solar','depot','storage','ejector'].includes(type)) return { ok: false, reason: '未知建筑类型：' + k };
+    if (!['belt','miner','pump','well','exchange','launchpad','refinery','chemical','separator','smelter','assembler','lab','wind','solar','tower','relay','storage','ejector'].includes(type)) return { ok: false, reason: '未知建筑类型：' + k };
     if (type === 'belt') {
       if (typeof t.dir !== 'number' || ![0,1,2,3].includes(t.dir)) return { ok: false, reason: '传送带方向无效：' + k };
       if (!Array.isArray(t.items)) return { ok: false, reason: '传送带缺少物品列表：' + k };
@@ -130,18 +130,21 @@ export function validateEnvelope(raw: unknown): ValidationResult {
         [t.slots,...upper].some(b=>!isObj(b)||Object.entries(b).some(([id,n])=>!Object.hasOwn(ITEMS,id)||typeof n!=='number'||!Number.isSafeInteger(n)||n<0)||used(b as Record<string,number>)>BOX)) return {ok:false,reason:'储存层无效'};
       if(!isObj(t.slots) || typeof t.capacity!=='number' || t.capacity<1 || (t.stacked!==undefined && (typeof t.stacked!=='number' || !Number.isInteger(t.stacked)||t.stacked<0))) return {ok:false,reason:'储存箱数据无效：'+k};
     }
-    if (type === 'miner' || type === 'pump' || type === 'smelter' || type === 'assembler' || type === 'lab' || type === 'ejector') {
+    if (type==='exchange'||type==='launchpad'||type === 'well'||type==='refinery'||type==='chemical'||type==='separator'||type === 'miner' || type === 'pump' || type === 'smelter' || type === 'assembler' || type === 'lab' || type === 'ejector') {
       if (typeof t.progress !== 'number' || !Number.isFinite(t.progress) || t.progress < 0 || t.progress > 1000) return { ok: false, reason: '机器进度无效：' + k };
       if (!isObj(t.inbuf) || !isObj(t.outbuf)) return { ok: false, reason: '机器缓冲无效：' + k };
       if (t.recipe !== null && t.recipe !== undefined && typeof t.recipe !== 'string') return { ok: false, reason: '机器配方无效：' + k };
     }
   }
+  if(!validFreight(g as unknown as GameState))return {ok:false,reason:'物流塔或在途货物数据无效'};
   if (g.sorters !== undefined) {
     if (!Array.isArray(g.sorters)) return {ok:false,reason:'分拣器数据无效'};
     for (const f of g.sorters) {
       if (!isObj(f) || typeof f.from!=='string' || typeof f.to!=='string' || f.from===f.to ||
         !Object.hasOwn(g.tiles,f.from) || !Object.hasOwn(g.tiles,f.to)) return {ok:false,reason:'分拣器端点无效'};
       if(f.tier!==undefined&&![1,2,3].includes(f.tier as number)) return {ok:false,reason:'分拣器等级无效'};
+      if(f.filter!==undefined&&(typeof f.filter!=='string'||!Object.hasOwn(ITEMS,f.filter)))return {ok:false,reason:'分拣器筛选无效'};
+      if(f.outlet!==undefined&&f.outlet!==0&&f.outlet!==1)return {ok:false,reason:'分拣器出口无效'};
       const c=f.cargo;
       if(c!==undefined && (!isObj(c)||typeof c.id!=='string'||!Object.hasOwn(ITEMS,c.id)||
         (c.pickup!==undefined && (typeof c.pickup!=='number'||!Number.isFinite(c.pickup)||c.pickup<0||c.pickup>1))||

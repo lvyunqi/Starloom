@@ -5,7 +5,7 @@ export type Point={x:number;y:number};
 export const wrap=(x:number)=>(x+MAP_W)%MAP_W;
 export const offset=(a:number,b:number)=>wrap(b-a+MAP_W/2)-MAP_W/2;
 export const address=(p:Point)=>p.x+','+p.y;
-export const radius=(type:BuildingId)=>type==='assembler'?2:['smelter','lab','depot','storage','ejector'].includes(type)?1:0;
+export const radius=(type:BuildingId)=>type==='assembler'?2:['smelter','refinery','chemical','separator','exchange','launchpad','lab','tower','relay','storage','ejector'].includes(type)?1:0;
 
 export const span=(type:BuildingId)=>type==='assembler'?4:type==='smelter'||type==='storage'?2:radius(type)?3:1;
 export function overlaps(a:Point,size:number,b:Point,other:number,rings?:Rings) {
@@ -109,7 +109,7 @@ export function expandWorld(s:GameState,view?:{bx?:number;by?:number},fresh=fals
     if(t.type==='belt' && t.bridge) t.bridge.x=t.x;
     t.y+=LAT_SHIFT;
     if(t.type==='belt' && t.bridge) t.bridge.y=t.y;
-    if(fresh && t.type==='depot') t.wide=true;
+    if(fresh && t.type==='storage'){t.wide=true;t.size=2;}
     tiles[address(t)]=t;
     remap.set(old,address(t));
   }

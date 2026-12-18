@@ -8,10 +8,10 @@ export function factoryGuide(s: GameState): string | null {
   const machines = Object.values(s.tiles).filter((t): t is MachineTile => 'inbuf' in t);
   const hasOre = (id: ItemId) => machines.some(t => t.type === 'miner' && harvest(getMap(s),t).ore === id);
   const hasRecipe = (id: string) => machines.some(t => t.recipe === id);
-  if (m?.circuit) return '首块电路板已完成 · 将装配机接到货栈';
+  if (m?.circuit) return '首块电路板已完成 · 将装配机接到储存箱';
   if (machines.length && !powerStats(s).supply) return '建一台风机，为产线供电';
   if (!m?.ironStored && (m || !s.done.includes('assembly'))) {
-    if (m?.iron) return '首块铁锭已完成 · 用分拣器从熔炉出料，送入货栈';
+    if (m?.iron) return '首块铁锭已完成 · 用分拣器从熔炉出料，送入储存箱';
     if (!hasOre('iron_ore')) return '在铁矿边缘建采矿机，扇区向内、出口向外';
     if (!hasRecipe('smelt_iron')) return '从采矿机出口向外铺带，在带旁建铁锭熔炉';
     return '首块铁锭 · 分拣器从铁矿带拖向熔炉';

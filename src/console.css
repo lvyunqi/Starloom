@@ -61,7 +61,24 @@
 }
 .survey-info {overflow:auto;touch-action:pan-y;padding:12px 14px;border-left:1px solid var(--brass);background:linear-gradient(120deg,#172230f5,#050b13fd);font-variant-numeric:tabular-nums}
 .system-select {display:flex;gap:8px}
-.system-select select,.formula-search {font:inherit;background:#0a111e;color:#f9ddb2;border:1px solid #deb57c75;padding:8px;min-width:0;width:100%;color-scheme:dark}
+.traffic {font-variant-numeric:tabular-nums}
+.traffic :is(select,input:not([type=checkbox]),.sheet-body button){font:inherit;font-size:13px;color:#ffe1ae;background:#0c1a29;border:1px solid #b3c9de44;padding:5px 8px;min-height:34px;border-radius:3px;min-width:0;touch-action:manipulation}
+.traffic select,.traffic input[type=number]{width:100%;user-select:text;color-scheme:dark}
+.traffic .energy-readout,.bay-head,.hangar>div,.port-filter,.mining{display:flex;align-items:center;gap:6px;font-size:13px}
+.traffic .energy-readout,.port-filter{justify-content:space-between;padding:8px 0}
+.traffic .port-filter select{width:60%}
+.traffic strong,.traffic .flight-info {color:#88e4ff}
+.hangar,.bay-edit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.hangar>div,.bay {background:#132333;border:1px solid #86cbe42a;padding:8px}
+.hangar span,.bay-head span{flex:1}
+.hangar small {display:block;color:#b4c8db;font-size:11px}
+.bay {margin-bottom:8px;border-left:2px solid #ecc58c}
+.bay-head{flex-wrap:wrap}
+.bay-edit{grid-template-columns:repeat(auto-fit,minmax(84px,1fr));font-size:12px;color:#adc4d3;margin-top:8px}
+.bay-edit :is(select,input),.mining {margin-top:5px}
+@media(max-width:530px){.hangar{grid-template-columns:1fr}.bay-head span {min-width:40%}}
+.planner-select {display:flex;gap:10px}
+.planner-select select,.system-select select,.formula-search {font:inherit;background:#0a111e;color:#f9ddb2;border:1px solid #deb57c75;padding:8px;min-width:0;width:100%;color-scheme:dark}
 #ui .system-select button {width:38px}
 .atlas .planet-row .orb {width:14px;height:14px}
 #ui .atlas .planet-row button {padding:4px;gap:3px}
@@ -97,6 +114,14 @@
 .formula[open] {background:#142330}
 .formula-search {position:sticky;top:0;user-select:text;z-index:1}
 .formula[hidden] {display:none}
+.rate-sheet {border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.rate-sheet summary {color:#ecc58c;font-size:13px;cursor:pointer;padding:10px 0}
+.rate-sheet table {border-collapse:collapse;width:100%;font-size:12px;text-align:right;color:#b3dfed}
+.rate-sheet th {text-align:right;font-weight:500;color:#e1ba82}
+.rate-sheet td,.rate-sheet th {padding:5px;border-bottom:1px solid #83b5db24}
+.process-grade {padding:8px 12px;border-left:2px solid #79c8d7;background:#071620;margin:6px 0;font-variant-numeric:tabular-nums}
+.process-grade strong {margin-right:14px}
+.process-grade small {font-size:12px}
 @media(max-height:500px){
  #ui #guide {top:calc(var(--sat) + 45px)}
  #ui #speed {top:calc(var(--sat) + 46px)}

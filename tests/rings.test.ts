@@ -63,7 +63,7 @@ it('preserves ore totals and old extraction addresses through a reload',()=>{
     expect(m.patches).toHaveLength(deposits(seed).length);
     expect(m.patches.every(p=>p.x%pitch(p.y,rings)===0)).toBe(true);
     const [key,source]=Object.entries(m.sourceSites!)[0];
-    const cell={x:+key%MAP_W,y:Math.floor(+key/MAP_W)};
+    const cell={type:m.res[+key]==='oil'?'well':'miner',x:+key%MAP_W,y:Math.floor(+key/MAP_W)};
     expect(extract(s,m,cell,m.res[+key]!)).toBe(true);
     expect(s.geology!.spent[source]).toBe(1);
     const copy=getMap(loadFromJSON(serialize(s)).state!);

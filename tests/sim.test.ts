@@ -9,27 +9,27 @@ import { BELT_GAP, BUILDINGS, MAP_W, SAIL_GOAL, START_INV } from '../src/game/da
 import type { BeltTile } from '../src/game/types.js';
 
 describe('simulation', () => {
-  it('new game starts with a depot and supplies', () => {
+  it('new game starts with storage and supplies', () => {
     const s = newGame();
-    expect(s.tiles['24,18']?.type).toBe('depot');
+    expect(s.tiles['24,18']?.type).toBe('storage');
     expect(s.inv.iron_ingot).toBe(START_INV.iron_ingot);
     expect(getMap(s).W).toBe(MAP_W);
     expect(unlocked(s).buildings.has('assembler')).toBe(false);
     expect(unlocked(s).recipes.has('smelt_steel')).toBe(true);
   });
 
-  it('belt line: miner -> smelter -> depot produces ingots into inventory', () => {
+  it('belt line: miner -> smelter -> storage receives ingots without auto-looting', () => {
     const s = newGame();
     expect(place(s, 'wind', 25, 18).ok).toBe(true);
     expect(place(s, 'miner', 17, 20).ok).toBe(true);
     expect(place(s, 'belt', 18, 20, { dir: 1 }).ok).toBe(true);
     expect(place(s, 'belt', 19, 20, { dir: 1 }).ok).toBe(true);
     expect(place(s, 'smelter', 20, 20, { recipe: 'smelt_iron' }).ok).toBe(true);
-    for (const [x, y, dir] of [[20, 21, 1], [21, 21, 1], [22, 21, 1], [23, 21, 1], [24, 21, 0], [24, 20, 0], [24, 19, 0]] as const) {
+    for (const [x, y, dir] of [[20, 21, 1], [21, 21, 1], [22, 21, 1], [23, 21, 1], [24, 21, 0], [24, 20, 0]] as const) {
       const result = place(s, 'belt', x, y, { dir });
       expect(result.ok, result.reason ?? `belt ${x},${y}`).toBe(true);
     }
-    for(const [a,b] of [['19,20','20,20'],['20,20','20,21'],['24,19','24,18']]) expect(installSorter(s,a,b).ok).toBe(true);
+    for(const [a,b] of [['19,20','20,20'],['20,20','20,21']]) expect(installSorter(s,a,b).ok).toBe(true);
     const initialIron = s.inv.iron_ingot ?? 0;
     const initialDelivered = s.stats.delivered;
     let sawBelt = false;
@@ -48,7 +48,9 @@ describe('simulation', () => {
     expect(sawBelt, 'belt should carry items').toBe(true);
     expect(sawSmelterWork, 'smelter should work').toBe(true);
     expect(s.stats.delivered).toBeGreaterThan(initialDelivered);
-    expect(s.inv.iron_ingot ?? 0).toBeGreaterThan(initialIron);
+    expect(s.inv.iron_ingot).toBe(initialIron);
+    const store=s.tiles['24,18'];
+    expect(store.type==='storage'&&store.slots.iron_ingot).toBeGreaterThan(0);
     expect(powerStats(s)).toEqual({ supply: 300, demand: 300, eff: 1 });
   });
 
@@ -73,7 +75,7 @@ describe('simulation', () => {
     expect(place(s, 'wind', 25, 18).ok).toBe(true);
     expect(place(s, 'miner', 17, 20).ok).toBe(true);
     expect(place(s, 'smelter', 18, 20, { recipe: 'smelt_iron' }).ok).toBe(true);
-    expect(place(s, 'depot', 19, 20).ok).toBe(true);
+    expect(place(s, 'belt', 19, 20).ok).toBe(true);
     advance(s,3);
     expect(s.stats.delivered).toBe(0);
     expect(installSorter(s,'17,20','18,20').ok).toBe(false);
@@ -85,7 +87,9 @@ describe('simulation', () => {
     expect(installSorter(s,'18,20','19,20').ok).toBe(true);
     const ironAfterPlacements = s.inv.iron_ingot ?? 0;
     advance(s, 12, 0.05);
-    expect(s.inv.iron_ingot ?? 0).toBeGreaterThan(ironAfterPlacements);
+    expect(s.inv.iron_ingot).toBe(ironAfterPlacements);
+    const belt=s.tiles['19,20'];
+    expect(belt.type==='belt'&&belt.items[0]?.id).toBe('iron_ingot');
   });
 
   it('removal refunds cost and inventory contents', () => {
