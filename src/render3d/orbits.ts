@@ -6,6 +6,25 @@ import {worldSurface} from './launchShaders';
 import {orbitPhase,sunDirection,spinAngle,axialTilt} from '../game/astronomy';
 import type {StarSystem} from '../game/galaxy';
 
+// Schematic radii for the atlas only. Rank keeps close orbits apart, while
+// log distance preserves the relative variation between seeded systems.
+export function atlasLayout(system:StarSystem) {
+  const au=(p:PlanetSeed)=>p.orbitAU??p.orbit;
+  const sorted=[...system.planets].sort((a,b)=>au(a)-au(b));
+  const starRadius=T.MathUtils.clamp(.043*Math.pow(system.starRadius??1,.14),.037,.054);
+  const inner=starRadius+.061;
+  const bodies=system.planets.map(p=>{
+    const rank=sorted.indexOf(p)/Math.max(1,sorted.length-1);
+    const span=Math.log(au(sorted[sorted.length-1])/au(sorted[0]));
+    const relative=span>0?Math.log(au(p)/au(sorted[0]))/span:rank;
+    return {
+      orbit:T.MathUtils.lerp(inner,.33,.75*rank+.25*relative),
+      radius:T.MathUtils.clamp(.0095*Math.pow(p.radius,.32),.008,.019)
+    };
+  });
+  return {starRadius,bodies};
+}
+
 export function orbitAt(planet:PlanetSeed, seconds:number, out:T.Vector3, system?:StarSystem) {
   const au=planet.orbitAU??planet.orbit,angle=orbitPhase(planet,seconds,system);
   return out.set(Math.cos(angle),0,Math.sin(angle)).multiplyScalar(au);

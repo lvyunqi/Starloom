@@ -1,6 +1,6 @@
 import {upgradeTech} from './game/data';
 import {explored} from './game/expedition';
-import {researchView,patchResearch} from './technology';
+import {bindResearch,researchView,patchResearch} from './technology';
 import {industryPanel,fuelPanel,survey} from './survey';
 import { Quaternion, Vector3 } from 'three';
 // DOM UI layer: HUD, build bar, inspector, tech tree, inventory, save panel, help, toasts.
@@ -752,8 +752,7 @@ export class UI {
     else if (p === 'tech') {
       this.techSelected=state.active?.id??TECHS.find(t=>canResearch(state,t.id).ok)?.id??TECHS[0].id;
       this.modal.innerHTML=researchView();
-      const rail=this.modal.querySelector<HTMLElement>('.lab-scroll')!;
-      rail.onwheel=e=>{if(!e.deltaX&&rail.scrollHeight<=rail.clientHeight){rail.scrollLeft+=e.deltaY;e.preventDefault();}};
+      bindResearch(this.modal);
       patchResearch(this.modal,state,this.techSelected,true);
       return;
     }

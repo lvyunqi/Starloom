@@ -120,7 +120,7 @@ export const worldSurface = noise + `
 export const stellarLight = solarLight + `
   varying vec2 pos;
   uniform vec3 tint;
-  uniform float time, phase, hole, radio, home, visibility;
+  uniform float time, phase, hole, radio, home, visibility, detail;
   void main() {
     float t = time+phase;
     float r = length(pos);
@@ -138,6 +138,16 @@ export const stellarLight = solarLight + `
     if (radio>.5) {
       float axis = abs(pos.x+.28*pos.y);
       color += tint*exp(-axis*52.-r*2.8)*(.75+.45*sin(t*4.));
+    }
+    // A stellar close-up needs a finite corona instead of the bright point
+    // flare used for distant markers. Leave the title scene untouched.
+    if (detail>0. && hole<.5) {
+      float grain=noise2(pos*112.+t*.12)*.58+noise2(pos*334.-t*.24)*.42;
+      float limb=smoothstep(.075,.098,r);
+      vec3 disc=mix(tint,vec3(1.,.73,.31),home)*(.79+.42*grain-.24*limb);
+      disc+=vec3(.24,.24,.18)*pow(grain,2.);
+      vec3 glow=color*.69*exp(-max(0.,r-.097)*19.);
+      color=mix(color,mix(disc,glow,smoothstep(.092,.099,r)),detail);
     }
     float edge=1.-smoothstep(1.12,1.58,r);
     float alpha=edge*visibility;

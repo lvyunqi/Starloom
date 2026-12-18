@@ -52,7 +52,13 @@
 .atlas header h1 {font-size:18px;margin:0 auto 0 0}
 .atlas header button {min-height:36px}
 .atlas .survey-info {grid-area:2 / 2}
-.start-settings .survey-info {position:absolute;right:4vw;top:10%;width:min(325px,90vw);max-height:78%;z-index:5}
+.start-settings .survey-info {grid-area:2 / 2;width:100%;min-height:0}
+.world-setup.start-settings:has(.survey-info) {grid-template-columns:minmax(0,1fr) clamp(240px,33%,360px)}
+.world-setup.start-settings :is(header,.world-fields,footer) {grid-column:1 / -1}
+@media(max-width:560px){
+  .world-setup.start-settings:has(.survey-info) {grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) minmax(0,26%) auto auto}
+  .start-settings .survey-info {grid-area:3 / 1}
+}
 .survey-info {overflow:auto;touch-action:pan-y;padding:12px 14px;border-left:1px solid var(--brass);background:linear-gradient(120deg,#172230f5,#050b13fd);font-variant-numeric:tabular-nums}
 .system-select {display:flex;gap:8px}
 .system-select select,.formula-search {font:inherit;background:#0a111e;color:#f9ddb2;border:1px solid #deb57c75;padding:8px;min-width:0;width:100%;color-scheme:dark}

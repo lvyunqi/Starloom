@@ -11,13 +11,17 @@ import {worldSurface} from '../src/render3d/launchShaders';
 describe('research branches and surface terminator',()=>{
   it('lays out forty research nodes without collisions and keeps prerequisites earlier',()=>{
     expect(TECHS).toHaveLength(40);
+    const rows=Array.from(new Set(Array.from(positions.values(),p=>p.y))).sort((a,b)=>a-b);
+    expect(rows.length).toBeGreaterThanOrEqual(5);
+    for(let i=1;i<rows.length;i++)expect(rows[i]-rows[i-1]).toBeGreaterThanOrEqual(120);
     for(let i=0;i<TECHS.length;i++){
       const pos=positions.get(TECHS[i].id)!;
-      expect(pos).toBeDefined();
+      expect(pos.group).toBeGreaterThanOrEqual(0);
+      for(const id of TECH_REQUIRES[TECHS[i].id])expect(positions.get(id)!.x+130).toBeLessThan(pos.x);
       expect(TECH_REQUIRES[TECHS[i].id].every(id=>TECHS.slice(0,i).some(t=>t.id===id)),TECHS[i].id).toBe(true);
       for(const other of TECHS.slice(i+1)){
         const q=positions.get(other.id)!;
-        expect(q,[TECHS[i].id,other.id].join(' / ')).not.toEqual(pos);
+        expect(Math.abs(q.x-pos.x)>=130||Math.abs(q.y-pos.y)>=58,[TECHS[i].id,other.id].join(' / ')).toBe(true);
       }
     }
   });
