@@ -1,159 +1,151 @@
-# 星茧 Starloom · 架构设计 v3（3D · Web + App）
+# 星茧 Starloom · 架构说明（1.24）
 
-> 原创的「戴森球计划式」自动化工厂游戏。玩法类型参考，不使用其名称、美术与素材。
-> 仓库：https://github.com/lvyunqi/Starloom （public，空库；gh 已登录 lvyunqi）
+> 玩法灵感来自《戴森球计划》，非官方项目。代码主要由 AI 生成，仅供学习参考。
 
-## 0. 一句话
+## 0. 概览
 
-**一套 TypeScript 源码（Three.js / WebGL2 + Vite），两个壳：**
-- **Web**：PWA，GitHub Pages 自动部署 → `https://lvyunqi.github.io/Starloom/`，手机浏览器打开即玩、可安装到主屏幕、离线可玩；
-- **App**：同一份产物用 **Capacitor** 包进 Android 原生 WebView，GitHub Actions 构建 APK。
+一套 TypeScript 源码，两个发布外壳：
 
-**3D 方案：星球是真球体。** 一颗低多边形星球 + 轨道相机 + 贴地建造的工厂；建筑、传送带、矿机都在球面上，相机可以 360° 绕行。**模拟层仍是逻辑网格**（经纬度格），3D 只是它的球面投影——保持模拟可单测、可离线跑数万 tick。
+- **Web**：Vite 构建的 PWA，部署在 GitHub Pages（`https://lvyunqi.github.io/Starloom/`），可安装、可离线。
+- **Android**：同一份 `dist/web` 由 Capacitor 6 包进原生 WebView，由 GitHub Actions 构建、签名并发布。
+
+3D 世界是一颗真实的球体；模拟层仍跑在逻辑经纬网格上，与渲染解耦。`src/game/` 和 `src/geo/` 不引入 Three.js，也不碰 DOM，可以在 Node 里直接测试；`src/render3d/` 只读游戏状态并绘制。
 
 ## 1. 技术栈
 
-| 层 | 选型 | 理由 |
-|---|---|---|
-| 语言 | TypeScript（strict） | 存档、状态、几何计算多，类型护栏必要 |
-| 构建 | Vite（`base: './'`） | 产物可放 Pages 子路径，也可直接进 Capacitor WebView |
-| 3D | **Three.js**（WebGL2，tree-shaking 按需 import） | 移动端 WebView 兼容最稳；不引 Unity/Godot（几 GB、无真机调试） |
-| UI | 原生 TS + DOM/CSS 覆盖层 | 文本按钮原生可访问性最好，3D 画布之上叠 HTML |
-| 离线 | `vite-plugin-pwa`（Workbox） | 预缓存 app shell、manifest、图标，可安装 |
-| 原生壳 | `@capacitor/core` `android` `cli` + `preferences` `filesystem` `share` `app` `status-bar` | 同一 dist；Preferences → SharedPreferences |
-| 测试 | Vitest（模拟 + 球面几何）+ Playwright（手机视口 E2E，含 WebGL 截图） | 几何映射、拾取都可纯函数单测 |
+| 层 | 选型 |
+| --- | --- |
+| 语言 | TypeScript（strict） |
+| 构建 | Vite 5（`base: './'`），产物输出到 `dist/web` |
+| 3D | Three.js r170（WebGL2） |
+| UI | 原生 TS 拼接 DOM，CSS 覆盖层叠在 canvas 上 |
+| 离线 | vite-plugin-pwa（Workbox generateSW） |
+| 原生 | Capacitor 6：`core` `android` `cli` `app` `preferences` `filesystem` `share` `status-bar`，以及自定义插件 `StarloomUpdate` |
+| 测试 | Vitest（Node 环境，`tests/**/*.test.ts`）+ playwright-core 横屏 E2E |
+| 配平 | `scripts/balance.ts` 从游戏数据重算 `docs/industry-balance.md` |
 
-## 2. 3D 世界与坐标
+## 2. 世界与坐标
 
-### 2.1 星球与网格
+### 2.1 球面网格
 
-- 球半径 R = 100 单位，球心在原点，Y 轴朝北极。
-- **经纬度网格**：44 列（经度，0..360°，首尾相接）× 34 行（纬度，取 ±48° 的一条热带，约 3°/行）。
-  - 列方向环绕：x = 0 与 x = 43 相邻（传送带和矿脉在经线处自然接上）。
-  - 行方向不环绕（两端是极区，不建造）。极区之外的球体继续渲染成海洋/极地纹理，让星球是完整的球。
-  - 格中心方向：`dir(x,y) = (cosLat·cosLon, sinLat, cosLat·sinLon)`；中心点 = dir·R。
-  - 每格局部坐标系：up = dir（法线），east = normalize(cross(northPole, dir))，north = cross(dir, east)。建筑的本地 +Y 对齐 up，+Z 对齐「南」或东——统一由 `tileQuaternion(x,y)` 给出。
-- **模拟仍是 (x,y) 网格**：`DIRS` 表示 +x（东）、+y（南），邻接函数 `neighbor(x,y,d)` 负责经度环绕。地图生成、传送带、配方、电力、科技与 v2 相同——这部分可以直接迁移已有 JS。
-- **格子的 3D 外观**：每个格是球面四边形（细分 2×2 防球面折角），按地形/矿脉着色；整张地表合并成一个静态 BufferGeometry（约 1.2 万三角面，1 次 draw call）。矿脉颜色：铁蓝灰、铜橙、煤深灰、石米灰。
-- 可选地形起伏：在每格中心沿法线抬一个小台地（矿脉略高）——用位移实现，不影响拾取（拾取用解析球面）。
+- 球心在原点，Y 轴朝北极，半径 `SPHERE_RADIUS = 640`。
+- 逻辑地图固定 `MAP_W = 320`、`MAP_H = 160`，覆盖整颗星球（`LAT_SPAN_DEG = 180`），每格约 1.125° × 1.125°。
+- 经度方向首尾相接，`x = 319` 与 `x = 0` 相邻；`DIRS` 依次为北、东、南、西。
+- 两极使用分段收束的环形网格（`src/game/rings.ts`）：越靠极点，每圈可用列越少，`pitch(y)` 按行返回列距，最靠近极点处为 64（每 64 列取一列），向赤道逐级降到 1。南北各最多 38 圈（`polarRows`），旧存档通过 `initRings` 保留已占用的行。
+- 建筑占格不由网格环绕偏移计算，统一走 `src/game/layout.ts`：`owner`、`overlaps`、`blocked`、`footprint`、`snapColumn`。
 
-### 2.2 拾取（不用逐网格 raycast）
+### 2.2 几何与拾取
 
-- 指针 → NDC → 相机 Ray → **解析求交球面**（|origin + t·dir| = R）→ 命中点 → `atan2`/`asin` → 经纬度 → (x,y)。
-- 落点不在网格带内（极区/超出）→ 返回 null。
-- 优点：O(1)、不依赖渲染的 InstancedMesh 矩阵；空格子也能准确点中；拖动铺传送带时逐帧取 tile 序列（去重、相邻校验）。
-- 反投影用于开发调试（把 tile 中心投到屏幕画调试点）。
+- `src/geo/sphere.ts` 是纯函数：`tileDir` 把 (x, y) 转成单位方向；`tileBasis` 给出 `up/east/south/north` 局地坐标；`tileQuat` 生成格子的朝向四元数；`tilePoint` 带高度偏移。
+- 拾取不做逐格 raycast：相机射线与半径 640 的球面解析求交（`raySpherePick`），再转回经纬度格。
+- 渲染层把 x 镜像（`stage.ts` 的 `SX`），让「东」显示在屏幕右侧；数学函数本身不镜像。
 
-### 2.3 场景组成
+## 3. 模拟层 `src/game/`
 
-| 层 | 内容 | 性能手段 |
-|---|---|---|
-| 星空 | 2000 颗星的 `THREE.Points` + 背景色 | 静态 |
-| 光照 | 方向光（恒星）+ 半球环境光；`MeshLambertMaterial` 为主 | 不开实时阴影；建筑底部用贴地的暗色圆盘做 blob 假阴影 |
-| 星球 | 地表合并网格（顶点色）+ 大气层（背面 fresnel 球壳，additive 混合） | 静态，1–2 draw call |
-| 建筑 | **每种一个 `InstancedMesh`**（低多边形程序化几何：矿机/熔炉/装配机/研究站/风机/光伏/货栈/弹射器） | 每种 1 draw call；风机叶片/压缩机用极便宜的 per-frame 矩阵更新；工作状态的发光用 per-instance color |
-| 传送带 | 每格一个贴球面的短段（实例化），箭头纹理由几何或顶点色表达方向 | 1 draw call |
-| 物品 | 在带上的物品用 `InstancedMesh` 小方块/八面体，位置 = 相邻格中心间球面 slerp → 贴地；颜色按物品 | 1 draw call，上限几千 |
-| 特效 | 熔炉火花、弹射器拖尾、戴森球光环；选中环 & 放置幽灵 | 简单粒子 Points / 单网格 shader |
+纯 TypeScript，无 Three.js、无 DOM。
 
-### 2.4 相机
+| 文件 | 职责 |
+| --- | --- |
+| `types.ts` | `GameState`、各类地块、物品/配方/科技定义、运输与工程状态 |
+| `data.ts` | 常量、建筑与科技定义、飞行档位、步行速度、随身配方；物品和自动配方从 `resources/catalog.json` 读入 |
+| `sim.ts` | 新游戏、解锁、放置/拆除、配方切换、电力统计、研究、`tick(state, dt)` |
+| `rates.ts` | 固定步长 `STEP = 1/30`，设备产能、功耗与物流速率的换算 |
+| `galaxy.ts` / `astronomy.ts` | 按种子生成星系（5/8/12 个星系，多种恒星与行星类型）及行星轨道、自转、日照、风力 |
+| `mapgen.ts` / `deposits.ts` / `mineralFields.ts` / `coast.ts` | 地形、有限矿藏、矿田连通区域、水岸判定 |
+| `mining.ts` / `production.ts` / `industry.ts` | 采矿扇区、生产诊断与统计、工业阶段与配方分级 |
+| `logistics.ts` | 传送带、分拣器、货栈、直连与桥接 |
+| `freight.ts` / `expedition.ts` | 物流塔货仓与航线、外站部署、机甲燃料与飞行、火箭发射 |
+| `energy.ts` / `liquids.ts` | 蓄电池交换站、流体处理 |
+| `construction.ts` / `stroke.ts` / `relocate.ts` | 批量建造与预览、拖铺笔画、整体搬迁 |
+| `inventory.ts` / `walking.ts` / `dyson.ts` / `guide.ts` / `balance.ts` | 背包与制造队列、地表行走、星茧进度、引导、配平汇总 |
 
-- `OrbitCamera`：围绕球心；单指拖动 = 绕 Y 与俯仰旋转（俯仰限制 -80°..80°），双指捏合 = 距离（1.6R .. 5R），带阻尼惯性；双指同向移动也平移屏幕。
-- 相机用球坐标 (θ 经度, φ 纬度, dist) 维护，自己算 lookAt；双击 = 让所选格/已有建筑居中（缓动）。
-- 视野：建筑要有可读高度（格宽约 14 单位 → 放工具/镜头时调整 R 与建筑尺度）。
-- 切换「恒星视图」：另一个 scene —— 发光恒星 + 由太阳帆组成的轨道环/戴森壳，随 `state.dyson.sails` 增长；完成时 100 枚点亮球壳。再切换回星球。
+### 3.1 关键常量（1.24）
 
-### 2.5 触摸与建造交互（3D）
+- 物品 81 种、自动配方 75 条、建筑 22 种、科技 48 项、随身配方 12 条；工业配方分属化工、精密、聚变、曲率、轨道五个阶段，并受 I / II / III 级设备限制。
+- 地图 320×160；星茧目标 `SAIL_GOAL = 100` 枚太阳帆，外层 40 枚火箭、每枚 6 块集光板（共 240 块）。
+- 传送带 1.5 格/秒，格内最小间距 0.28 格；机器输入缓冲 24、输出缓冲 16；弹射器容量 40。
+- 背包 40 格、每格 100 件；储存箱每层 24 格，最多 8 层。
+- 飞行四档：基础巡航 22 m/s / 120 MJ，矢量加速 34 m/s / 150 MJ，离子推进 56 m/s / 200 MJ，光帆翼 84 m/s / 280 MJ；步行速度 19 m/s，可研究到 28 m/s。
+- 物流塔：星系塔 3 仓 × 3000、运输机 25、火箭 6、储能 300 MJ；星际塔 5 仓 × 10000、运输机 50、火箭 12、储能 1200 MJ。
 
-- **单指拖动** = 旋转相机；**双指** = 缩放；**轻点** = 拾取格子（选中建筑或空地）。
-- 建造模式：点建筑按钮 → 每帧对指针处球面拾取，在格上画幽灵（绿/红可放置，原因 toast）。传送带：按住并拖动 → 依次放置，自动定方向；松手结束。
-- 传送带方向：放置时用拖动方向在格局部坐标系的 east/south 主轴分量决定 dir。
-- 选中：在球面画高亮环 + 底部检查面板（配方切换、进度、缓冲、收集、拆除）。
-- 返回键（Android）→ 退出建造模式 / 关闭弹窗 / 最小化。
+### 3.2 主循环
 
-## 3. 模块结构
+`main.ts` 用 `requestAnimationFrame` 驱动画面，模拟以固定步长推进：每帧累加时间，按 `while (acc >= STEP && n < 5)` 调 `tick`，最多补 5 步，积压超过 4 步就清零。`visibilitychange`、`pagehide`、`beforeunload` 以及 Capacitor 切到后台时会立即保存并重置计时，恢复后从零累加，不会一次补很多帧。
 
-```
-Starloom/
-  src/
-    game/          data.ts  types.ts  mapgen.ts  sim.ts  actions.ts       ← 纯 TS，无 DOM、无 three
-    geo/           sphere.ts（dir↔tile、quat、ray-sphere pick）  cameraPath.ts
-    render3d/      stage.ts（renderer/scene/lights/循环）  terrain.ts  buildings.ts（程序化几何+InstancedMesh）
-                   belts.ts  items.ts  effects.ts  orbitCamera.ts  ghost.ts  dysonScene.ts
-    input/         gestures.ts（Pointer Events 抽象：tap/drag/pinch）  picking.ts
-    ui/            hud  buildbar  inspector  tech  inventory  savepanel  tutorial  modal
-    platform/      storage.ts（StorageAdapter）  native.ts  web.ts  appstate.ts
-    save/          envelope.ts  validate.ts  migrate.ts  service.ts
-    app/           controller.ts（输入→动作→状态→事件）  loop.ts
-    main.ts
-    styles.css
-  tests/           sim.test.ts  geo.test.ts  save.test.ts  e2e/*.spec.ts
-  android/         Capacitor Gradle 工程
-  .github/workflows/ ci.yml · deploy-web.yml · build-android.yml
-```
+## 4. 渲染层 `src/render3d/`
 
-**不变量**：`game/` 与 `geo/` 不 import three、不碰 DOM —— 纯函数，Node 可测；`render3d/` 只读状态，改状态只能经由 `controller.dispatch(action)`。
+| 文件 | 内容 |
+| --- | --- |
+| `stage.ts` | `Stage` 与 `BotCamera`：场景、相机、星球、云层、建筑与货物实例、机器人、后期；对外提供 `sync`、`setBot`、`updateBot`、`setFlying`、`setGhost`、`setSelected` 等 |
+| `geoKit.ts` / `animKit.ts` | 程序化建筑几何与动画部件，用 `mergeGeometries` 合并 |
+| `beltKit.ts` | 传送带甲板、护栏与流动箭头贴图 |
+| `robot.ts` | 工程机器人的建模与姿态 |
+| `oreKit.ts` / `oreLod.ts` / `oreMarkers.ts` | 矿簇模型、远近 LOD 与动态环标记 |
+| `biome.ts` | 生物群系、植被与地表细节 |
+| `planning.ts` | 建造预览、幽灵蓝图、端口提示与拆除预览 |
+| `launch.ts` / `launchShaders.ts` | 发射特效与恒星视图 `StellarScene`（太阳帆壳层、集光板） |
+| `fleet.ts` / `orbits.ts` | 运输载具与星球轨道 |
 
-## 4. 存档（同 v2，已按双端定稿）
+渲染要点：
 
-```ts
-interface StorageAdapter { read(key: string): Promise<string | null>; write(key: string, value: string): Promise<void>; remove(key: string): Promise<void>; }
-```
+- 建筑、传送带、货物、矿簇、植被、粒子等大量使用 `THREE.InstancedMesh`。
+- 画质：`setPixelRatio(min(devicePixelRatio, 2))`；后处理用 `EffectComposer` + `UnrealBloomPass`；连续两次采样帧率低于 22 时切到低画质并把像素比降到 1。
+- 光照：半球天光 + 恒星方向光 + 冷色补光；星球贴图通过 `textureUrl()` 从资源包或 `./textures/` 读取 `planet_albedo` 与 `clouds`。
+- `Stage.mode` 在 `planet` 与 `dyson` 间切换，后者交给 `StellarScene` 绘制。
 
-| 平台 | 实现 | 位置 |
-|---|---|---|
-| Web / PWA | localStorage（异步包装） | 浏览器本地；启动时调 `navigator.storage.persist()` |
-| Android App | `@capacitor/preferences` | 原生 SharedPreferences |
+## 5. 界面与输入
 
-- **自动存档**：有改动才标脏；3 s 防抖 + 10 s 兜底；`visibilitychange→hidden`、`pagehide`、Capacitor `appStateChange→paused` 立即存。
-- **双槽防坏档**：主槽 + 上一份完整快照；读档先校验，坏档自动回退备份并提示。
-- **信封格式**：`{format:"starloom-save", version, savedAt, game:{seed,time,inv,tiles,done,active,dyson,stats,flags,view:{yaw,pitch,zoom}} }`。只存必要数据：不存地图（seed 重建）、不存事件/派生数据。相机视角放 `view` 方便回到原位。
-- **校验 & 迁移**：`validate.ts` 逐字段类型/有限值/坐标范围检查；`migrate.ts` 有 v1→v2 迁移链；导入失败不改现状。
-- **Web 导入/导出**：设置 →「存档」。导出：Blob 下载 `starloom-YYYYMMDD-HHmm.starloom.json`，另有「复制文本」兜底；导入：file input / 拖放 / 粘贴 → 校验 + 迁移 → 摘要确认（种子、时长、建筑数、戴森球进度、时间）→ 应用前先把当前进度写入备份。失败提示具体原因。
-- **App 导入/导出**：`@capacitor/share` 或 `@capacitor/filesystem`（Documents 目录），导入用文件选择；同时保留文本粘贴。
-- 首版存档大小估算 100–400 KB，localStorage 够用；设置（音效/震动/画质）单存 `starloom.settings`。
+- `ui.ts`：HUD、建造坞、检查面板、科技、背包、存档、帮助、胜利面板等，面板集合为 `station / atlas / industry / fuel / stats / tech / inv / menu / save / help / victory / bag`。
+- 拆分出的面板模块：`character.ts`（机甲燃料与速率舱）、`towerPanel.ts`（物流塔）、`survey.ts`（星图/工业配平）、`technology.ts`（科技树）、`mineralHUD.ts`（矿田标签）、`iconKit.ts`（SVG 图标）。
+- 输入：`input/gestures.ts`（触控手势）、`input/joystick.ts`（虚拟摇杆与键盘）、`input/demolition.ts`（范围拆除）、`input/storage.ts`（储存箱拖放与拆分）。
+- 开始界面、更新弹窗以及存档 / 帮助 / 胜利面板打开时暂停模拟，其余面板不暂停；Android 返回键依次关闭更新弹窗、拆除、面板、建造或选中。
 
-## 5. 渲染性能预算（中端手机）
+## 6. 存档与平台
 
-- DPR 上限 1.5–2；`renderer.setPixelRatio`，低帧率时动态降分辨率。
-- 同屏三角面预算 < 25 万；draw call < 40（建筑/带/物品/矿脉实例化）。
-- 地表、星空缓存不重绘；每帧只更新实例矩阵的增量与物品位置；文字状态 5 Hz 更新。
-- 关闭实时阴影与后处理；大气用 1 个半透明球壳；`powerPreference: 'high-performance'`；`antialias: true`（中端可关）。
-- 页面隐藏时 `renderer.setAnimationLoop(null)`；恢复时重置累加器防止爆 tick。
+### 6.1 存档
 
-## 6. 构建与发布（同 v2）
+- 格式：`{ format: 'starloom-save', version: 1, savedAt, game, view }`。`makeEnvelope` 序列化时去掉 `events` 与 `_` 开头的缓存字段；`view` 保存相机 yaw / pitch / dist / 焦点格。
+- 校验：`validateEnvelope` 逐字段检查，失败不改动现状。
+- 服务：`SaveService` 管理 8 个存档位，每个槽都有主档和备份；自动保存 3 秒防抖、10 秒保底，写入排队串行；读档损坏时回退备份，并把 `suspended` 置位，暂停自动保存直到玩家手动保存或重置。
+- 存储适配：Web 用 `localStorage`，Android 用 `@capacitor/preferences`；Web 首次启动会尝试 `navigator.storage.persist()`。
+- 导入导出：支持 `.starloom.json` 文件、文本粘贴/复制，导入前先校验并写备份。
 
-| 命令 | 产物 |
-|---|---|
-| `npm run dev` | Vite 开发，局域网可手机访问 |
-| `npm run build` | `dist/web/` PWA（相对 base） |
-| `npm run build:singlefile` | 可选单 HTML |
-| `npm run cap:sync` | `vite build && cap sync android` |
-| `npm run android:apk` | `android/gradlew assembleDebug`（本机需装 JDK21+SDK；当前本机没有，正式构建在 CI） |
+### 6.2 资源热更与 Android 自更新
 
-GitHub Actions：`ci.yml`（测试+构建）· `deploy-web.yml`（main → Pages → `https://lvyunqi.github.io/Starloom/`）· `build-android.yml`（Temurin 21 + Android SDK → `assembleRelease`/debug → 上传 APK artifact，tag 时附 Release）。
-`capacitor.config.ts`：`appId: com.lvyunqi.starloom`、`appName: 星茧`、`webDir: dist/web`；Android 开硬件加速 WebView（Capacitor 默认开）。
+- `resources/catalog.json` 和两张地表贴图可以独立于 APK 更新。`scripts/content.mjs` 把它们编码成 `resources.bin`：按顺序是 UTF-8 目录 JSON、行星底图、云图，每段前面 4 字节大端长度。
+- `platform/resources.ts` 校验资源包：SHA-256、大小、版本、`format`，并约束目录只能改已有键的名称、描述、颜色、配方耗时与投入产出数量，不能增删键或改生产路线；验证通过后整包写入 IndexedDB `starloom-content` 的 `packs` 存储。
+- `platform/updates.ts` 读取 Pages 上的 `version.json`，按需提示 APK 更新或资源更新；可跳过指定版本。APK 由自定义 Capacitor 插件 `StarloomUpdate` 下载、校验大小与 SHA-256 后交给系统安装。
+- `MainActivity.java` 让 WebView 全屏绘制到刘海区域并隐藏系统栏；`AndroidManifest.xml` 锁定横屏（`sensorLandscape`），申请网络和安装应用权限。
 
-## 7. 玩法范围（3D 版）
+## 7. 构建与发布
 
-- 一颗经纬网格星球（44×34 可建带 + 极地/海洋装饰），8 片矿脉（种子生成，经度环绕）。
-- 9 种建筑：物流货栈、传送带、采矿机、电弧熔炉、装配机、矩阵研究站、风力涡轮机、太阳能板、电磁弹射器。
-- 物品链：矿石→锭/磁铁/钢/石墨/晶格硅/玻璃→齿轮/磁线圈/电路板→太阳帆；蓝/红/黄/紫矩阵。
-- 8 项科技；100 枚太阳帆 → 戴森球完成（恒星视图里球壳点亮）。
-- 触摸：单指旋转、双指缩放、点选、拖铺传送带、检查面板（换配方/收集/拆除退款）。
-- 第一版不做：星际航行、多星球、物流塔/无人机、蓝图、多人、服务器。
+| 命令 | 作用 |
+| --- | --- |
+| `npm run dev` | Vite 开发服务器 |
+| `npm run build` | `tsc --noEmit && vite build` |
+| `npm test` | `vitest run` 加 `scripts/balance.ts --check` |
+| `npm run balance` | 重算并写出 `docs/industry-balance.md` |
+| `npm run test:e2e` | 运行 `tests/e2e/run-e2e.mjs` |
+| `npm run cap:sync` | 构建网页并同步到 Android 工程 |
+| `npm run android:apk` | 本地尝试打包 debug APK（本机需 JDK 21 与 Android SDK） |
 
-## 8. 验证计划
+版本号维护在两处：`release-notes.txt` 与 `android/app/build.gradle` 的 `versionName`（当前 1.24）；`versionCode` 由工作流用 `GITHUB_RUN_NUMBER` 注入。
 
-- Vitest：沿用 sim 测试；新增 `geo.test.ts`（dir↔tile 往返、经度环绕邻接、ray-sphere 拾取正确性、quat 朝向使 up==法线）。
-- Playwright（Chromium 手机视口 390×844 DPR3，headless 需开 WebGL/SwiftShader）：canvas 有非空 WebGL 画面（读像素/截图）、放置建筑、拖铺传送带、时间推进产出、打开科技树研究、刷新后自动存档恢复、导出下载、导入恢复（含非法文件拒绝）、零 console error；横屏截图。
-- CI：web build + APK build artifact 成功。
+### 7.1 GitHub Actions
 
-## 9. Codex（gpt-6.3-astra）分工
+- `ci.yml`：在 PR 和推送 `main` 时执行 `npm ci`、`npm test`、`tsc --noEmit`、`vite build`，上传 `starloom-web`；PR 上再用 `scripts/content.mjs compare` 比较基线，只有客户端指纹变化时才构建 Android release。
+- `build-android.yml`：推送 `main` 或手动触发。先运行 `content.mjs plan`，将本次提交的程序指纹与已发布的 `version.json` 比较；若只有资源变化，则跳过 Gradle 和签名，复用已发布 APK 并核对大小与 SHA-256。完整构建时执行构建、签名、核验证书指纹、写入 `version.json`，再由 `content.mjs publish` 生成 `resources.bin` 并部署到 GitHub Pages。
+- 签名密钥保存在仓库 Secrets 中，发布前校验证书 SHA-256。
 
-`subagent_codex`（本机 Codex 配 gpt-6.3-astra）做边界清晰的活：存档校验/迁移对抗 review、Capacitor/CI 配置审查、Playwright E2E 场景与球面几何测试；接口与主线由我写和合，同一文件不同时两边改。
+## 8. 测试
 
-## 10. 当前状态
+- 单测：`tests/` 下 34 个 `.test.ts` 文件，覆盖模拟、球面几何、存档、布局、物流、石化、能源、星系、科技图、配平等；`npm test` 末尾还会校验 `docs/industry-balance.md` 是否与当前数据一致。
+- E2E：`tests/e2e/` 下按功能拆分的脚本（`run-e2e.mjs`、`factory.mjs`、`character.mjs`、`research.mjs`、`planet.mjs`、`cargo.mjs`、`launch.mjs`、`layers.mjs`、`outlets.mjs` 等），使用 playwright-core 连接本机 Chrome，在 844×390 横屏视口运行，需先构建并设置 `CHROMIUM_PATH`。目前 `npm run test:e2e` 只指向 `run-e2e.mjs`，其余脚本需要单独执行。
 
-- 已有草稿（未进仓库）：`src/data.js`、`src/sim.js`、`tests/sim.test.mjs`（第 4 个测试挂起待修）。
-- 3D 版本的渲染、几何、输入、UI 全部尚未写。下一步：初始化仓库（git init + remote）→ TS/Vite/Three 骨架 → 迁移 sim → sphere 几何 + 相机 + 星球渲染 → 建筑/带/物品实例化 → UI/输入 → 存档 → PWA + Capacitor + Actions → E2E。
+## 9. 已知限制
+
+- 没有音频、多人或服务器。
+- 地表是光滑球面，机器人没有脚印 IK 和建造动作；云层与贴图由脚本程序化生成，整体为低多边形风格。
+- 外层星茧是进度驱动的壳层展示，不是逐块装配模拟。
+- 单文件较大：`render3d/stage.ts`、`game/sim.ts`、`main.ts`、`ui.ts` 都在千行左右。
+- 文档中的数值以 `src/game/data.ts`、`resources/catalog.json` 和 `docs/industry-balance.md` 为准；配平表由脚本生成，设计与当前代码若有出入，以代码为准。
