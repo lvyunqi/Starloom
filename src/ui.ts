@@ -62,7 +62,7 @@ export interface UIInfo {
   bridging:boolean;
   pathCount:number;
   summary:string;
-  flight?: { escaped:boolean; alt:number; power:number; vertical:number; orbit?:Orbit; inserting:boolean; burst:boolean; flying: boolean; airborne: boolean; speed: number; cap: number; boost: boolean };
+  flight?: { escaped:boolean; alt:number; power:number; vertical:number; orbit?:Orbit; burst:boolean; flying: boolean; airborne: boolean; speed: number; cap: number; boost: boolean };
   hand?: { id: string; remaining: number; total: number; queue: number } | null;
   saveSlots?: { slot:number; exists:boolean; savedAt?:string; seed?:number; minutes?:number; buildings?:number; active:boolean; corrupt?:boolean; recovered?:boolean }[];
   saveSlot?: number;
@@ -72,7 +72,6 @@ const fmt = (n: number) => (Math.round(n * 10) / 10).toString();
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 const flightGlyph = () => '<svg class="flight-glyph" viewBox="0 0 32 32" aria-hidden="true"><path d="m16 3 4 11 9 6-2 4-8-3v6h-6v-6l-8 3-2-4 9-6z" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 27v3m8-3v3M16 7v10m-3 0h6" stroke="currentColor" stroke-width="1.6"/></svg>';
 const liftGlyph = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="m6 16 10-10 10 10M16 6v17M7 26h18" stroke="currentColor" stroke-width="2" fill="none"/></svg>';
-const orbitGlyph = '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="7" fill="currentColor"/><ellipse cx="16" cy="16" rx="15" ry="5" transform="rotate(-34 16 16)" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>';
 const cellGlyph = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="m16 2 12 7v14l-12 7-12-7V9z" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="m19 6-10 12h6l-2 8 10-13h-6z" fill="currentColor"/></svg>';
 const boostGlyph = '<svg class="boost-glyph" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 10h16M4 16h23M4 22h16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><path d="M23 7l6 9-6 9" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -111,7 +110,6 @@ export class UI {
       <output id="dyson-build" class="hidden"></output>
       <div id="joy" aria-label="移动摇杆"><div id="joy-base"><div id="joy-knob"></div><span class="joy-dir">▲</span></div></div>
       <div id="actions">
-        <button id="btn-orbit" class="act in-flight" data-action="orbit" title="同步轨道 (O)">${orbitGlyph}<span>入轨</span></button>
         <button id="btn-boost" class="act in-flight" data-hold="boost" title="按住加速 (Shift)">${boostGlyph}<span>加速</span></button>
         <button id="btn-rise" class="act in-flight" data-hold="rise" title="按住上升 (R)">${liftGlyph}<span>上升</span></button>
         <button id="btn-burst" class="act in-flight" data-action="burst" title="速率芯 (V)">${cellGlyph}<span>速率芯</span></button>
@@ -525,24 +523,23 @@ export class UI {
         return el;
       };
       button('fly',fl.flying?'降落':fl.airborne?'接管':'起飞',fl.flying);
-      const orbitKey=button('orbit',fl.orbit?'货物':fl.inserting?'取消':'入轨',!!fl.orbit || fl.inserting);
-      orbitKey.disabled=fl.burst;
-      orbitKey.title=fl.orbit?'轨道货物 (O)':'同步轨道 (O)';
       button('boost','加速',fl.boost).disabled=fl.burst;
-      button('burst',fl.burst?Math.ceil(state.boostLeft??0)+' s':'速率芯',fl.burst).disabled=!fl.escaped || fl.inserting;
+      button('burst',fl.burst?Math.ceil(state.boostLeft??0)+' s':'速率芯',fl.burst).disabled=!fl.escaped;
       if(fl.airborne) {
-        const mode=!fl.flying?'着陆':fl.orbit?(fl.boost?'加速脱轨':'同步轨道'):fl.inserting?'入轨中':fl.burst?'速率飞行':
-          fl.vertical>.2?'爬升':fl.vertical<-.2?'下降':fl.speed>.1?'巡航':'悬停';
-        const zone=fl.alt<ATMOSPHERE_HEIGHT?'大气层':fl.escaped?'已脱离':'近地';
+        const mode=!fl.flying?'着陆':fl.orbit?(fl.boost?'加速':'环绕'):fl.burst?'速率飞行':
+          fl.escaped?(fl.boost?'加速':fl.speed>.1?'巡航':'静止'):
+          fl.vertical>.2?'爬升':fl.vertical<-.2?'下降':fl.speed>.1?'巡航':'近地飞行';
+        const zone=fl.orbit?'同步轨道':fl.alt<ATMOSPHERE_HEIGHT?'大气层':fl.escaped?'已脱离':'近地';
         const target=escapeSpeed(fl.alt).toFixed(1);
         const height=fl.alt>=10000?(fl.alt/1000).toFixed(1)+' km':Math.round(fl.alt)+' m';
-        const detail=fl.inserting?'入轨 '+Math.round(orbitalProfile(state).altitude)+' m':
+        const detail=fl.orbit?'逃逸 '+target+' m/s':
           fl.alt<ATMOSPHERE_HEIGHT?'出大气层 '+ATMOSPHERE_HEIGHT+' m':
+          !fl.escaped && !fl.boost?'同步高度 '+Math.round(orbitalProfile(state).altitude)+' m':
           !fl.escaped?'逃逸 '+target+' m/s':state.boostLeft?'余量 '+Math.ceil(state.boostLeft)+' s':'速率芯 × '+(state.burstCount??0);
         const html='<header>'+mode+'<small>'+zone+' · '+height+'</small></header>'+
           '<b>'+fl.speed.toFixed(1)+' <em>/ '+fl.cap+' m/s</em><small>'+Math.round(fl.power*1000)+' kW</small></b>'+
           '<div class="sp-bar"><i style="width:'+Math.min(100,100*fl.speed/fl.cap)+'%"></i></div>'+
-          '<footer>'+detail+'<small>'+gravity(fl.alt).toFixed(2)+' m/s²</small></footer>';
+          '<footer>'+detail+'<small>'+(fl.escaped?0:gravity(fl.alt)).toFixed(2)+' m/s²</small></footer>';
         if(sp.dataset.sig!==html){sp.dataset.sig=html;sp.innerHTML=html;}
       }
     }
@@ -1013,7 +1010,7 @@ export class UI {
   private helpHtml(): string {
     return '<div class="sheet modal-sheet"><div class="sheet-head"><h2> 玩法帮助</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body help">' +
       '<p><b>移动与视角</b><br>移动　左摇杆 / WASD / 方向键<br>旋转　拖动地表　　缩放　双指捏合 / 滚轮</p>' +
-      '<p><b>飞行</b><br>起降　空格　　升降　R / C　　加速　Shift<br>同步轨道　O　　背包投放与回收<br>大气层外持续加速至逃逸速度，松手保持航速<br>速率芯　V　　脱离引力区后可用，再按暂停</p>' +
+      '<p><b>飞行</b><br>起降　空格　　升降　R / C　　加速　Shift<br>到达同步轨道高度后自动环绕，可从背包投放与回收<br>重力范围内松开升降会下坠；持续加速至逃逸速度自动脱离<br>速率芯　V　　脱离引力区后可用，再按暂停</p>' +
       '<p><b>建造</b><br>拖动预览 → 旋转 → 确认<br>连续铺带　按住拖动　　坡道　升高 / 降低</p>' +
       '<p><b>首条产线</b><br>风机供电 · 采矿机扇区覆盖铁矿<br>矿机 → 传送带 → 分拣器 → 熔炉（铁锭）<br>铁锭 + 铜锭 → 装配机（电路板）</p>' +
       '<p><b>背包与仓储</b><br>背包 F · 40 格　　储存箱 24 格 / 层<br>整组转移　拖放　　拆分　长按物品 → 调整数目</p>' +

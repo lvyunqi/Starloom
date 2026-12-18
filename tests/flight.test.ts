@@ -2,7 +2,7 @@ import {describe,expect,it} from 'vitest';
 import {newGame} from '../src/game/sim';
 import {burn} from '../src/game/expedition';
 import {FLIGHT_TIERS} from '../src/game/data';
-import {ATMOSPHERE_HEIGHT, BURST_FACTOR, clearsGravity, coastDirection, CRUISE_MW, descentSpeed, flightStep, stopped} from '../src/game/flight';
+import {ATMOSPHERE_HEIGHT, BURST_FACTOR, baseFlightPower, flightPower, clearsGravity, coastDirection, CRUISE_MW, descentSpeed, flightStep, stopped} from '../src/game/flight';
 import {escapeSpeed, gravity, MAX_PARCELS, orbitalProfile, orbitPoint, parcelDistance, recoverParcel, releaseParcel} from '../src/game/orbit';
 import {makeEnvelope,parseEnvelope,validateEnvelope} from '../src/save/envelope';
 
@@ -29,7 +29,7 @@ describe('powered flight',()=>{
     const s=newGame();
     let v=stopped(),alt=0;
     const power:number[]=[];
-    for(let i=0;i<600;i++){
+    for(let i=0;i<2000;i++){
       const step=flightStep(v,climb,0,.05,true,false,alt);
       v=step.velocity;
       alt+=v.up*.05;
@@ -37,10 +37,10 @@ describe('powered flight',()=>{
       power.push(step.power);
     }
     expect(clearsGravity(alt,v.up,v.up,true)).toBe(true);
-    expect(s.charge).toBeGreaterThan(55);
-    expect(power[0]).toBeGreaterThan(power[14]);
+    expect(s.charge).toBeGreaterThan(50);
+    expect(power[0]).toBeGreaterThan(power[40]);
     expect(power[14]).toBeGreaterThan(power[40]);
-    expect(power.at(-1)).toBeCloseTo(CRUISE_MW,6);
+    expect(power.at(-1)).toBeCloseTo(baseFlightPower(28,0,true),8);
   });
 
   it('requires intentional acceleration through escape speed and rejects falling and altitude alone',()=>{
@@ -52,6 +52,52 @@ describe('powered flight',()=>{
     expect(clearsGravity(alt,v,-1,true)).toBe(false);
     expect(clearsGravity(ATMOSPHERE_HEIGHT-1,28,28,true)).toBe(false);
     expect(clearsGravity(1000,0,0,true)).toBe(false);
+  });
+
+  it('falls when thrust is released in gravity and consumes only base power while coasting',()=>{
+    const alt=120;
+    const falling=flightStep(stopped(),stopped(),0,.05,false,false,alt);
+    expect(falling.velocity.up).toBeLessThan(0);
+    expect(falling.power).toBeCloseTo(baseFlightPower(-falling.velocity.up,0,true),10);
+    const space=flightStep(stopped(),stopped(),0,.05,false,false,20000);
+    expect(space.velocity.up).toBeLessThan(0);
+    expect(Math.abs(space.velocity.up)).toBeLessThan(.001);
+    expect(space.power).toBeGreaterThan(0);
+    expect(flightStep(stopped(),stopped(),0,.05,false,false,20000,true).power).toBe(0);
+  });
+
+  it('charges more power for stronger acceleration and returns to base while moving steadily',()=>{
+    const cruise=flightStep(stopped(),{east:1,north:0,up:0},0,.05,false,false,100);
+    const boost=flightStep(stopped(),{east:1,north:0,up:0},0,.05,true,false,100);
+    expect(boost.power).toBeGreaterThan(cruise.power);
+    const steady=flightStep({east:22,north:0,up:0},{east:1,north:0,up:0},0,.05,false,false,100);
+    expect(steady.power).toBeCloseTo(CRUISE_MW,5);
+  });
+
+  it('draws speed-dependent base power and bills only positive drive acceleration',()=>{
+    FLIGHT_TIERS.forEach(({cruise,peak,speed},tier)=>{
+      const base=baseFlightPower(cruise,tier,true);
+      expect(base).toBeCloseTo(.06,10);
+      expect(baseFlightPower(0,tier,true)).toBeGreaterThan(0);
+      expect(baseFlightPower(speed,tier,false)).toBeGreaterThan(base);
+      expect(flightPower(cruise+1,cruise,.1,tier,true)).toBe(base);
+      expect(flightPower(cruise,cruise,.1,tier,true)).toBe(base);
+      const low=flightPower(cruise-.1,cruise,.1,tier,true);
+      expect(low).toBeGreaterThan(base);
+      expect(flightPower(cruise-.5,cruise,.1,tier,true)).toBeGreaterThan(low);
+      expect(flightPower(0,cruise,.1,tier,true)).toBeCloseTo(peak,10);
+    });
+  });
+
+  it('can turn all the way around in space without losing speed',()=>{
+    let v={east:24,north:0,up:0};
+    for(let i=0;i<200;i++){
+      const step=flightStep(v,{east:-1,north:0,up:0},0,.05,false,false,1800,true);
+      v=step.velocity;
+      expect(Math.hypot(...Object.values(v))).toBeCloseTo(24,8);
+      expect(step.power).toBeCloseTo(baseFlightPower(24,0,false),8);
+    }
+    expect(v.east).toBeCloseTo(-24,5);
   });
 
   it('keeps speed after release and restores outward flight from save',()=>{
@@ -104,6 +150,7 @@ describe('synchronous flight',()=>{
       const profile=orbitalProfile(s);
       expect(profile.period).toBeCloseTo(25*s.galaxy!.systems[0].planets[0].rotationHours!);
       expect(profile.speed**2/profile.radius).toBeCloseTo(gravity(profile.altitude),9);
+      expect(escapeSpeed(profile.altitude)).toBeLessThan(FLIGHT_TIERS[0].speed);
       const at=(t:number)=>orbitPoint(orbit,t,profile);
       at(123).forEach((x,i)=>expect(x).toBeCloseTo(at(0)[i],8));
       const inclined={...orbit,lat:.7};

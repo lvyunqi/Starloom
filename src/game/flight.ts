@@ -9,43 +9,88 @@ export const CRUISE_MW = .06;
 export type Velocity = { east: number; north: number; up: number };
 export const stopped = (): Velocity => ({ east: 0, north: 0, up: 0 });
 
-/** Local tangent frame, metres and seconds. All three axes share one speed budget. */
-export function flightStep(v: Velocity, input: Velocity, tier: number, dt: number, fast: boolean, burst: boolean, alt = 0, coast = false) {
-  const profile = FLIGHT_TIERS[tier];
-  const speed = Math.hypot(v.east,v.north,v.up);
-  const limit = burst ? profile.speed * BURST_FACTOR : fast ? profile.speed :
-    coast ? Math.min(profile.speed,speed) : profile.cruise;
-  const magnitude = Math.hypot(input.east, input.north, input.up);
-  const scale = limit / (coast && magnitude > .001 ? magnitude : Math.max(1,magnitude));
-  const dx = input.east * scale - v.east;
-  const dy = input.north * scale - v.north;
-  const dz = input.up * scale - v.up;
-  const error = Math.hypot(dx, dy, dz);
-  const braking = speed > magnitude*scale + .001;
-  const thrust = profile.speed * (burst ? 2.4 : fast ? 1.5 : 1);
-  // Ease out near target speed. Brakes arrest drift quickly when the stick returns to centre.
-  const response = braking ? 12 : 4;
-  const fraction = error < .001 ? 1 : Math.min(1 - Math.exp(-response * dt), (braking ? profile.speed * 4 : thrust) * dt / error);
-  // Gravity and engine thrust act in opposite directions. The controller
-  // offsets local gravity at steady speed, within the vertical thrust limit.
-  const g = gravity(alt);
-  const impulse = Math.min((braking ? profile.speed*4 : thrust)*dt, dz*fraction + g*dt);
-  const velocity = { east: v.east + dx * fraction, north: v.north + dy * fraction, up: v.up + impulse - g*dt };
-  // Interpolation between two headings shortens the vector. In cruise
-  // the stick steers only, so remove that artificial loss on each step.
-  if (coast && !fast && !burst && speed <= limit) {
-    const next = Math.hypot(velocity.east,velocity.north,velocity.up);
-    if (next > .001) {
-      velocity.east *= speed/next;
-      velocity.north *= speed/next;
-      velocity.up *= speed/next;
+const magnitude = (v: Velocity) => Math.hypot(v.east, v.north, v.up);
+
+/** Base power scales with speed. In a gravity well the stabilizers also draw
+ * a small idle load, even while the pilot is falling after releasing thrust.
+ * A truly stationary mech in deep space is the sole zero-power flight state. */
+export function baseFlightPower(speed:number,tier:number,gravityBound:boolean) {
+  if (!gravityBound && speed === 0) return 0;
+  return .02 + (CRUISE_MW - .02) * speed / FLIGHT_TIERS[tier].cruise;
+}
+
+export function flightPower(previous:number,current:number,dt:number,tier:number,bound:boolean) {
+  const base = baseFlightPower(current,tier,bound);
+  const drive = FLIGHT_TIERS[tier];
+  const acceleration = dt > 0 ? Math.max(0,(current-previous)/dt) : 0;
+  return base + (drive.peak-base)*Math.min(1,acceleration/(drive.speed*.9));
+}
+
+/** Flight velocities are relative to the local tangent frame. Outside the well
+ * steering preserves speed until boost or a drive change commands a new one. */
+export function flightStep(v:Velocity, input:Velocity, tier:number, dt:number, fast:boolean, burst:boolean, alt=0, escaped=false) {
+  const drive = FLIGHT_TIERS[tier];
+  const speed = magnitude(v);
+  const command = magnitude(input);
+  const cap = drive.speed * (burst ? BURST_FACTOR : 1);
+  const limit = fast || burst ? cap : escaped ? Math.min(speed,cap) : drive.cruise;
+  if (dt<=0) return {velocity:{...v},power:baseFlightPower(speed,tier,!escaped)};
+
+  if (escaped && !fast && !burst && speed<=cap) {
+    const power=baseFlightPower(speed,tier,false);
+    if (!speed || command<.001) return {velocity:{...v},power};
+    // Turn along a great circle, including a deterministic arc for a 180° turn.
+    const x=v.east/speed, y=v.north/speed, z=v.up/speed;
+    const dot=Math.max(-1,Math.min(1,(x*input.east+y*input.north+z*input.up)/command));
+    const angle=Math.acos(dot);
+    const turn=drive.speed*.85*dt/speed;
+    if (angle<=turn) {
+      const k=speed/command;
+      return {velocity:{east:input.east*k,north:input.north*k,up:input.up*k},power};
     }
+    let a=input.east/command-dot*x, b=input.north/command-dot*y, c=input.up/command-dot*z;
+    if (Math.hypot(a,b,c)<1e-8) {
+      [a,b,c]=Math.abs(z)<.9 ? [-y,x,0] : [0,-z,y];
+    }
+    const along=speed*Math.cos(turn), side=speed*Math.sin(turn)/Math.hypot(a,b,c);
+    return {velocity:{east:along*x+side*a,north:along*y+side*b,up:along*z+side*c},power};
   }
-  const acceleration = dt > 0 ? Math.hypot(velocity.east-v.east,velocity.north-v.north,velocity.up-v.up) / dt : 0;
-  const load = Math.min(1, acceleration / (profile.speed * 1.5));
-  // Braking dissipates kinetic energy. Sustained thrust only offsets drag at constant speed.
-  const power = CRUISE_MW + (profile.peak - CRUISE_MW) * load ** 2 * (braking ? .15 : 1);
-  return { velocity, power };
+
+  // The ground-relative autopilot damps residual climb and lateral drift on
+  // release. It never cancels the inward acceleration of an idle pilot.
+  const free = {...v};
+  if (!escaped) {
+    if (command < .001) {
+      const damping = Math.exp(-4*dt);
+      free.east *= damping;
+      free.north *= damping;
+      free.up = Math.min(0,v.up) + Math.max(0,v.up)*damping;
+    }
+    const radial = (free.east**2 + free.north**2)/(SPHERE_RADIUS+alt) - gravity(alt);
+    free.up += radial*dt;
+  }
+
+  let velocity = free;
+  if (command >= .001) {
+    const scale = limit / (escaped ? command : Math.max(1,command));
+    const dx=input.east*scale-free.east, dy=input.north*scale-free.north, dz=input.up*scale-free.up;
+    const delta = Math.hypot(dx,dy,dz);
+    const braking = command*scale < magnitude(free)-.001;
+    const thrust = drive.speed * (braking ? .85 : burst ? .9 : fast ? .56 : .34);
+    const k = delta > 0 ? Math.min(1,thrust*dt/delta) : 0;
+    velocity = {east:free.east+dx*k,north:free.north+dy*k,up:free.up+dz*k};
+  }
+  const next = magnitude(velocity);
+  // Bleed off excess speed after a drive change instead of snapping to cruise.
+  const ceiling = Math.max(limit, speed-drive.speed*.85*dt);
+  if (next>ceiling) {
+    const k = ceiling/next;
+    velocity = {east:velocity.east*k,north:velocity.north*k,up:velocity.up*k};
+  }
+  const current = magnitude(velocity);
+  // Falling under gravity alone is not an engine burn.
+  const power = command<.001 ? baseFlightPower(current,tier,!escaped) : flightPower(speed,current,dt,tier,!escaped);
+  return {velocity,power};
 }
 
 /** Only an intentional outward or tangential burn above the atmosphere
@@ -66,8 +111,6 @@ export function coastDirection(v:Velocity,alt:number,dt:number):Velocity {
 
 /** Deorbit burn followed by a gravity-assisted fall and flare before touchdown. */
 export function descentSpeed(alt:number, up:number, cap:number, dt:number, depleted=false) {
-  // A depleted mech falls ballistically near the surface. Outside the
-  // atmosphere a return assist prevents stranding in the weak field.
   const assist = depleted && alt <= ATMOSPHERE_HEIGHT ? 0 : 14;
   const approach = gravity(alt) < .05 ? cap * BURST_FACTOR : cap;
   return Math.max(-approach, -Math.sqrt(60 * alt), Math.min(0, up) - (gravity(alt) + assist)*dt);

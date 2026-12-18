@@ -1,4 +1,4 @@
-# 星茧 Starloom · 架构说明（1.26）
+# 星茧 Starloom · 架构说明（1.27）
 
 > 玩法灵感来自《戴森球计划》，非官方项目。代码主要由 AI 生成，仅供学习参考。
 
@@ -65,7 +65,8 @@
 - 地图 320×160；星茧目标 `SAIL_GOAL = 100` 枚太阳帆，外层 40 枚火箭、每枚 6 块集光板（共 240 块）。
 - 传送带 1.5 格/秒，格内最小间距 0.28 格；机器输入缓冲 24、输出缓冲 16；弹射器容量 40。
 - 背包 40 格、每格 100 件；储存箱每层 24 格，最多 8 层。
-- 飞行四档：基础巡航 22 m/s / 120 MJ，矢量加速 34 m/s / 150 MJ，离子推进 56 m/s / 200 MJ，光帆翼 84 m/s / 280 MJ；步行速度 19 m/s，可研究到 28 m/s。
+- `flight.ts` 计算三轴速度、基础功耗与推进附加功耗。`orbit.ts` 计算反平方引力、逃逸速度和同步圆轨道。`stage.ts` 处理起降辅助、自动入轨和主动加速脱离，`main.ts` 每帧按飞行功率扣除能量。
+- 飞行四档的巡航 / 加速上限依次为 22 / 28、24 / 34、32 / 56、46 / 84 m/s，储能依次为 120、150、200、280 MJ。步行速度 19 m/s，可研究到 28 m/s。
 - 物流塔：星系塔 3 仓 × 3000、运输机 25、火箭 6、储能 300 MJ；星际塔 5 仓 × 10000、运输机 50、火箭 12、储能 1200 MJ。
 
 ### 3.2 主循环
@@ -135,7 +136,7 @@
 | `npm run cap:sync` | 构建网页并同步到 Android 工程 |
 | `npm run android:apk` | 本地尝试打包 debug APK（本机需 JDK 21 与 Android SDK） |
 
-版本号维护在两处：`release-notes.txt` 与 `android/app/build.gradle` 的 `versionName`（当前 1.26）；`versionCode` 由工作流用 `GITHUB_RUN_NUMBER` 注入。
+版本号维护在两处：`release-notes.txt` 与 `android/app/build.gradle` 的 `versionName`（当前 1.27）；`versionCode` 由工作流用 `GITHUB_RUN_NUMBER` 注入。
 
 ### 7.1 GitHub Actions
 
