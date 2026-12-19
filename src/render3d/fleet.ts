@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {upload,type SurfaceView} from './visibility';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {SPHERE_RADIUS} from '../geo/sphere';
 import type {GameState,Tile} from '../game/types';
@@ -31,7 +32,7 @@ export class FleetView {
   constructor(scene:THREE.Scene,private point:(x:number,y:number)=>readonly number[]){
     scene.add(this.drone,this.rocket);
   }
-  update(s:GameState){
+  update(s:GameState,view:SurfaceView){
     this.drone.count=this.rocket.count=0;
     let lane=0;
     const fly=(owner:Tile,other:Tile|undefined,left:number,total:number)=>{
@@ -62,12 +63,13 @@ export class FleetView {
         direction.copy(a);
         pose.up.copy(axis);
       }
+      if(!view.sees(pose.position,6)) return;
       pose.lookAt(direction.add(pose.position));
       pose.updateMatrix();
       mesh.setMatrixAt(mesh.count++,pose.matrix);
     };
     for(const f of s.freight??[])fly(s.tiles[f.owner],f.range==='local'?s.tiles[f.from===f.owner?f.to:f.from]:undefined,f.left,f.total);
     for(const j of [s.scouting,s.deploying])if(j)fly(s.tiles[j.owner],undefined,j.left,j.total);
-    for(const mesh of [this.drone,this.rocket])if(mesh.count)mesh.instanceMatrix.needsUpdate=true;
+    for(const mesh of [this.drone,this.rocket])upload(mesh.instanceMatrix,mesh.count);
   }
 }

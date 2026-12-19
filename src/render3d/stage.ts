@@ -2,6 +2,7 @@ import { orbitalProfile, escapeSpeed, orbitPoint, type Orbit } from '../game/orb
 import { ATMOSPHERE_HEIGHT, TAKEOFF_HEIGHT, BURST_FACTOR, clearsGravity, coastDirection, baseFlightPower, flightPower, orbitalFlightPower, descentSpeed, flightStep, stopped } from '../game/flight';
 import {lanePoint} from '../game/tracks';
 import {CargoView} from './cargo';
+import {InstanceWindow,SurfaceView,VisibleRanges,upload} from './visibility';
 import {FleetView} from './fleet';
 import {pitch,snapColumn} from '../game/rings';
 import {biosphere} from './biome';
@@ -129,6 +130,13 @@ export class Stage {
   private matBody = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.22, roughness: 0.48, envMapIntensity: 0.6 });
   private matEmissive = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   private powerLights = new PowerLights();
+  private readonly view=new SurfaceView();
+  private batches:InstanceWindow[]=[];
+  private beltWindow?:VisibleRanges<{start:number;lane:BeltTile}>;
+  private portWindow?:InstanceWindow;
+  private windWindow?:InstanceWindow;
+  private cameraRevision=-1;
+  private liveArms=new Map<Sorter,ReturnType<typeof arm>>();
   private matVertexOld = new THREE.MeshBasicMaterial({ vertexColors: true });
   private buildingMeshes: THREE.Object3D[] = [];
   private beltMesh: THREE.Mesh | null = null;
@@ -482,8 +490,12 @@ export class Stage {
   // ===================================================================== terrain
   private oreMeshes: THREE.Object3D[] = [];
   private oreGroups: { ore: OreId; tiles: { x: number; y: number }[]; mats: THREE.Matrix4[]; centres: THREE.Vector3[]; hiBody: THREE.InstancedMesh; hiGlow: THREE.InstancedMesh | null; loBody: THREE.InstancedMesh }[] = [];
-  private lodClock = -1;
-  private rotors: { scale: number; part: RotorPart; mesh: THREE.InstancedMesh; tiles: { x: number; y: number; phase: number }[]; index: number }[] = [];
+  private oreRevision=-1;
+  private depleted?:number;
+  private factoryTiles?:WalkMap['tiles'];
+  private displayGrid?:GridReport;
+  private nextGrid=0;
+  private rotors: {part:RotorPart;mesh:THREE.InstancedMesh;body:InstanceWindow}[]=[];
   private placeFx: { mesh: THREE.Mesh; age: number; life: number; scale: number }[] = [];
   private portMeshes: THREE.InstancedMesh[] = [];
   private baseFovKick = 0;
@@ -549,7 +561,7 @@ export class Stage {
       this.oreMeshes.push(hiBody, loBody, ...(hiGlow ? [hiGlow] : []));
       this.oreGroups.push({ ore: ore as OreId, tiles, mats, centres, hiBody, hiGlow, loBody });
     }
-    this.lodClock = -1;
+    this.oreRevision=-1;
 
     // ---------- 3) build grid overlay (lat/lon lines), hidden unless placing a building ----------
     // Pixel-width grid on the spherical surface, antialiased at each zoom level.
@@ -598,11 +610,10 @@ export class Stage {
 
   setGridVisible(v: boolean) { if (this.gridOverlay) this.gridOverlay.visible = v; }
 
-  /** Split ore instances into detailed (near the engineer) and low-poly (far) sets. Throttled; cheap. */
-  private updateOreLod(force = false) {
-    if (!this.oreGroups.length) return;
-    if (!force && this.lodClock >= 0 && this.clock - this.lodClock < 0.3) return;
-    this.lodClock = this.clock;
+  /** Split visible ore into detailed and distant batches when the view or deposits change. */
+  private updateOreLod() {
+    if (!this.oreGroups.length || this.oreRevision===this.view.revision) return;
+    this.oreRevision=this.view.revision;
     const bp = this.surfacePoint(this.botFx, this.botFy);
     const nearDist = this.quality === 'high' ? 210 : 135;
     const near2 = nearDist * nearDist;
@@ -610,6 +621,7 @@ export class Stage {
       let hi = 0, lo = 0;
       for (let i = 0; i < grp.tiles.length; i++) {
         const cell = grp.tiles[i];
+        if(!this.view.sees(grp.centres[i],10)) continue;
         if (this.deposits?.amounts?.[cell.y*MAP_W+cell.x]===0 || this.covered.has(cell.x + ',' + cell.y)) continue;
         const d2 = grp.centres[i].distanceToSquared(bp);
         if (d2 <= near2) {
@@ -619,15 +631,29 @@ export class Stage {
         }
       }
       grp.hiBody.count = hi; if (grp.hiGlow) grp.hiGlow.count = hi; grp.loBody.count = lo;
-      grp.hiBody.instanceMatrix.needsUpdate = true; grp.loBody.instanceMatrix.needsUpdate = true; if (grp.hiGlow) grp.hiGlow.instanceMatrix.needsUpdate = true;
+      upload(grp.hiBody.instanceMatrix,hi);
+      upload(grp.loBody.instanceMatrix,lo);
+      if(grp.hiGlow) upload(grp.hiGlow.instanceMatrix,hi);
     }
   }
 
   // ===================================================================== factory meshes
   sync(state: any) {
-    const sig = state._map?.depleted + ':' + state.stats.placed + ':' + state.stats.removed + ':' + Object.keys(state.tiles).length + ':' + state.done.length;
-    if (sig === this.signature) return;
+    const sig = state.stats.placed + ':' + state.stats.removed + ':' + state.done.length;
+    const rebuild=sig!==this.signature||this.factoryTiles!==state.tiles;
+    if(rebuild||this.depleted!==state._map?.depleted) {
+      this.depleted=state._map?.depleted;
+      this.oreRevision=-1;
+      this.markers.rebuild(state);
+    }
+    if(!rebuild) return;
+    this.factoryTiles=state.tiles;
+    this.displayGrid=undefined;
     this.signature = sig;
+    this.batches=[];
+    this.cameraRevision=-1;
+    this.windWindow=this.portWindow=this.beltWindow=undefined;
+    this.liveArms.clear();
     this.powerLights.reset();
     for (const m of this.buildingMeshes) { this.scene.remove(m); (m as any).dispose?.(); }
     this.buildingMeshes = [];
@@ -641,12 +667,11 @@ export class Stage {
     this.carriers.clear();
     this.merges.clear();this.stops.clear();this.starts.clear();
     if(!this.arms.parent) this.scene.add(this.fields.group,this.portHints.group,this.arms,this.preview.group,this.editing.group,this.removal.group,this.markers);
-    this.markers.rebuild(state);
     this.cargo.sync(Object.values(state.tiles));
     this.ports = [];
     this.defaultEntry.clear();
     if (this.beltMesh) { this.scene.remove(this.beltMesh); this.beltMesh.geometry.dispose(); this.beltMesh = null; }
-    if (this.windBodyMesh) { this.scene.remove(this.windBodyMesh); this.windBodyMesh.dispose(); this.windBodyMesh = null; }
+    this.windBodyMesh=null; // already disposed with buildingMeshes
     if (this.windBladeMesh) { this.scene.remove(this.windBladeMesh); this.windBladeMesh.dispose(); this.windBladeMesh = null; }
     this.windTiles = [];
     const groups: Record<string, { x: number; y: number; alt?:number; storey?:number }[]> = {};
@@ -657,7 +682,6 @@ export class Stage {
       for(let i=-r;i<=r;i++) for(let j=-r;j<=r;j++) cleared.add(((t.x+i*(t.pitch??1)+MAP_W)%MAP_W)+','+(t.y+j));
     }
     this.biome?.clearSites(cleared);
-    this.updateOreLod(true);
     const belts: BeltTile[] = [];
     this.lanes = belts;
     for (const k in state.tiles) {
@@ -689,11 +713,18 @@ export class Stage {
       this.scene.add(mesh); this.buildingMeshes.push(mesh);
       return mesh;
     };
+    const bodies=new Map<string,InstanceWindow>();
     for (const type in groups) {
       const body = this.kit.bodies[type]; if (!body) continue;
-      addInstanced(body, groups[type], type==='storage'||type==='assembler'?this.alloy:this.matBody, machineScale(type));
+      const batch=new InstanceWindow(addInstanced(body, groups[type], type==='storage'||type==='assembler'?this.alloy:this.matBody, machineScale(type)),8);
+      bodies.set(type,batch);
+      this.batches.push(batch);
       const glow = this.kit.lights[type];
-      if (glow) this.powerLights.bind(addInstanced(glow,groups[type],this.powerLights.material,machineScale(type)),groups[type],state);
+      if (glow) {
+        const mesh=addInstanced(glow,groups[type],this.powerLights.material,machineScale(type));
+        this.powerLights.bind(mesh,groups[type],state);
+        this.batches.push(new InstanceWindow(mesh,2));
+      }
     }
     // animated moving parts for every machine type (animKit): gears, fans, orbit rings, gantry swings...
     const animKit = getAnimKit();
@@ -705,7 +736,10 @@ export class Stage {
         if (part.glow) this.powerLights.bind(mesh,tiles,state);
         mesh.frustumCulled = false; mesh.count = 0;
         this.scene.add(mesh);
-        this.rotors.push({ scale: machineScale(type), part, mesh, tiles: tiles.map((t, i) => ({ x: t.x, y: t.y, phase: (part.phase ?? 0) + i * 1.7 })), index: 0 });
+        const body=bodies.get(type)!;
+        mesh.userData.sources=body.indices;
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.rotors.push({part,mesh,body});
       }
     }
 
@@ -748,6 +782,7 @@ export class Stage {
         dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix);
       });
       this.scene.add(mesh); this.portMeshes.push(mesh); this.portTimer = 0;
+      this.portWindow=new InstanceWindow(mesh,3);
     }
     if (belts.length || sockets.length) {
       // seamless full-tile decks with a flowing chevron texture (beltKit) — no gaps between neighbouring tiles
@@ -764,90 +799,116 @@ export class Stage {
       }
       this.beltFaces=[];
       this.beltMesh = new THREE.Mesh(buildDeck(state, belts,true,this.beltFaces), this.beltDeckMat);
+      this.beltWindow=new VisibleRanges(this.beltMesh.geometry,this.beltFaces,4);
+      this.beltFaces=this.beltWindow.faces;
       this.scene.add(this.beltMesh);
     }
     if (this.windTiles.length) {
       this.windBodyMesh = addInstanced(this.kit.bodies['wind'], this.windTiles, this.matBody);
-      this.powerLights.bind(addInstanced(this.kit.lights['wind'],this.windTiles,this.powerLights.material),this.windTiles,state);
+      this.windWindow=new InstanceWindow(this.windBodyMesh,15);
+      const lights=addInstanced(this.kit.lights['wind'],this.windTiles,this.powerLights.material);
+      this.powerLights.bind(lights,this.windTiles,state);
+      this.batches.push(this.windWindow,new InstanceWindow(lights,2));
       const bm = new THREE.InstancedMesh(this.kit.blades, this.matBody, this.windTiles.length);
       bm.frustumCulled = false; bm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.windBladeMesh = bm; this.scene.add(bm);
     }
-    this.powerLights.mountHalos(this.scene);
+    const halos=this.powerLights.mountHalos(this.scene);
+    if(halos) this.batches.push(new InstanceWindow(halos,7));
+  }
+
+  private updateVisibleFactory() {
+    const view=this.view;
+    if(view.revision===this.cameraRevision) return false;
+    this.cameraRevision=view.revision;
+    let changed=false;
+    for(const batch of this.batches) if(batch.update(view)) changed=true;
+    for(const {mesh,body} of this.rotors) mesh.count=body.indices.length;
+    if(this.portWindow?.update(view)) this.portTimer=0;
+    if(this.beltWindow?.update(view)) {
+      this.lanes=[...new Set(this.beltFaces.map(f=>f.lane))];
+      this.beltMesh!.visible=!!this.lanes.length;
+    }
+    for(const [sorter,carrier] of this.carriers) {
+      const {pivot,length}=carrier;
+      if(view.sees(pivot.position,length*.5+22)) {
+        if(!pivot.parent) this.arms.add(pivot);
+        if(!this.liveArms.has(sorter)) {
+          this.liveArms.set(sorter,carrier);
+          changed=true;
+        }
+      } else {
+        pivot.removeFromParent();
+        this.liveArms.delete(sorter);
+      }
+    }
+    return changed;
+  }
+
+  private rotation=new THREE.Matrix4();
+  private pivot=new THREE.Matrix4();
+  private pose=new THREE.Matrix4();
+  private animateMachines() {
+    const {rotation,pivot,pose,windBladeMesh,windWindow}=this;
+    if(windBladeMesh && windWindow) {
+      pivot.makeTranslation(this.kit.bladeHub);
+      let n=0;
+      for(const i of windWindow.indices) {
+        rotation.makeRotationZ(this.clock*2.6+i*.7);
+        pose.multiplyMatrices(windWindow.poses[i],pivot).multiply(rotation);
+        windBladeMesh.setMatrixAt(n++,pose);
+      }
+      windBladeMesh.count=n;
+      upload(windBladeMesh.instanceMatrix,n);
+    }
+    for(const {mesh,part,body} of this.rotors) {
+      pivot.makeTranslation(part.pivot);
+      let n=0;
+      for(const i of body.indices) {
+        const phase=this.clock*part.speed+(part.phase??0)+i*1.7;
+        const angle=part.pendulum===undefined?phase:Math.sin(phase)*part.pendulum;
+        if(part.axis==='x') rotation.makeRotationX(angle);
+        else if(part.axis==='y') rotation.makeRotationY(angle);
+        else rotation.makeRotationZ(angle);
+        pose.multiplyMatrices(body.poses[i],pivot).multiply(rotation);
+        mesh.setMatrixAt(n++,pose);
+      }
+      upload(mesh.instanceMatrix,n);
+    }
   }
 
   private fleet?:FleetView;
   private updateWeather(state: any, dt: number, grid: GridReport) {
     if(this.fleet||state.freight?.length||state.deploying||state.scouting)
-      (this.fleet??=new FleetView(this.scene,tileDir)).update(state);
+      (this.fleet??=new FleetView(this.scene,tileDir)).update(state,this.view);
     this.clock += dt;
-    this.markers.animate(state.time);
+    this.markers.animate(state.time,this.view);
     if (this.beltDeckTex) this.beltDeckTex.offset.y = -(state.time * BELT_SPEED % 1);
     this.portTimer -= dt;
     const ports = this.portMeshes[0];
     if (ports && this.portTimer <= 0) {
       this.portTimer = 0.2;
-      this.ports.forEach(({ source, target, output }, i) => {
+      for(let i=0;i<ports.count;i++) {
+        const {source,target,output}=this.ports[this.portWindow!.indices[i]];
         const ok = target.type === 'belt' || (source.type === 'belt'
           ? accepts(target, source.items[0]?.id)
           : outputs(state, source).some(id => accepts(target, id)));
         const dark = unpowered(grid.byTile.get(output ? source : target));
         ports.setColorAt(i, this.itemColor.setHex(dark ? 0xff2118 : !ok ? 0xff475b : output ? 0xffb347 : 0x4fe4ff));
-      });
-      if (ports.instanceColor) ports.instanceColor.needsUpdate = true;
+      }
+      if (ports.instanceColor) upload(ports.instanceColor,ports.count);
     }
     if (this.clouds) this.clouds.rotation.y += dt * 0.004;
-    if (this.windBladeMesh && this.windTiles.length) {
-      const M = new THREE.Matrix4(), T = new THREE.Matrix4(), R = new THREE.Matrix4(), H = new THREE.Matrix4(), Rz = new THREE.Matrix4(), S = new THREE.Matrix4();
-      const h = this.kit.bladeHub;
-      this.windTiles.forEach((t, i) => {
-        const p = tilePoint(t.x, t.y, TILE_ALT);
-        const qq = beltQuat(t.x, t.y, state.tiles[t.x+','+t.y].facing ?? 1);
-        const q = new THREE.Quaternion(qq[0], qq[1], qq[2], qq[3]);
-        R.makeRotationFromQuaternion(q);
-        T.makeTranslation(p[0], p[1], p[2]);
-        S.makeScale(1.18, 1.18, 1.18);
-        H.makeTranslation(h.x, h.y, h.z);
-        Rz.makeRotationZ(this.clock * 2.6 + i * 0.7);
-        M.copy(T).multiply(R).multiply(S).multiply(H).multiply(Rz);
-        this.windBladeMesh!.setMatrixAt(i, M);
-      });
-      this.windBladeMesh.instanceMatrix.needsUpdate = true;
-    }
-    // ----- animated sub-parts (animKit) -----
-    if (this.rotors.length) {
-      const T = new THREE.Matrix4(), R = new THREE.Matrix4(), S = new THREE.Matrix4(), H = new THREE.Matrix4(), M = new THREE.Matrix4();
-      const q = new THREE.Quaternion(), qr = new THREE.Quaternion(), e = new THREE.Euler();
-      for (const rr of this.rotors) {
-        const part = rr.part;
-        const mesh = rr.mesh; const tiles = rr.tiles;
-        for (let i = 0; i < tiles.length; i++) {
-          const t = tiles[i];
-          const p = tilePoint(t.x, t.y, TILE_ALT);
-          const qq = beltQuat(t.x, t.y, state.tiles[t.x+','+t.y].facing ?? 1);
-          q.set(qq[0], qq[1], qq[2], qq[3]);
-          R.makeRotationFromQuaternion(q); T.makeTranslation(p[0], p[1], p[2]); const tile=state.tiles[t.x+','+t.y];
-          const [sx,,sz]=cellScale(t.y,tile.pitch??1,tile.facing??1,tile.type);
-          S.makeScale(sx*rr.scale, rr.scale, sz*rr.scale);
-          const ang = part.pendulum !== undefined
-            ? Math.sin(this.clock * part.speed + t.phase) * part.pendulum
-            : this.clock * part.speed + t.phase;
-          e.set(part.axis === 'x' ? ang : 0, part.axis === 'y' ? ang : 0, part.axis === 'z' ? ang : 0);
-          qr.setFromEuler(e);
-          H.makeTranslation(part.pivot.x, part.pivot.y, part.pivot.z);
-          M.copy(T).multiply(R).multiply(S).multiply(H).multiply(new THREE.Matrix4().makeRotationFromQuaternion(qr));
-          mesh.setMatrixAt(i, M);
-        }
-        mesh.count = tiles.length;
-        mesh.instanceMatrix.needsUpdate = true;
-      }
-    }
+    // Visible rotors share the precomputed base transforms and retain a
+    // stable phase when their draw slots change while the camera pans.
+    this.animateMachines();
     {
       this.cargo.clear();
       const profile = orbitalProfile(state);
       for (const parcel of (state as WalkMap).parcels ?? []) {
         const box = this.itemDummy;
         box.position.set(...orbitPoint(parcel,state.time,profile));
+        if(!this.view.sees(box.position,6)) continue;
         box.rotation.set(this.time*.2,this.time*.35,0);
         box.scale.setScalar(2.4);
         box.updateMatrix();
@@ -859,7 +920,7 @@ export class Stage {
         return {path:lanePoint(t,from,p,run,this.merges.has(t)),from,p};
       };
       const smooth=(p:number)=>p<=0?0:p>=1?1:p*p*(3-2*p);
-      for(const [sorter,{pivot,length,baseHeight,startHeight,endHeight}] of this.carriers) {
+      for(const [sorter,{pivot,length,baseHeight,startHeight,endHeight}] of this.liveArms) {
         if(!sorter.cargo) continue;
         const {progress:p,id}=sorter.cargo;
         const lift=smooth(p/.23)-smooth((p-.77)/.23);
@@ -911,6 +972,7 @@ export class Stage {
     }
     for (const p of this.particleData) {
       if (pn >= 24) break;
+      if(!this.view.sees(p.pos,3)) continue;
       const u = p.age / p.life; const s = Math.max(0.01, (1 - u) * (1.6 + Math.sin(u * 20) * 0.3));
       this.particleDummy.position.copy(p.pos); this.particleDummy.scale.set(s, s, s); this.particleDummy.rotation.set(p.age * 6, p.age * 5, 0);
       this.particleDummy.updateMatrix(); this.particles.setMatrixAt(pn++, this.particleDummy.matrix);
@@ -1308,7 +1370,7 @@ export class Stage {
       this.composer = comp; this.bloomPass = bloom;
     } catch (e) { console.warn('bloom unavailable', e); this.composer = null; }
   }
-  setQuality(q: 'low' | 'high') { this.quality = q; if (q === 'high') this.setupComposer(); }
+  setQuality(q: 'low' | 'high') { this.quality = q; this.oreRevision=-1; if (q === 'high') this.setupComposer(); }
   private fpsAcc = 0; private fpsFrames = 0; private fpsChecks = 0;
   private adaptQuality(dt: number) {
     if (this.quality !== 'high') return;
@@ -1335,7 +1397,7 @@ export class Stage {
         return tile?{tile,storey:0}:undefined;
       }
       if(hit.instanceId!=null) {
-        const location=hit.object.userData.locations?.[hit.instanceId];
+        const location=hit.object.userData.locations?.[hit.object.userData.sources?.[hit.instanceId]??hit.instanceId];
         if(location) {
           const tile=s.tiles[location.x+','+location.y];
           if(tile) return {tile,storey:location.storey??0};
@@ -1419,10 +1481,22 @@ export class Stage {
     this.time += dt;
     this.skyTime.value=this.time;
     if(this.biome) this.biome.time.value=this.time;
+    this.adaptQuality(dt);
+    this.cam.update(dt);
+    this.updateRobotVisual(dt);
+    this.updateCamera(dt);
+    this.view.update(this.camera);
     this.sync(state);
-    const grid=powerReport(state);
-    if(this.powerLights.update(grid,this.time)){
-      for(const [sorter,carrier] of this.carriers)carrier.setOutage(unpowered(grid.bySorter.get(sorter)));
+    const remapped=this.updateVisibleFactory();
+    // Simulation settles the live regions every tick. Only refresh the
+    // read-only display snapshot on layout changes or at the lamp cadence.
+    if(!this.displayGrid || this.time>=this.nextGrid) {
+      this.displayGrid=powerReport(state);
+      this.nextGrid=this.time+.12;
+    }
+    const grid=this.displayGrid;
+    if(this.powerLights.update(grid,this.time,remapped)){
+      for(const [sorter,carrier] of this.liveArms)carrier.setOutage(unpowered(grid.bySorter.get(sorter)));
     }
     if(view) {
       const type=view.sorting?'sorter':view.bridging?'bridge':view.ghostType??'';
@@ -1434,16 +1508,12 @@ export class Stage {
       this.removal.update(state,view.removing,this.kit.bodies,machineScale);
       const selected=view.selected?view.edit[0]??state.tiles[view.selected.x+','+view.selected.y]:undefined;
       this.setSelected(selected??null,view.selected?.storey??0);
-      this.fields.update(state,this.time,type,cells,view.edit,view.delta,selected,view.edit.length?view.valid:!!view.ghostOk,grid);
+      this.fields.update(state,this.time,type,cells,view.edit,view.delta,selected,view.edit.length?view.valid:!!view.ghostOk,grid,this.view);
     }
     this.updateWeather(state, dt, grid);
     if (this.mode === 'planet') {
-      this.adaptQuality(dt);
-      this.cam.update(dt);
-      this.updateRobotVisual(dt);
-      this.updateCamera(dt);
-      this.biome?.updateVisibility(this.camera.position);
-      this.cargo.project(this.camera,this.time);
+      this.biome?.updateVisibility(this.view);
+      this.cargo.project(this.camera,this.time,this.view);
       this.updateBotVisualOnly(dt);
       this.updateOreLod();
       this.updatePlaceFx(dt);

@@ -110,7 +110,7 @@ function network(s:GameState){
 
 // Only simulation ticks pass a positive dt. Read-only probes never burn fuel.
 export function powerReport(s:GameState,dt=0){
-  const {regions,offline,byTile,bySorter,nodes,edges}=network(s);
+  const {tiles,regions,offline,byTile,bySorter,nodes,edges}=network(s);
   settle(s,offline,dt);
   let supply=0,demand=offline.demand,served=0;
   for(const r of regions){
@@ -118,7 +118,7 @@ export function powerReport(s:GameState,dt=0){
     supply+=r.supply;demand+=r.demand;served+=Math.min(r.supply,r.demand);
   }
   const total={supply,demand,eff:demand?served/demand:1};
-  return {regions,offline,byTile,bySorter,nodes,edges,total};
+  return {tiles,regions,offline,byTile,bySorter,nodes,edges,total};
 }
 export type GridReport=ReturnType<typeof powerReport>;
 export const powerStats=(s:GameState)=>powerReport(s).total;

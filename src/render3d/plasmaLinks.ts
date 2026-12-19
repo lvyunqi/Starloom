@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {VisibleRanges,type SurfaceView} from './visibility';
 import type {Tile} from '../game/types';
 import {tilePoint} from '../geo/sphere';
 import {MAP_W} from '../game/data';
@@ -27,7 +28,7 @@ const vertexShader = `
     vec4 p = modelViewMatrix * vec4(position, 1.0);
     vec3 tangent = mat3(modelViewMatrix) * along;
     vec2 side = cross(p.xyz, tangent).xy;
-    p.xy += side * inversesqrt(max(dot(side, side), 0.00001)) * uv.y * 0.94;
+    p.xy += side * inversesqrt(max(dot(side, side), 0.00001)) * uv.y * 0.78;
     vFlow = uv;
     gl_Position = projectionMatrix * p;
   }
@@ -43,7 +44,7 @@ const fragmentShader = `
     float r = abs(vFlow.y);
     float core = 1.0 - smoothstep(0.0, 0.48, r);
     float glow = (1.0 - r) * (1.0 - r);
-    float alpha = core * (0.085 + 0.12 * wave) + glow * (0.05 + 0.10 * wave);
+    float alpha = core * (0.036 + 0.065 * wave) + glow * (0.019 + 0.045 * wave);
     vec3 tint = mix(vec3(0.055, 0.42, 0.92), vec3(0.28, 0.90, 1.0), wave);
     gl_FragColor = vec4(tint, alpha);
     #include <colorspace_fragment>
@@ -62,27 +63,38 @@ export class PlasmaLinks {
   private directions: number[] = [];
   private uv: number[] = [];
   private indices: number[] = [];
+  private ranges?:VisibleRanges<{start:number}>;
 
   constructor() {
     this.mesh.renderOrder = 6;
     this.mesh.visible = false;
   }
 
-  update(time: number, edges: [Tile, Tile][], hidden: Set<Tile>) {
+  update(time: number, edges: [Tile, Tile][], hidden: Set<Tile>, view?:SurfaceView) {
     this.mesh.material.uniforms.uTime.value = time;
+    this.sync(edges,hidden);
+    if(view&&this.ranges?.update(view)) this.mesh.visible=this.mesh.geometry.drawRange.count>0;
+  }
+
+  private sync(edges:[Tile,Tile][],hidden:Set<Tile>) {
     // powerReport retains the edge list until topology changes. Preview movement,
     // selection and fluctuating generator output don't invalidate installed links.
     if (edges === this.edges && hidden.size === this.hidden.size &&
         (!hidden.size || [...hidden].every(t => this.hidden.has(t)))) return;
     this.edges = edges;
     this.hidden = hidden;
-    for (const [a, b] of edges) if (!hidden.has(a) && !hidden.has(b)) this.strip(a, b);
+    const ranges:{start:number}[]=[];
+    for (const [a, b] of edges) if (!hidden.has(a) && !hidden.has(b)) {
+      ranges.push({start:this.indices.length/3});
+      this.strip(a,b);
+    }
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
     geo.setAttribute('along', new THREE.Float32BufferAttribute(this.directions, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     geo.setIndex(this.indices);
+    this.ranges=new VisibleRanges(geo,ranges,1);
     this.mesh.geometry.dispose();
     this.mesh.geometry = geo;
     this.mesh.visible = this.indices.length > 0;

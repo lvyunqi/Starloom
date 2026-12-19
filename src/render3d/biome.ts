@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {upload,type SurfaceView} from './visibility';
 import { MAP_H, MAP_W } from '../game/data';
 import { type EcologyMode } from '../game/galaxy';
 import { randomAt } from '../game/deposits';
@@ -175,30 +176,26 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
       // list. Camera culling can now be recomputed without regenerating any
       // vegetation or disturbing the deterministic seed layout.
       set.active=set.points.filter(({x,y})=>!covered.has(snapColumn(x,Math.round(y),map.rings)+','+Math.round(y)));
-      let n=0;
-      for(const {m} of set.active){set.mesh.setMatrixAt(n,m);set.shadow.setMatrixAt(n++,m);}
-      set.mesh.count=set.shadow.count=n;
-      set.mesh.instanceMatrix.needsUpdate=set.shadow.instanceMatrix.needsUpdate=true;
+      set.mesh.frustumCulled=set.shadow.frustumCulled=false;
     }
+    revision=-1;
   }
-  let lastView:T.Vector3|undefined;
-  function updateVisibility(camera:T.Vector3){
-    const view=camera.clone().normalize();
-    if(lastView&&lastView.dot(view)>.998)return;
-    lastView=view;
-    // The terrain sphere occludes the far hemisphere. Keep a small horizon
-    // band for orbiting views, cutting vegetation instance submissions roughly
-    // in half on low-memory phones while retaining a soft edge at the limb.
-    for(const set of sets){
+  const centre=new T.Vector3();
+  let revision=-1;
+  function updateVisibility(view:SurfaceView) {
+    if(revision===view.revision) return;
+    revision=view.revision;
+    for(const set of sets) {
+      const radius=set===sets[2]?3:17;
       let n=0;
-      for(const point of set.active){
-        const e=point.m.elements;
-        const facing=(e[12]*view.x+e[13]*view.y+e[14]*view.z)/R;
-        if(facing<-.10)continue;
-        set.mesh.setMatrixAt(n,point.m);set.shadow.setMatrixAt(n++,point.m);
+      for(const {m} of set.active) {
+        if(!view.sees(centre.setFromMatrixPosition(m),radius)) continue;
+        set.mesh.setMatrixAt(n,m);
+        set.shadow.setMatrixAt(n++,m);
       }
       set.mesh.count=set.shadow.count=n;
-      set.mesh.instanceMatrix.needsUpdate=set.shadow.instanceMatrix.needsUpdate=true;
+      upload(set.mesh.instanceMatrix,n);
+      upload(set.shadow.instanceMatrix,n);
     }
   }
   function dispose(){
