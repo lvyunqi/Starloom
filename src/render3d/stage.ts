@@ -17,7 +17,7 @@ import { radius } from '../game/layout';
 import { mount as socketPoint,assemblerScale } from './planning';
 import { PortHints, Blueprint, RemovalPreview, arm, beamHeight, parcelSize, suspendedY } from './planning';
 import { OreMarkers } from './oreMarkers';
-import { beltRun, endsAtMachine, junction, accepts, connections, entries, outputs, track } from '../game/logistics';
+import { doorTrack, beltRun, endsAtMachine, junction, accepts, connections, entries, outputs, track } from '../game/logistics';
 import { BELT_SPEED } from '../game/data';
 import type { BeltTile, Direction, Tile, Sorter } from '../game/types';
 import * as THREE from 'three';
@@ -698,8 +698,11 @@ export class Stage {
         if (t.type === 'belt') return;
         const offset = !sorter && n.type === 'belt' ? (output ? 0.5 : -0.5) : 0;
         const [dx,dy] = DIRS[entry];
-        const toward = new THREE.Vector3(...tilePoint(n.x + dx*offset,n.y + dy*offset,TILE_ALT));
-        sockets.push({t,origin:socketPoint(t,n),toward});
+        const origin=socketPoint(t,n);
+        const toward=t.type==='storage'
+          ? V(tilePoint(origin.x+dx*(output?-1:1)*(t.pitch??1),origin.y+dy*(output?-1:1),TILE_ALT))
+          : V(tilePoint(n.x+dx*offset,n.y+dy*offset,TILE_ALT));
+        sockets.push({t,origin,toward});
         this.ports.push({source,target,output});
       };
       if(source.type!=='miner' && source.type!=='pump'&&source.type!=='well') socket(source,target,true);
@@ -715,7 +718,7 @@ export class Stage {
         const distance = Math.min(dummy.position.distanceTo(toward)*0.89,4.65*machineScale(t.type));
         dummy.lookAt(toward);
         dummy.translateZ(t.wide?0:distance);
-        dummy.scale.setScalar(1);
+        dummy.scale.setScalar(t.type==='storage' ? .83 : 1);
         dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix);
       });
       this.scene.add(mesh); this.portMeshes.push(mesh); this.portTimer = 0;
@@ -821,11 +824,11 @@ export class Stage {
         this.itemsMesh.setMatrixAt(n, box.matrix);
         this.itemsMesh.setColorAt(n++,this.itemColor.set(ITEMS[parcel.id].color));
       }
-      const pointOnBelt=(t:BeltTile,distance:number,entry?:Direction)=>{
+      const pointOnBelt=(t:BeltTile,run:ReturnType<typeof beltRun>,distance:number,entry?:Direction)=>{
         const p=this.starts.has(t)?Math.max(.5,distance):this.stops.has(t)?Math.min(.5,distance):distance;
         const from=!t.elevated && !t.bridge && entry!==undefined && entry!==t.dir ? entry : this.defaultEntry.get(t)!;
-        const route=this.merges.has(t)?junction:track;
-        return {path:route(t,from,p),route,from,p};
+        const route=p<0||p>1||(p<.5?run.input:run.output)?.short ? doorTrack : this.merges.has(t)?junction:track;
+        return {path:route(t,from,p,run),route,from,p};
       };
       const smooth=(p:number)=>p<=0?0:p>=1?1:p*p*(3-2*p);
       for(const [sorter,{pivot,length}] of this.carriers) {
@@ -844,7 +847,7 @@ export class Stage {
           if(belt?.type==='belt') {
             const run=beltRun(state,belt);
             const distance=pickup && sorter.cargo.pickup!==undefined ? run.start+sorter.cargo.pickup*run.length : .5;
-            const {path}=pointOnBelt(belt,distance,pickup?sorter.cargo.from:undefined);
+            const {path}=pointOnBelt(belt,run,distance,pickup?sorter.cargo.from:undefined);
             box.position.lerp(V(tilePoint(path.x,path.y,ITEM_ALT)),1-lift);
           }
         }
@@ -860,10 +863,10 @@ export class Stage {
         for (const it of t.items) {
           if (n >= 800) break;
           const distance=run.start+it.p*run.length;
-          const {p,from,route,path}=pointOnBelt(t,distance,it.from);
+          const {p,from,route,path}=pointOnBelt(t,run,distance,it.from);
           const pos = tilePoint(path.x, path.y, ITEM_ALT + elevation(t,p));
           this.itemDummy.position.set(pos[0], pos[1], pos[2]);
-          const next = route(t,from,p + 0.001);
+          const next = route(t,from,p + 0.001,run);
           this.itemDummy.up.copy(this.itemDummy.position).normalize();
           this.itemDummy.lookAt(...tilePoint(next.x,next.y,ITEM_ALT + elevation(t,p + 0.001)));
           this.itemDummy.scale.set(1, 1, 1); this.itemDummy.updateMatrix();

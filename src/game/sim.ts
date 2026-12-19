@@ -723,18 +723,20 @@ const outputCursor = new WeakMap<object, number>();
 
 function pushStorage(state: GameState, tile: import('./types').StorageTile): void {
   const links=connections(state).outgoing.get(tile); if(!links) return;
-  for(const bin of bins(tile)) for(const id of Object.keys(bin) as ItemId[]) {
-    if(!(bin[id]??0)) continue;
-    for(const link of links) {
-      if(link.target.type==='belt') {
-        const {length}=beltRun(state,link.target);
-        if(link.target.items.some(it=>it.p*length<BELT_GAP)) continue;
-        link.target.items.push({id,p:0,from:link.entry});
-        bin[id]!--;
-        break;
-      }
-      if(acceptItem(state,link.target,id)) { bin[id]!--; break; }
-    }
+  const offset=outputCursor.get(tile)??0;
+  const layers=bins(tile);
+  for(let i=0;i<links.length;i++) {
+    const index=(offset+i)%links.length;
+    const {target,entry}=links[index];
+    if(target.type!=='belt') continue;
+    const {length}=beltRun(state,target);
+    if(target.items.some(it=>it.p*length<BELT_GAP)) continue;
+    const bin=layers.find(layer=>Object.values(layer).some(n=>n));
+    if(!bin) break;
+    const id=(Object.keys(bin) as ItemId[]).find(k=>bin[k])!;
+    target.items.push({id,p:0,from:entry});
+    bin[id]!--;
+    outputCursor.set(tile,index+1);
   }
 }
 

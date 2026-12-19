@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { offset,wrap, socket as port, address,mounting as socket } from '../game/layout';
+import { offset,wrap, socket as port,socketAt,storagePad,STORAGE_SLOTS,storageBeltCell,address,mounting as socket } from '../game/layout';
 import { buildDeck,elevation } from './beltKit';
 import { downstream, adjacent, entries, track, connections } from '../game/logistics';
 import type { BeltTile, Tile } from '../game/types';
@@ -80,16 +80,21 @@ export class PortHints {
       const selected=a && address(t)===address(a)?b:b && address(t)===address(b)?a:undefined;
       for(const [side,[dx,dy]] of DIRS.entries()) {
         if((t.type==='well'||t.type==='miner'||t.type==='pump') && side!==(t.facing??1)) continue;
-        const lanes=t.wide&&!direct&&t.type!=='smelter'?[-1,0,1]:[0];
+        const lanes=t.type==='storage'?STORAGE_SLOTS:t.wide&&!direct&&t.type!=='smelter'?[-1,0,1]:[0];
         for(const i of lanes) {
           if(count>=this.pads.instanceMatrix.count) break;
-          const outer={x:wrap(t.x+(dx*3+Math.abs(dy)*i)*(t.pitch??1)),y:t.y+dy*3+Math.abs(dx)*i};
-          const p=port(t,outer);
+          const p=socketAt(t,side,i);
+          const outside=t.type==='storage'?storageBeltCell(t,side,i,s):null;
           const active=type==='sorter'?selected && port(t,selected).id===p.id:
-            [a,b].some(c=>c && (t.type==='smelter'&&t.wide ? address(p)===address(c) : wrap(p.x+dx*(t.pitch??1))===c.x && p.y+dy===c.y));
-          const pad=socket(t,outer);
+            [a,b].some(c=>c && (t.type==='smelter'&&t.wide ? address(p)===address(c) :
+              t.type==='storage' ? !!outside&&address(outside)===address(c) :
+              wrap(p.x+dx*(t.pitch??1))===c.x && p.y+dy===c.y));
+          const w=t.type==='smelter' ? .79 : 1;
           const shift=t.wide ? .3 : .61;
-          dummy.position.copy(point({x:pad.x+dx*shift*(t.pitch??1),y:pad.y+dy*shift},2.6));
+          const pad=t.type==='storage'?storagePad(t,side,i):{
+            x:t.x+offset(t.x,p.x)*w+dx*shift*(t.pitch??1),y:t.y+(p.y-t.y)*w+dy*shift
+          };
+          dummy.position.copy(point(pad,2.6));
           dummy.quaternion.copy(turn(t,0));
           dummy.scale.setScalar(active?1.22:1);
           dummy.updateMatrix();
@@ -320,7 +325,7 @@ export class Blueprint {
             border.scale.set(x?.26:half*2,.15,z?.26:half*2);
           }
         }
-        for(const [x,z] of DIRS) for(const lane of type==='storage'||type==='smelter'?[0]:[-1,0,1]) {
+        for(const [x,z] of DIRS) for(const lane of type==='storage'?[-.45,.45]:type==='smelter'?[0]:[-1,0,1]) {
           const slot=mesh(base,block,this.edge);
           const w=type==='smelter'||type==='storage'?8:type==='assembler'?17:10;
           slot.position.set(w*x+9*lane*z,1,-w*z+9*lane*x);

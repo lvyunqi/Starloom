@@ -482,11 +482,21 @@ export function getBuildingKit(): BuildingKit {
     rbox(8.8,.6,8.8,PAL.steel,[0,.35,0]),
     rbox(8.8,.7,8.8,PAL.cream,[0,4.55,0]),
     rbox(6,.25,6,PAL.cobalt,[0,4.95,0]),
-    ...[-1,1].flatMap(d=>[
-      box(3.3,2.5,.5,PAL.orange,[0,2,d*4.2]),box(.5,2.5,3.3,PAL.orange,[d*4.2,2,0]),
-      box(2.7,1.8,.6,PAL.slate,[0,2,d*4.21]),box(.6,1.8,2.7,PAL.slate,[d*4.21,2,0]),
-      ...[-1,1].map(i=>box(.68,4,.68,PAL.cream,[i*4,2.5,d*4]))
-    ])
+    ...[-1,1].flatMap(side=>[-1,1].flatMap(lane=>[
+      rbox(2.4,2.5,.5,PAL.orange,[lane*2,2.1,side*4.2]),
+      rbox(1.78,1.82,.58,PAL.charcoal,[lane*2,2.1,side*4.23]),
+      rbox(.22,1.42,.64,PAL.slate,[lane*2,2.1,side*4.26]),
+      rbox(.5,2.5,2.4,PAL.orange,[side*4.2,2.1,lane*2]),
+      rbox(.58,1.82,1.78,PAL.charcoal,[side*4.23,2.1,lane*2]),
+      rbox(.64,1.42,.22,PAL.slate,[side*4.26,2.1,lane*2]),
+    ])),
+    ...[-1,1].flatMap(side=>[-1,1].map(lane=>rbox(.68,4,.68,PAL.cream,[lane*4,2.5,side*4])))
+  ]);
+  lights.storage=merge([
+    ...[-1,1].flatMap(side=>[-1,1].flatMap(lane=>[
+      box(1.4,.12,.08,PAL.cyan,[lane*2,2.62,side*4.55],undefined,2.4),
+      box(.08,.12,1.4,PAL.cyan,[side*4.55,2.62,lane*2],undefined,2.4),
+    ]))
   ]);
   bodies.thermal=merge([
     rbox(8.8,1.1,8.8,PAL.gunmetal,[0,.55,0]),

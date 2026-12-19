@@ -1,6 +1,6 @@
 import { it,expect } from 'vitest';
 import {newGame,MAP_W,getMap} from '../src/game';
-import {expandWorld,owner,socket,footprint} from '../src/game/layout';
+import {expandWorld,owner,socket,footprint,beltOwner} from '../src/game/layout';
 import {preview,buildLine,type Plan} from '../src/game/construction';
 import {harvest} from '../src/game/mining';
 
@@ -36,6 +36,14 @@ it('keeps adjacent belts across old longitude zero',()=>{
   expect(view.bx).toBe(MAP_W-1);
   expect(s.tiles[(MAP_W-1)+',60'].type).toBe('belt');
   expect(s.tiles['0,60'].type).toBe('belt');
+});
+it('does not claim a neighboring storage mouth as occupied building ground',()=>{
+  const s=newGame();
+  const box=s.tiles['20,60']={type:'storage',x:20,y:60,wide:true,size:2,capacity:24,pulse:0,stacked:0,slots:{}};
+  expect(beltOwner(s,{x:20,y:60})).toBe(box);
+  s.tiles['22,60']={...box,x:22};
+  expect(beltOwner(s,{x:21,y:60})).toBeUndefined();
+  expect(beltOwner(s,{x:19,y:60})).toBe(box);
 });
 it('limits the fan to two rows and one lateral lane on each side',()=>{
   const m=getMap(newGame()); m.res.fill('iron_ore');

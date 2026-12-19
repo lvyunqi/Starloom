@@ -1,6 +1,6 @@
-import {initRings,pitch,snapColumn,type Rings} from './rings';
-import { MAP_H, MAP_W } from './data';
-import type { BuildingId, GameState, Tile } from './types';
+import {gridNeighbor,initRings,pitch,snapColumn,type Rings} from './rings';
+import { DIRS, MAP_H, MAP_W } from './data';
+import type { BuildingId, Direction, GameState, Tile } from './types';
 export type Point={x:number;y:number};
 export const wrap=(x:number)=>(x+MAP_W)%MAP_W;
 export const offset=(a:number,b:number)=>wrap(b-a+MAP_W/2)-MAP_W/2;
@@ -49,11 +49,12 @@ export function snap(s:GameState,p:Point,type:BuildingId) {
 // A belt follows grid lines. The perimeter of a 2x2 furnace is available.
 export function beltOwner(s:GameState,p:Point,approach?:Point) {
   const t=owner(s,p,approach);
-  if(t?.type==='smelter' && t.wide && address(t)!==address(p)) return;
+  if(t?.wide && address(t)!==address(p) &&
+     (t.type==='smelter'||t.type==='storage' && isShortDock(s,t,p))) return;
   return t;
 }
 
-export function blocked(s:GameState,p:Point,size:number,type?:BuildingId) {
+export function blocked(s:GameState,p:Point,size:number,type?:BuildingId,belt?:{dir:number;level?:number;rise?:number}) {
   const r=Math.floor(size/2);
   if(p.y-r<0||p.y+r>=MAP_H) return true;
   const rings=s.geology?.rings;
@@ -63,21 +64,73 @@ export function blocked(s:GameState,p:Point,size:number,type?:BuildingId) {
     const t=s.tiles[wrap(snapColumn(p.x,p.y+j,s.geology?.rings)+i*step)+','+(p.y+j)];
     if((i||j) && ((type==='belt' && t?.type==='smelter' && t.wide) ||
       (type==='smelter' && t?.type==='belt'))) continue;
+    if(type==='belt' && t?.type==='storage' && belt && !belt.level && !belt.rise &&
+       isShortDock(s,t,p,belt.dir)) continue;
     if(t && overlaps(p,size,t,t.size??(t.wide?(t.type==='assembler'?3:span(t.type)):1),rings)) return true;
   }
   return false;
 }
 
-// The outward normal chooses the edge, and the nearest transverse lane chooses its socket.
-export function socket(a:Point & {wide?:boolean;size?:number;type?:string;pitch?:number},b:Point) {
+type PortOwner=Point & {wide?:boolean;size?:number;type?:string;pitch?:number};
+export const STORAGE_SLOTS=[0,1] as const;
+
+export function socketAt(a:PortOwner,side:number,slot=0) {
   const step=a.pitch??1;
-  const dx=offset(a.x,b.x)/step,dy=b.y-a.y;
-  const east=Math.abs(dx)>=Math.abs(dy);
+  const [dx,dy]=DIRS[side];
+  const edge=a.type==='storage'?1:a.size===4?2:a.wide?1:0;
+  const transverse=a.type==='storage'?slot-.5:slot;
+  return {
+    x:wrap(a.x+step*(dx*edge+Math.abs(dy)*transverse)),
+    y:a.y+dy*edge+Math.abs(dx)*transverse,
+    side,slot,id:side+'_'+slot,
+  };
+}
+
+// Keep the original centre line and add a parallel lane one grid step away.
+// A facing building on the normal landing cell leaves just the threshold free.
+export function storageBeltCell(a:PortOwner,side:number,slot:number,s:GameState) {
+  const rings=s.geology?.rings;
+  const [dx,dy]=DIRS[side],lane=slot-1;
+  const edge={x:wrap(a.x+(a.pitch??1)*(dx+Math.abs(dy)*lane)),y:a.y+dy+Math.abs(dx)*lane};
+  const outer=gridNeighbor(edge.x,edge.y,side,rings);
+  if(a.wide && outer) {
+    const installed=s.tiles[address(edge)];
+    if(installed?.type==='belt' && !installed.level && !installed.rise && installed.dir%2===side%2) return edge;
+    const other=s.tiles[address(outer)];
+    if(other?.type==='miner'||other?.type==='well'||other?.type==='pump') {
+      if((other.facing??1)===(side+2)%4) return edge;
+    } else if(other?.type==='smelter'||other?.type==='storage') return edge;
+  }
+  return outer;
+}
+function isShortDock(s:GameState,a:PortOwner,p:Point,dir?:number) {
+  const dx=offset(a.x,p.x)/(a.pitch??1),dy=p.y-a.y;
+  if(Math.max(Math.abs(dx),Math.abs(dy))!==1) return false;
+  for(const side of [0,1,2,3]) {
+    if(dir!==undefined && side%2!==dir%2) continue;
+    const [x,y]=DIRS[side];
+    const cross=x?dy:dx;
+    if(dx*x+dy*y!==1 || (cross!==-1 && cross!==0)) continue;
+    const dock=storageBeltCell(a,side,cross+1,s);
+    if(dock && address(dock)===address(p)) return true;
+  }
+  return false;
+}
+
+// Choose the face by its normal before resolving the channel, including at the seam.
+export function socket(a:PortOwner,b:Point & {dir?:number}) {
+  const dx=offset(a.x,b.x)/(a.pitch??1),dy=b.y-a.y;
+  const corner=a.type==='storage' && Math.abs(dx)===1 && Math.abs(dy)===1 && b.dir!==undefined;
+  const east=corner?b.dir!%2===1:Math.abs(dx)>=Math.abs(dy);
   const side=east?(dx>0?1:3):(dy>0?2:0);
-  const slot=a.wide && a.type!=='storage' && a.type!=='smelter'?Math.max(-1,Math.min(1,east?dy:dx)):0;
-  const edge=a.size===4?2:a.wide?1:0;
-  return {x:wrap(a.x+step*(east?Math.sign(dx)*edge:slot)),y:a.y+(east?slot:Math.sign(dy)*edge),
-    side,slot,id:side+'_'+slot};
+  const cross=east?dy:dx;
+  const slot=a.type==='storage'?(cross<0?0:1):
+    a.wide&&a.type!=='smelter'?Math.max(-1,Math.min(1,cross)):0;
+  return socketAt(a,side,slot);
+}
+export function storagePad(a:PortOwner,side:number,slot:number) {
+  const p=socketAt(a,side,slot),[dx,dy]=DIRS[side];
+  return {x:wrap(a.x+offset(a.x,p.x)*.79+dx*.3*(a.pitch??1)),y:a.y+(p.y-a.y)*.79+dy*.3};
 }
 export function mounting(a:Point & {wide?:boolean;type?:string},b:Point) {
   const p=socket(a,b);
@@ -85,9 +138,39 @@ export function mounting(a:Point & {wide?:boolean;type?:string},b:Point) {
   const w=(a.type==='smelter'||a.type==='storage')?.79:1;
   return {x:wrap(a.x+offset(a.x,p.x)*w),y:a.y+(p.y-a.y)*w};
 }
-export function portName(a:Point & {wide?:boolean},b:Point) {
+export function portName(a:Point & {wide?:boolean;type?:string},b:Point) {
   const p=socket(a,b);
-  return ['北','东','南','西'][p.side]+(a.wide?String(p.slot+2):'')+'口';
+  return ['北','东','南','西'][p.side]+(a.type==='storage'?String(p.slot+1):a.wide&&a.type!=='smelter'?String(p.slot+2):'')+'口';
+}
+
+export function beltLanding(s:GameState,t:Tile,p:ReturnType<typeof socket>) {
+  if(t.type==='storage') return storageBeltCell(t,p.side,p.slot,s);
+  if(t.type==='smelter' && t.wide) return {x:p.x,y:p.y};
+  return gridNeighbor(p.x,p.y,p.side,s.geology?.rings);
+}
+
+// With only one grid point between two buildings, the sorter side and a
+// storage outlet compete for it. A fixed extractor wins, then the sorter.
+// An explicit gesture starting on the storage model bypasses this inference.
+export function beltOrigin(s:GameState,cell:Point) {
+  type Origin={machine:Tile;dir:Direction;sorter:boolean};
+  let storage:Origin|undefined,sorter:Origin|undefined;
+  for(const dir of [0,1,2,3] as const) {
+    const prev=gridNeighbor(cell.x,cell.y,(dir+2)%4,s.geology?.rings);
+    const machine=prev && owner(s,prev,cell);
+    if(!machine || ['belt','wind','solar','tank'].includes(machine.type)) continue;
+    if(machine.type==='miner'||machine.type==='well'||machine.type==='pump') {
+      if((machine.facing??1)===dir) return {machine,dir,sorter:false};
+      continue;
+    }
+    const p=socket(machine,{...cell,dir});
+    if(p.side!==dir) continue;
+    const landing=beltLanding(s,machine,p);
+    if(!landing || address(landing)!==address(cell)) continue;
+    if(machine.type==='storage') storage={machine,dir,sorter:false};
+    else sorter={machine,dir,sorter:true};
+  }
+  return sorter??storage;
 }
 
 // Move the original landing region to temperate latitudes once, retaining compact legacy buildings.

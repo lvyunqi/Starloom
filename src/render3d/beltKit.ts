@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { tilePoint } from '../geo/sphere';
 import { MAP_W, DIRS } from '../game/data';
-import { endsAtMachine, junction, entries, track, connections } from '../game/logistics';
+import { beltRun,doorTrack,endsAtMachine, junction, entries, track, connections } from '../game/logistics';
 import type { GameState, BeltTile } from '../game/types';
 import { TILE_ALT } from './geoKit';
 
@@ -73,39 +73,53 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
   for (const b of belts) {
     stride=b.pitch??1;
     faces?.push({start:index.length/3,lane:b});
+    const run=beltRun(state,b);
     const inputs=entries(state,b);
+    const lo=run.input?.short?run.start:0, hi=run.output?.short?run.start+run.length:1;
+    const sample=(from:typeof b.dir,p:number,straight=false)=>{
+      if(p<0 || p>1 || (p<.5?run.input:run.output)?.short) return doorTrack(b,from,p,run);
+      return straight?junction(b,from,p):track(b,from,p);
+    };
     const stop=endsAtMachine(state,b,b.dir);
-    if(inputs.length>1 && !stop) {
+    if(inputs.length>1 && !stop && !run.input?.short && !run.output?.short) {
       hub(b,[...inputs,b.dir].sort((a,b)=>a-b));
       continue;
     }
     inputs.forEach((from, layer) => {
       const start=endsAtMachine(state,b,from);
       if(stop || start) {
-        const lo=start ? .5 : 0, hi=stop ? .5 : 1;
-        if(hi>lo) strip(3,p=>({...junction(b,from,lo+p*(hi-lo)),h:0}),layer);
+        const a=start ? .5 : lo,z=stop ? .5 : hi;
+        if(z>a) strip(8,p=>({...sample(from,a+p*(z-a),true),h:0}),layer);
         else strip(2,p=>({...junction(b,from,.46+p*.08),h:0}),layer);
         return;
       }
-      strip(b.elevated || b.rise!==undefined ? 16 : (from + 2) % 4 === b.dir ? 3 : 10, p => ({
-        ...track(b, from, p), h: elevation(b, p)
+      strip(b.elevated || b.rise!==undefined || lo || hi!==1 ? 16 : (from + 2) % 4 === b.dir ? 3 : 10, p => ({
+        ...sample(from,lo+p*(hi-lo)), h: elevation(b, p)
       }), layer);
     });
   }
-  if(includeLinks) for (const links of connections(state).outgoing.values()) for (const {source:a,target:b,entry,sorter} of links) {
-    if(sorter || !belts.includes((a.type==='belt'?a:b) as BeltTile)) continue;
+  const visible=includeLinks?new Set(belts):null;
+  if(visible) for (const links of connections(state).outgoing.values()) for (const {source:a,target:b,entry,sorter} of links) {
+    if(sorter || !visible.has((a.type==='belt'?a:b) as BeltTile)) continue;
     stride=(a.type==='belt'?a:b).pitch??1;
+    const belt=(a.type==='belt'?a:b) as BeltTile;
+    if(a.type==='storage'||b.type==='storage') {
+      const run=beltRun(state,belt),input=a.type==='storage';
+      const start=input?run.start:1,end=input?0:run.start+run.length;
+      if(end<=start) continue;
+      faces?.push({start:index.length/3,lane:belt});
+      strip(10,p=>({...doorTrack(belt,entry,start+(end-start)*p,run),h:0}));
+      continue;
+    }
     const d = DIRS[entry];
     let x = a.x, y = a.y, tx = b.x, ty = b.y;
     if (tx - x > MAP_W/2) tx -= MAP_W;
     if (x - tx > MAP_W/2) tx += MAP_W;
     if (a.type === 'belt') { x -= d[0]*stride/2; y -= d[1]/2; }
     if (b.type === 'belt') { tx += d[0]*stride/2; ty += d[1]/2; }
-    if(a.type==='storage'||a.type==='well'||a.type==='pump'||a.type==='miner') {
-      const reach=a.type==='storage'?.8:.43;
-      x-=d[0]*reach*stride; y-=d[1]*reach;
+    if(a.type==='well'||a.type==='pump'||a.type==='miner') {
+      x-=d[0]*.43*stride; y-=d[1]*.43;
     }
-    if(b.type==='storage') {tx+=d[0]*.8*stride;ty+=d[1]*.8;}
     const len = Math.hypot((tx-x)/stride,ty-y);
     if (!len) continue;
     faces?.push({start:index.length/3,lane:(a.type==='belt'?a:b) as BeltTile});

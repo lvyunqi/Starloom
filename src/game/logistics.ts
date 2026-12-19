@@ -1,11 +1,11 @@
 import {isTower,room,supplies,specs,bayFor,type Supply} from './freight';
 import {gridNeighbor} from './rings';
-import { beltOwner,wrap,socket,offset } from './layout';
+import { address,beltOwner,wrap,socket,STORAGE_SLOTS,storageBeltCell,offset } from './layout';
 import { equipment,canReturn,bins,receiving,used,BOX } from './inventory';
 import { harvest } from './mining';
 import {recipeRate} from './rates';
 import {isLiquid,LIQUID_TANK_CAPACITY} from './liquids';
-import { DIRS, EJECTOR_CAP, MACHINE_IN_CAP, MAP_W, MAP_H, RECIPES, ITEMS } from './data';
+import { DIRS, EJECTOR_CAP, MACHINE_IN_CAP, RECIPES, ITEMS } from './data';
 import type { BeltTile, Direction, GameState, ItemId, Sorter, Tile } from './types';
 
 export function adjacent(s: GameState, t: Tile, d: number) {
@@ -121,7 +121,7 @@ export function lane(b: BeltTile, dir: number) {
 export function portBudget(t: Tile) {
   if (t.type === 'well'||t.type === 'pump'||t.type === 'miner') return { inputs: 0, outputs: 1 };
   if(isTower(t))return {inputs:7,outputs:5};
-  if (t.type === 'storage') return { inputs: 4, outputs: 4 };
+  if (t.type === 'storage') return { inputs: 8, outputs: 8 };
   if (t.type==='launchpad')return {inputs:2,outputs:0};
   if (t.type === 'ejector') return { inputs: 1, outputs: 0 };
   if(t.type==='thermal'||t.type==='nuclear'||t.type==='fusionPlant')return {inputs:3,outputs:3};
@@ -149,7 +149,7 @@ export function sorterError(s:GameState, from:string, to:string) {
     })) return '接口已占用';
   }
   if ((a.type==='belt'&&(a.level||a.rise))||(b.type==='belt'&&(b.level||b.rise))) return '分拣器只能接地面带';
-  if (a.type==='storage'||b.type==='storage') return '储存箱四边中央直接接带';
+  if (a.type==='storage'||b.type==='storage') return '储存箱每面两个直连带口';
   if (a.type==='well'||b.type==='well'||a.type==='miner' || b.type==='miner'||a.type==='pump'||b.type==='pump') return '采集设备只从固定出口直连传送带';
   if (a.type==='belt' && b.type==='belt') return '至少一端需要建筑';
   if (s.sorters?.some(f=>f.from===from && f.to===to || f.from===to && f.to===from)) return '已有分拣器';
@@ -192,10 +192,12 @@ export function detachSorter(s:GameState,index:number) {
 }
 
 export interface Link { sorter?:Sorter; source: Tile; target: Tile; entry: Direction }
+interface Door {side:number; shift:number; short:boolean}
+interface BeltRun {start:number;length:number;input?:Door;output?:Door}
 interface Network {
   placed: number; removed: number;
   incoming: Map<Tile, Link[]>; outgoing: Map<Tile, Link[]>;
-  ranges: Map<BeltTile,{start:number;length:number}>;
+  ranges: Map<BeltTile,BeltRun>;
 }
 const networks = new WeakMap<GameState, Network>();
 export function invalidateLinks(s: GameState) { networks.delete(s); }
@@ -205,15 +207,25 @@ export function connections(s: GameState): Network {
   const cached = networks.get(s);
   if (cached && cached.placed === placed && cached.removed === removed) return cached;
   const incoming = new Map<Tile, Link[]>(), outgoing = new Map<Tile, Link[]>();
-  const ranges=new Map<BeltTile,{start:number;length:number}>();
+  const ranges=new Map<BeltTile,BeltRun>();
   function connect(link:Link) {
     const {source,target}=link;
     // Position 0..1 on a belt includes any extra run inside the crate door.
     const belt=source.type==='storage' ? target : target.type==='storage' ? source : null;
     if(belt?.type==='belt') {
-      const range=ranges.get(belt)??{start:0,length:1};
-      if(source.type==='storage') range.start=-DOOR_RUN;
-      range.length+=DOOR_RUN;
+      const box=source.type==='storage'?source:target;
+      const range:BeltRun=ranges.get(belt)??{start:0,length:1};
+      const dx=offset(box.x,belt.x)/(box.pitch??1),dy=belt.y-box.y;
+      const side=source.type==='storage'?(link.entry+2)%4:link.entry;
+      const slot=(side%2?dy:dx)<0?0:1;
+      const short=Math.max(Math.abs(dx),Math.abs(dy))===1;
+      const door={side,shift:(slot-.5)*.8-(side%2?dy:dx),short};
+      const extra=short?DOOR_RUN-1:DOOR_RUN;
+      if(source.type==='storage') {
+        range.input=door;
+        range.start=-extra;
+      } else range.output=door;
+      range.length+=extra;
       ranges.set(belt,range);
     }
     if(!outgoing.has(source)) outgoing.set(source,[]);
@@ -222,9 +234,9 @@ export function connections(s: GameState): Network {
     incoming.get(target)!.push(link);
   }
   for (const source of Object.values(s.tiles)) {
-    if(source.type==='storage') for(const d of [0,1,2,3] as Direction[]) {
-      const [dx,dy]=DIRS[d];
-      const b=s.tiles[((source.x+dx*2*(source.pitch??1)+MAP_W)%MAP_W)+','+(source.y+dy*2)];
+    if(source.type==='storage') for(const d of [0,1,2,3] as Direction[]) for(const slot of STORAGE_SLOTS) {
+      const cell=storageBeltCell(source,d,slot,s);
+      const b=cell&&s.tiles[address(cell)];
       if(b?.type!=='belt'||b.level||b.rise) continue;
       if(b.dir===d || (b.feed===d && b.dir%2!==d%2)) connect({source,target:b,entry:(d+2)%4 as Direction});
       if(b.dir===(d+2)%4) connect({source:b,target:source,entry:d});
@@ -254,11 +266,30 @@ export function connections(s: GameState): Network {
   return network;
 }
 
-// Crate centre to belt centre is two cells, door face is 0.8 cells out.
+// From the grid edge to just inside the door. Short docks omit one cell.
 export const DOOR_RUN=.85;
-export const normalRun={start:0,length:1};
+export const normalRun:BeltRun={start:0,length:1};
 export function beltRun(s:GameState,b:BeltTile) {
   return connections(s).ranges.get(b)??normalRun;
+}
+
+// Deck and cargo use the same centreline. Blend sideways only on the
+// approach to the door, leaving turns and side feeds on their original grid.
+export function doorTrack(b:BeltTile,from:Direction,p:number,run:BeltRun) {
+  const input=p<.5,door=input?run.input:run.output;
+  const base=junction(b,from,p);
+  if(!door || input && (door.side+2)%4!==from) return base;
+  const distance=input?1-p:p;
+  const begin=door.short ? .5 : 1;
+  const span=door.short ? DOOR_RUN-.5 : DOOR_RUN;
+  const u=Math.min(1,Math.max(0,(distance-begin)/span));
+  const shift=door.shift*u*u*(3-2*u);
+  const slope=door.shift*6*u*(1-u)/span*(input?-1:1);
+  if(door.side%2) {base.y+=shift;base.dy+=slope;}
+  else {base.x+=shift*(b.pitch??1);base.dx+=slope;}
+  const length=Math.hypot(base.dx,base.dy);
+  base.dx/=length;base.dy/=length;
+  return base;
 }
 
 // A machine without a direct connector leaves the last half-cell clear for the sorter.
