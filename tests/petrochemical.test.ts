@@ -43,7 +43,7 @@ describe('oil to red science',()=>{
     s.done=['petroleum'];
     const r=s.tiles['10,10']=newMachine('refinery',10,10,'naphtha');
     s.galaxy!.systems[0].planets[0].windPercent=200;
-    for(const x of [4,6,8,12])s.tiles[x+',6']={type:'wind',x,y:6};
+    for(const x of [8,9,10,11])s.tiles[x+',8']={type:'wind',x,y:8};
     r.inbuf={oil:8};
     expect(portBudget(r)).toEqual({inputs:1,outputs:2});
     for(const x of [9,11]){

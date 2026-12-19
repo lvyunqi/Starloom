@@ -12,7 +12,7 @@ export function factoryGuide(s: GameState): string | null {
   if (m?.circuit) return '首块电路板已完成 · 将装配机接到储存箱';
   if(machines.length){
     const grid=powerReport(s);
-    if(machines.some(t=>!grid.byTile.get(t)?.supply))return '在产线 6 格内建风机，或用电线杆接入电网';
+    if(machines.some(t=>!grid.byTile.get(t)?.supply))return '在设备中心 3 格内建风机，或用电线杆接入电网';
   }
   if (!m?.ironStored && (m || !s.done.includes('assembly'))) {
     if (m?.iron) return '首块铁锭已完成 · 用分拣器从熔炉出料，送入储存箱';

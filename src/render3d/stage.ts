@@ -109,6 +109,8 @@ import {portless} from '../game/powerGrid';
 import {PowerOverlay} from './powerOverlay';
 export class Stage {
   private fields=new PowerOverlay();
+  /** Power facilities whose field is currently interactive/visible. */
+  get visibleFields(): readonly Tile[] { return this.fields.visibleFields; }
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera: THREE.PerspectiveCamera;
@@ -207,8 +209,15 @@ export class Stage {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const cores=navigator.hardwareConcurrency||8;
+    const memory=Number((navigator as Navigator & {deviceMemory?:number}).deviceMemory||0);
+    const lowEnd=cores<=4||(memory>0&&memory<=4);
+    this.quality=lowEnd?'low':'high';
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !lowEnd, alpha: false, powerPreference: 'high-performance' });
+    // A capped DPR avoids a quadratic fill-rate spike on mid-range phones.
+    // High-end devices retain a crisp 1.75x target, while low-end devices
+    // start at 1.25x and skip bloom until the user explicitly selects high.
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowEnd?1.25:1.75));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.18;
@@ -1424,6 +1433,7 @@ export class Stage {
       this.cam.update(dt);
       this.updateRobotVisual(dt);
       this.updateCamera(dt);
+      this.biome?.updateVisibility(this.camera.position);
       this.cargo.project(this.camera,this.time);
       this.updateBotVisualOnly(dt);
       this.updateOreLod();

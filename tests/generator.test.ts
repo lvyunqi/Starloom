@@ -46,7 +46,7 @@ describe('fuelled power plants',()=>{
     const s=newGame(),refinery=newMachine('refinery',10,40,'naphtha');
     const tank:BufferTile={type:'tank',x:12,y:40,stock:{},inbuf:{},outbuf:{}};
     refinery.outbuf.naphtha=1;
-    for(const x of [9,10,11])s.tiles[x+',44']={type:'wind',x,y:44};
+    for(const x of [9,10,11])s.tiles[x+',43']={type:'wind',x,y:43};
     s.tiles['10,40']=refinery;s.tiles['12,40']=tank;s.kits={sorter:1};
     expect(installSorter(s,'10,40','12,40').ok).toBe(true);
     tick(s,.5);tick(s,.5);

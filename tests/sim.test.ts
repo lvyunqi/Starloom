@@ -20,7 +20,7 @@ describe('simulation', () => {
 
   it('belt line: miner -> smelter -> storage receives ingots without auto-looting', () => {
     const s = newGame();
-    expect(place(s, 'wind', 21, 18).ok).toBe(true);
+    expect(place(s, 'wind', 19, 19).ok).toBe(true);
     expect(place(s, 'miner', 17, 20).ok).toBe(true);
     expect(place(s, 'belt', 18, 20, { dir: 1 }).ok).toBe(true);
     expect(place(s, 'belt', 19, 20, { dir: 1 }).ok).toBe(true);
@@ -72,7 +72,7 @@ describe('simulation', () => {
 
   it('machines require explicit sorters', () => {
     const s = newGame();
-    expect(place(s, 'wind', 21, 18).ok).toBe(true);
+    expect(place(s, 'wind', 19, 19).ok).toBe(true);
     expect(place(s, 'miner', 17, 20).ok).toBe(true);
     expect(place(s, 'smelter', 18, 20, { recipe: 'smelt_iron' }).ok).toBe(true);
     expect(place(s, 'belt', 19, 20).ok).toBe(true);
@@ -94,7 +94,7 @@ describe('simulation', () => {
 
   it('removal refunds cost and inventory contents', () => {
     const s = newGame();
-    place(s, 'wind', 25, 18);
+    place(s, 'wind', 19, 19);
     place(s, 'miner', 17, 20);
     place(s, 'belt', 18, 20, { dir: 1 });
     const beforeRemoval = { ...s.inv };
@@ -191,7 +191,7 @@ describe('simulation', () => {
 
   it('save / load round trip preserves the factory and keeps running', () => {
     const s = newGame();
-    place(s, 'wind', 25, 18);
+    place(s, 'wind', 19, 19);
     place(s, 'miner', 17, 20);
     place(s, 'smelter', 18, 20, { recipe: 'smelt_iron' });
     place(s, 'belt', 19, 20, { dir: 1 });

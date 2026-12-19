@@ -11,14 +11,14 @@ it('keeps demand local even when global generation exceeds total demand',()=>{
   const s=newGame();
   s.tiles['10,70']={type:'wind',x:10,y:70};
   s.tiles['11,70']={type:'wind',x:11,y:70};
-  const powered=s.tiles['17,70']=newMachine('smelter',17,70,'smelt_iron');
+  const powered=s.tiles['14,70']=newMachine('smelter',14,70,'smelt_iron');
   const dark=s.tiles['4,71']=newMachine('smelter',4,71,'smelt_iron');
   powered.inbuf.iron_ore=dark.inbuf.iron_ore=5;
   const grid=powerReport(s);
   expect(grid.total.supply).toBeGreaterThan(grid.total.demand);
   expect(grid.total.eff).toBe(.5);
   expect(grid.byTile.get(dark)).toBe(grid.offline);
-  expect(fieldAt(s,{x:17,y:70})).toBe(s.tiles['11,70']);
+  expect(fieldAt(s,{x:14,y:70},grid.nodes)).toBe(s.tiles['11,70']);
   advance(s,.25);
   expect(powered.progress).toBeGreaterThan(0);
   expect(dark.progress).toBe(0);
@@ -30,7 +30,9 @@ it('connects across the seam at five cells, without merging overlapping fields',
   const n=s.tiles[(MAP_W-3)+',70']={type:'pole',x:MAP_W-3,y:70};
   expect(powerReport(s).regions).toHaveLength(1);
   n.x--;
-  expect(powerReport(s).regions).toHaveLength(2);
+  expect(powerReport(s).regions).toHaveLength(1);
+  for(const type of ['wind','pole','pylon'] as const)expect(field(type)).toBe(3);
+  expect(field('spaceRelay')).toBe(15);
   expect(field('solar')).toBe(1);
   for(const type of ['thermal','nuclear','fusionPlant'] as const)expect(field(type)).toBe(2);
 });
@@ -39,7 +41,7 @@ it('recalculates distant service when a passive relay moves or is removed',()=>{
   const s=newGame();
   s.tiles['10,70']={type:'wind',x:10,y:70};
   const n=s.tiles['28,70']={type:'pylon',x:28,y:70};
-  const t=s.tiles['34,70']=newMachine('smelter',34,70,'smelt_iron');
+  const t=s.tiles['31,70']=newMachine('smelter',31,70,'smelt_iron');
   expect(powerReport(s).byTile.get(t)).toMatchObject({eff:1,demand:180});
   n.x++;
   expect(powerReport(s).byTile.get(t)?.eff).toBe(0);
@@ -61,7 +63,8 @@ it('charges the space relay once and reports overload separately from uncovered 
   const grid=powerReport(s);
   expect(grid.byTile.get(b)).toBe(grid.offline);
   expect(grid.byTile.get(a)?.demand).toBe(450);
-  expect(loadRatio(grid.regions[0])).toBeGreaterThan(2);
+  const relayRegion=grid.regions.find(r=>r.nodes.some(n=>n.type==='spaceRelay'))!;
+  expect(loadRatio(relayRegion)).toBeGreaterThan(2);
 });
 
 it('stops both sorter pickup and suspended cargo when its circuit drops',()=>{
@@ -72,11 +75,11 @@ it('stops both sorter pickup and suspended cargo when its circuit drops',()=>{
   expect(installSorter(s,'6,40','7,40').ok).toBe(true);
   advance(s,.25);
   expect(t.outbuf.iron_ingot).toBe(2);
-  s.tiles['13,40']={type:'wind',x:13,y:40};
+  s.tiles['10,40']={type:'wind',x:10,y:40};
   advance(s,.25);
   const arm=s.sorters![0],progress=arm.cargo?.progress;
   expect(progress).toBeGreaterThan(0);
-  delete s.tiles['13,40'];
+  delete s.tiles['10,40'];
   advance(s,.5);
   expect(arm.cargo?.progress).toBe(progress);
 });

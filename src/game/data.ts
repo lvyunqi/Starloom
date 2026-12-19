@@ -90,19 +90,19 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   },
   pole: {
     name:'电线杆',short:'电线杆',cost:{iron_ingot:2,coil:1},power:0,category:'power',
-    desc:'供电直径 12 格 · 连线 5 格',hint:'无源中继 · 不耗电',
+    desc:'供电直径 6 格 · 连线 15 格',hint:'无源中继 · 不耗电',
   },
   pylon: {
     name:'电磁力杆',short:'电磁杆',cost:{steel:4,coil:6,circuit:2},power:0,category:'power',
-    desc:'供电直径 12 格 · 连线 18 格',hint:'远距离无源中继 · 不耗电',
+    desc:'供电直径 6 格 · 连线 18 格',hint:'远距离无源中继 · 不耗电',
   },
   spaceRelay: {
     name:'空间电磁中继器',short:'空间中继',cost:{steel:10,supercoil:4,processor:3,capacitor:4},power:90,category:'power',
-    desc:'供电直径 30 格 · 连线 30 格',hint:'占地 2×2 · 持续耗电 90 kW',
+    desc:'供电直径 30 格 · 连线 15 格',hint:'占地 2×2 · 持续耗电 90 kW',
   },
   wind: {
     name: '风力涡轮机', short: '风机', cost: { iron_ingot: 12, gear: 4, coil: 2 }, power: -300, category: 'power',
-    desc: '额定 300 kW · 风力上限 200%',
+    desc: '供电直径 6 格 · 额定 300 kW',
     hint: '实际输出 = 额定功率 × 行星风力',
   },
   solar: {

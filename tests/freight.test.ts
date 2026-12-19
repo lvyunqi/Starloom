@@ -61,7 +61,7 @@ for(const kind of ['tower','relay'] as const){
     const {s,a,b}=network(kind);
     a.dock.drone=specs[kind].drone;
     s.galaxy!.systems[0].planets[0].windPercent=200;
-    for(let x=0;x<20;x++)s.tiles[x+',76']={x,y:76,type:'wind'};
+    for(let x=0;x<20;x++)s.tiles[x+',78']={x,y:78,type:'wind'};
     const v=fleetRate(kind,'local',localSeconds(a,b));
     let sent=0;
     for(let i=0;i<240/STEP;i++){
@@ -186,7 +186,7 @@ it('uses the same physical orbits as the sky, and freezes the travel time at dep
 it('feeds tower stock through filtered sorters and refunds cargo on teardown',()=>{
   const {s,a}=network();
   s.tiles['11,80']={type:'belt',x:11,y:80,dir:1,items:[]};
-  s.tiles['10,76']={type:'wind',x:10,y:76};
+    s.tiles['10,78']={type:'wind',x:10,y:78};
   s.kits!.sorter=1;
   s.inv={};a.bays[0].stock=2;a.dock.drone=1;a.bays[0].local='store';
   expect(installSorter(s,'10,80','11,80').ok).toBe(true);

@@ -143,7 +143,7 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
   const plantMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.91,flatShading:true});
   const shadeMat=new T.MeshBasicMaterial({transparent:true,opacity:.35,color:0x031317,depthWrite:false});
   const dummy=new T.Object3D();
-  const sets:{mesh:T.InstancedMesh;shadow:T.InstancedMesh;points:{x:number;y:number;m:T.Matrix4}[]}[]=[];
+  const sets:{mesh:T.InstancedMesh;shadow:T.InstancedMesh;points:{x:number;y:number;m:T.Matrix4}[];active:{x:number;y:number;m:T.Matrix4}[]}[]=[];
   for(let type=0;type<3;type++){
     const points:{x:number;y:number;m:T.Matrix4}[]=[];
     const count=type===2?7400:mode==='abundant'?3800:mode==='frontier'?1150:2250;
@@ -167,17 +167,38 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
     const mesh=new T.InstancedMesh(shape,type===2?new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:1}):plantMat,points.length);
     const shadow=new T.InstancedMesh(new T.CircleGeometry(type===2?.7:2.4,10).rotateX(-Math.PI/2).translate(0,.09,0),shadeMat,points.length);
     group.add(mesh,shadow);
-    sets.push({mesh,shadow,points});
+    sets.push({mesh,shadow,points,active:points.slice()});
   }
   function clearSites(covered:Set<string>) {
-    for(const {mesh,shadow,points} of sets) {
-      let n=0; // compact visible instances
-      for(const {x,y,m} of points) {
-        if(covered.has(snapColumn(x,Math.round(y),map.rings)+','+Math.round(y))) continue;
-        mesh.setMatrixAt(n,m);shadow.setMatrixAt(n++,m);
+    for(const set of sets) {
+      // Keep the complete procedural list separate from the active instance
+      // list. Camera culling can now be recomputed without regenerating any
+      // vegetation or disturbing the deterministic seed layout.
+      set.active=set.points.filter(({x,y})=>!covered.has(snapColumn(x,Math.round(y),map.rings)+','+Math.round(y)));
+      let n=0;
+      for(const {m} of set.active){set.mesh.setMatrixAt(n,m);set.shadow.setMatrixAt(n++,m);}
+      set.mesh.count=set.shadow.count=n;
+      set.mesh.instanceMatrix.needsUpdate=set.shadow.instanceMatrix.needsUpdate=true;
+    }
+  }
+  let lastView:T.Vector3|undefined;
+  function updateVisibility(camera:T.Vector3){
+    const view=camera.clone().normalize();
+    if(lastView&&lastView.dot(view)>.998)return;
+    lastView=view;
+    // The terrain sphere occludes the far hemisphere. Keep a small horizon
+    // band for orbiting views, cutting vegetation instance submissions roughly
+    // in half on low-memory phones while retaining a soft edge at the limb.
+    for(const set of sets){
+      let n=0;
+      for(const point of set.active){
+        const e=point.m.elements;
+        const facing=(e[12]*view.x+e[13]*view.y+e[14]*view.z)/R;
+        if(facing<-.10)continue;
+        set.mesh.setMatrixAt(n,point.m);set.shadow.setMatrixAt(n++,point.m);
       }
-      mesh.count=shadow.count=n;
-      mesh.instanceMatrix.needsUpdate=shadow.instanceMatrix.needsUpdate=true;
+      set.mesh.count=set.shadow.count=n;
+      set.mesh.instanceMatrix.needsUpdate=set.shadow.instanceMatrix.needsUpdate=true;
     }
   }
   function dispose(){
@@ -186,5 +207,5 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
       m.dispose();m.geometry.dispose();(m.material as T.Material).dispose();
     }
   }
-  return {group,geo,mat,clearSites,dispose,time};
+  return {group,geo,mat,clearSites,updateVisibility,dispose,time};
 }
