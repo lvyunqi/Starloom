@@ -15,8 +15,8 @@ describe('progression loop (headless)', () => {
     expect(s.done).toContain('matrix_lab');
     expect(unlocked(s).recipes.has('blue_matrix')).toBe(true);
     // build one lab powered and fed to produce blue matrix
-    place(s, 'wind', 26, 16); place(s, 'wind', 27, 16);
-    place(s, 'wind', 28, 16); place(s, 'wind', 29, 16);
+    place(s, 'wind', 19, 15); place(s, 'wind', 20, 15);
+    place(s, 'wind', 21, 16); place(s, 'wind', 21, 17);
     const p = place(s, 'lab', 22, 16, { recipe: 'blue_matrix' });
     expect(p.ok).toBe(true);
     const t = s.tiles['22,16'] as any;

@@ -50,7 +50,7 @@ it('does not let the empty bottom level steal from an active upper outlet',()=>{
 
 it('retains parallel sorter lanes and cargo across saves, moving and recycling',()=>{
   const {s,box}=setup();pair(s,0);
-  s.tiles['20,56']={type:'wind',x:20,y:56};
+  s.tiles['20,57']={type:'wind',x:20,y:57};
   const port={side:1,slot:1};
   expect(installSorter(s,'20,60','22,60',0,0,port).ok).toBe(true);
   expect(installSorter(s,'20,60','22,60',1,2,port).ok).toBe(true);

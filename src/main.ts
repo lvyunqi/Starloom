@@ -517,7 +517,7 @@ async function boot() {
     }
     else {
       if(t) {
-        const node=fieldAt(state,t);
+        const node=fieldAt(state,t,stage.visibleFields);
         if(node){selected={x:node.x,y:node.y,details:true};refreshUI();return;}
         const map=getMap(state),index=t.y*MAP_W+t.x,id=map.res[index];
         if(id) ui.toast(ITEMS[id].name+' · '+coord(t)+' · 剩余 '+map.amounts![index].toLocaleString()+' 份');

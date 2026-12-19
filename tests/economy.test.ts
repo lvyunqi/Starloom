@@ -70,7 +70,7 @@ describe('finite deposits',()=>{
     s.tiles['29,69']=t;
     tick(s,3);
     expect(s.geology!.spent).toEqual({});
-    s.tiles['32,70']={type:'wind',x:32,y:70};
+    s.tiles['31,69']={type:'wind',x:31,y:69};
     t.outbuf.iron_ore=16;
     tick(s,3);
     expect(s.geology!.spent).toEqual({});

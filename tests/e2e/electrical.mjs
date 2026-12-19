@@ -55,25 +55,30 @@ try {
   await press('touchStart',20,70);
   await p.locator('.selection-strip').waitFor();
   const wired=()=>window.__starloom.stage.fields.wires.mesh.geometry.getAttribute('position')?.count>0;
+  const previewWired=()=>window.__starloom.stage.fields.previewWires.mesh.geometry.getAttribute('position')?.count>0;
   await press('touchMove',18,70);
   await p.waitForFunction(()=>window.__starloom.buildMode==='pole');
-  await p.waitForFunction(()=>!window.__starloom.stage.fields.wires.mesh.geometry.getAttribute('position')?.count);
+  // Installed circuit links remain visible in the new HUD. The drag preview
+  // has its own batch and is the signal that the placement is following the
+  // finger.
+  await p.waitForFunction(previewWired);
   await press('touchMove',19,70);
-  await p.waitForFunction(wired);
+  await p.waitForFunction(previewWired);
   await press('touchEnd',19,70);
   await p.waitForTimeout(500);
   await shot('link');
   await tap('confirm-line');
   await p.waitForFunction(()=>window.__starloom.state.tiles['19,70']?.type==='pole');
+  await p.waitForFunction(wired);
   await p.evaluate(()=>{
     const g=window.__starloom,s=g.state;
-    s.tiles['26,73']={...s.tiles['27,70'],x:26,y:73,type:'refinery',recipe:null};
-    s.stats.placed++;
+    for(const [x,y] of [[24,71],[23,70],[25,70]])s.tiles[x+','+y]={...s.tiles['27,70'],x,y,type:'refinery',recipe:null};
+    s.stats.placed+=3;
     g.refreshUI();
   });
   await p.waitForFunction(()=>window.__starloom.stage.fields.alerts.mesh.visible);
   await shot('overload');
-  await aim(30,70,0);
+  await p.evaluate(()=>{window.__starloom.select(24,70);});
   await p.locator('.circuit.overload').waitFor();
   assert.match(await p.locator('.circuit').innerText(),/缺口/);
   await shot('shortage');

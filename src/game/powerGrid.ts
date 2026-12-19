@@ -18,9 +18,12 @@ export const isPole=(type:BuildingId)=>type==='pole'||type==='pylon'||type==='sp
 export const portless=(type:BuildingId)=>isPole(type)||type==='wind'||type==='solar';
 export const gridNode=(t:Site & {recipe?:string|null})=>isPole(t.type)||BUILDINGS[t.type].power<0||
   (t.type==='exchange'&&t.recipe==='discharge');
-export const reach=(type:BuildingId)=>type==='spaceRelay'?30:type==='pylon'?18:5;
+// Ordinary poles and the space relay now bridge fifteen cells. The taller
+// electromagnetic pylon keeps its long-range eighteen-cell link. Coverage is
+// a separate, smaller field used for supplying nearby buildings.
+export const reach=(type:BuildingId)=>type==='spaceRelay'||type==='pole'?15:type==='pylon'?18:5;
 // The one-cell fringe on large generators begins at the outermost occupied cell.
-export const field=(type:BuildingId)=>type==='spaceRelay'?15:type==='wind'||isPole(type)?6:radius(type)+1;
+export const field=(type:BuildingId)=>type==='spaceRelay'?15:type==='wind'||isPole(type)?3:radius(type)+1;
 export function distance(s:GameState,a:Point,b:Point){
   const rings=s.geology?.rings;
   return Math.hypot(offset(a.x,b.x)/Math.max(pitch(a.y,rings),pitch(b.y,rings)),a.y-b.y);
@@ -239,9 +242,9 @@ function outbufCount(tile: MachineTile): number {
 }
 
 // Prefer the closest ring edge so adjacent circuits can be inspected separately.
-export function fieldAt(s:GameState,p:Point){
+export function fieldAt(s:GameState,p:Point,visible:readonly Tile[]){
   let hit:Tile|undefined,nearest=.68;
-  for(const n of network(s).nodes){
+  for(const n of visible){
     const gap=Math.abs(distance(s,p,n)-field(n.type));
     if(gap<nearest){nearest=gap;hit=n;}
   }
