@@ -783,6 +783,8 @@ button.slot { background:linear-gradient(145deg,#244352,#142c36);opacity:1; }
 .mech-layout small,.mech-profile dt {color:#9db5c7;font-size:12px;}
 .mech-profile small,.mech-boost small {display:block;margin-top:5px;}
 .mech-profile dd {margin:0;}
+#ui .mech-profile [data-grid-charge] {color:#92f4cf}
+#ui .mech-profile [data-grid-charge]:empty {display:none}
 .mech-profile dl div {border-bottom:1px solid #86c4e11e;padding:.52em 0;}
 .mech-energy b {font-weight:500;color:#ffe0a3;}
 .mech-energy>div {height:5px;background:#0a1017;margin:8px 0;}
@@ -844,6 +846,10 @@ button.slot { background:linear-gradient(145deg,#244352,#142c36);opacity:1; }
 #ui #inspector .selection-strip {border-top:1px solid #487b77}
 #ui #inspector .selection-strip .ins-ic {color:#84eac4}
 #ui #inspector .selection-strip .ins-name {color:#dffbf1}
+.floor-switch {display:flex;align-items:center;gap:6px;color:#98f5cf;font-size:13px;font-variant-numeric:tabular-nums}
+.floor-switch .btn {width:42px;height:42px;padding:0;font-size:18px;touch-action:manipulation}
+.floor-switch .btn:disabled {opacity:.3}
+#ui #inspector .selection-strip:has(.floor-switch) .ins-head {padding:0}
 #ui #inspector .selection-strip .ins-quick {gap:6px}
 #ui #plan.blocked > span {color:#ffb7ad}
 @media(max-width:540px){

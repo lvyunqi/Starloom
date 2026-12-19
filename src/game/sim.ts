@@ -35,7 +35,7 @@ import { detachSorter, accepts, acceptsAt, connections, invalidateLinks, lane } 
 import { coversDeposit } from './clearance';
 import { span } from './layout';
 import { beltRun,downstream,paths,remainingLanes,sorterTile } from './logistics';
-import { BAG,bag,bins,canReturn,fits,receiving,work } from './inventory';
+import { BAG,BOX,bag,bins,canReturn,fits,receiving,work } from './inventory';
 import { machineStatus, record, startWindow } from './production.js';
 import { migrateGeology, generateMap } from './mapgen.js';
 import { generateGalaxy, upgradeGalaxy, type WorldSettings } from './galaxy.js';
@@ -56,6 +56,7 @@ import type {
   OperationResult,
   RecipeId,
   Sorter,
+  StorageTile,
   Tech,
   TechId,
   Tile,
@@ -358,6 +359,36 @@ export function remove(state: GameState, x: number, y: number): RemovalResult {
   const tile = state.tiles[tileKey];
   if (!tile) return { ok: false, reason: '这里没有建筑' };
   return removeSelection(state,[tile]);
+}
+
+/** Recycle one bin. Higher bins may settle only if their ports are free. */
+export function removeStorageLayer(s:GameState,box:StorageTile,index:number):RemovalResult {
+  const site=key(box.x,box.y),layers=bins(box);
+  if(s.tiles[site]!==box||!Number.isInteger(index)||!layers[index])return {ok:false,reason:'所选箱层已变化'};
+  if(layers.length===1)return removeSelection(s,[box]);
+  const net=connections(s);
+  if(net.incoming.get(box)?.some(l=>(l.targetStorey??0)>index)||
+     net.outgoing.get(box)?.some(l=>(l.sourceStorey??0)>index))
+    return {ok:false,reason:'上层仍有物流连接，请先断开或从顶层回收'};
+
+  const arms=(s.sorters??[]).filter(f=>
+    (f.from===site&&(f.fromStorey??0)===index)||(f.to===site&&(f.toStorey??0)===index));
+  const refund={...layers[index]};
+  if(!s.kits)for(const [item,n] of Object.entries(BUILDINGS.storage.cost))
+    refund[item as ItemId]=(refund[item as ItemId]??0)+n;
+  const cargo=arms.flatMap(f=>f.cargo?[{[f.cargo.id]:1}]:[]);
+  if(!canReturn(s,refund,{storage:1,sorter:arms.length},...cargo))
+    return {ok:false,reason:'背包空间不足，无法回收本层'};
+
+  for(const arm of arms)detachSorter(s,s.sorters!.indexOf(arm));
+  if(s.kits)s.kits.storage=(s.kits.storage??0)+1;
+  refundItems(s,refund);
+  layers.splice(index,1);
+  [box.slots,...box.upper]=layers;
+  box.stacked=layers.length-1;
+  box.capacity=BOX*layers.length;
+  s.stats.removed++;
+  return {ok:true,refund};
 }
 
 export function removeSelection(state:GameState,tiles:Tile[]):RemovalResult {

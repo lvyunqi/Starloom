@@ -495,7 +495,8 @@ export class UI {
       </div>`;
     if (this.lastHtmlSig !== topHtml) { this.lastHtmlSig = topHtml; this.top.innerHTML = topHtml; }
     const battery=this.top.querySelector<HTMLElement>('.energy')!;
-    battery.textContent=Math.ceil(state.charge??60)+' MJ';
+    battery.textContent=(grid.mechKW>0?'⚡':'')+Math.ceil(state.charge??60)+' MJ';
+    battery.title=grid.mechKW>0?'电网补能 +'+Math.round(grid.mechKW)+' kW':'工程机甲';
     battery.classList.toggle('bad',(state.charge??60)<12);
     this.top.classList.toggle('hidden', info.dysonMode);
     const de = this.root.querySelector('#dyson-exit') as HTMLElement;
@@ -634,7 +635,7 @@ export class UI {
     // the tech panel patches its own DOM in place; other panels are static while open (no rebuild → buttons stay clickable)
     if (this.panel === 'tech') patchResearch(this.modal,state,this.techSelected);
     if(this.panel==='station')patchTower(this.modal,state,this.towerKey);
-    if (this.panel === 'fuel') patchCharacter(this.modal,state);
+    if (this.panel === 'fuel') patchCharacter(this.modal,state,grid.mechKW);
     if (this.panel === 'industry') patchIndustry(this.modal,state);
     if (this.panel === 'bag') this.patchBag(state);
     if (this.panel === 'stats') this.patchStats(state);
@@ -658,17 +659,23 @@ export class UI {
     const root=state.tiles[t.x+','+t.y];
     const layers=root.type==='belt'?paths(root):[];
     const key = [t.type, t.x, t.y, 'recipe' in t && t.recipe,t.type==='refinery'&&t.swapOutputs, 'tier' in t&&t.tier, state.done.length, info.copied, layers.length,info.selected?.layer,info.selected?.storey,info.selected?.details,t.type==="storage"&&t.stacked,t.facing,(state.sorters??[]).map(f=>f.tier??1).join(','),state.sorters?.length].join(':');
-    const unit=t.type==='storage'&&t.stacked?'整组':'';
-    const floor=t.type==='storage'&&t.stacked?' · '+((info.selected?.storey??0)+1)+' 层':'';
+    const top=t.type==='storage'?t.stacked??0:0;
+    const level=info.selected?.storey??0;
+    const floor=top?' · '+(level+1)+' 层':'';
     const name='<span class="ins-ic">'+buildingIcon(t.type)+'</span><span class="ins-name">'+esc(b.name)+floor+'</span>';
     if(!info.selected?.details) {
       if(this.inspectorKey===key) return;
       this.inspectorKey=key;
       const extra=t.type==='storage' && (t.stacked??0)<7?'<button class="btn" data-action="stack-storage">叠加</button>':
         t.type==='belt'?'<span class="belt-layer" aria-pressed="true">'+(t.level?'高架 '+t.level:'地面')+'</span><button class="btn" data-action="select-segment">全段选择</button>':'';
-      this.inspectorWrap.innerHTML='<div class="ins-card selection-strip"><div class="ins-head">'+name+'</div><div class="ins-quick">'+
+      const selector=top?`<div class="floor-switch">
+        <button class="btn" data-action="select-floor" data-id="${level-1}" aria-label="下一层" ${level?'':'disabled'}>−</button>
+        <b>${level+1} / ${top+1} 层</b>
+        <button class="btn" data-action="select-floor" data-id="${level+1}" aria-label="上一层" ${level<top?'':'disabled'}>＋</button>
+        </div>`:name;
+      this.inspectorWrap.innerHTML='<div class="ins-card selection-strip"><div class="ins-head">'+selector+'</div><div class="ins-quick">'+
         '<button class="btn primary" data-action="inspect-details">'+(t.type==='storage'?'打开':'详情')+'</button>'+extra+
-        '<button class="btn" data-action="move-building">移动'+unit+'</button><button class="btn danger" data-action="remove-building">回收'+unit+'</button>'+
+        '<button class="btn" data-action="move-building">移动'+(top?'整组':'')+'</button><button class="btn danger" data-action="remove-building">回收'+(top?'本层':'')+'</button>'+
         '<button class="btn ghost" data-action="close-inspector" aria-label="取消选择">✕</button></div></div>';
       return;
     }
@@ -749,7 +756,7 @@ export class UI {
     if('inbuf' in t&&'recipe' in t) html+='<div class="buffers"></div>';
     const pos=t.x+','+t.y;
     const links=(state.sorters??[]).map((f,i)=>(f.from===pos || f.to===pos) &&
-      (t.type!=='belt'||((f.from===pos?f.fromStorey:f.toStorey)??0)===(t.level??0)) ?
+      (t.type!=='belt'&&t.type!=='storage'||((f.from===pos?f.fromStorey:f.toStorey)??0)===(t.type==='belt'?t.level??0:level)) ?
       tierTools(f.tier,'upgrade-sorter',i)+'<button class="btn" data-action="detach" data-id="'+i+'">拆 '+(f.from===pos?'出 → '+f.to:'入 ← '+f.from)+'</button>' : '').join('');
     const turn=t.type==='belt'?'':'<button class="btn" data-action="turn" title="旋转">↻</button>';
     html=html.replace('<div class="ins-actions">','<div class="ins-actions">'+turn+links);
@@ -808,7 +815,7 @@ export class UI {
     } else if(isTower(t))set('tower','储能 '+fmt(t.energy)+' / '+specs[t.type].mj+' MJ　货仓 '+t.bays.length+' / '+specs[t.type].slots);
     else if (t.type === 'storage') {
       const pane=this.inspectorWrap.querySelector<HTMLElement>('[data-dyn=bins]')!;
-      this.storage.update(pane,state,t,slots);
+      this.storage.update(pane,state,t,slots,level);
     } else if(t.type==='tank'){
       const id=Object.keys(t.stock).find(key=>(t.stock[key as ItemId]??0)>0) as ItemId|undefined;
       const network=connections(state);
@@ -888,7 +895,7 @@ export class UI {
     else if (p === 'help') html = this.helpHtml();
     else if (p === 'victory') html = this.victoryHtml(state);
     this.modal.innerHTML = html;
-    if(p==='fuel')patchCharacter(this.modal,state);
+    if(p==='fuel')patchCharacter(this.modal,state,powerReport(state).mechKW);
     if(p==='industry')bindIndustry(this.modal,state);
     if (p === 'stats') this.patchStats(state);
   }

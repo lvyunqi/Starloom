@@ -1562,7 +1562,7 @@ export class Stage {
       this.portHints.update(state,type,this.botFx,this.botFy,cells[0],view.end??cells.at(-1),this.time,
         view.sourceDock,view.targetDock);
       this.preview.update(state,cells,type,this.kit.bodies[type],machineScale(type),!!view.ghostOk,view.focus,view.links,view.end,view.startStorey,view.endStorey,view.sourceDock?.port,view.targetDock?.port);
-      this.editing.update(state,view.edit,this.kit.bodies,machineScale,view.delta,view.valid,view.stacking);
+      this.editing.update(state,view.edit,this.kit.bodies,machineScale,view.delta,view.valid,view.stacking,view.selected?.storey);
       this.removal.update(state,view.removing,this.kit.bodies,machineScale);
       const selected=view.selected?view.edit[0]??state.tiles[view.selected.x+','+view.selected.y]:undefined;
       this.setSelected(selected??null,view.selected?.storey??0);

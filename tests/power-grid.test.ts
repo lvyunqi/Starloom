@@ -1,11 +1,56 @@
 import {it,expect} from 'vitest';
 import {newGame,newMachine,advance,unlocked} from '../src/game/sim';
-import {field,fieldAt,powerReport,loadRatio,reach} from '../src/game/powerGrid';
+import {field,fieldAt,powerReport,loadRatio,reach,setMechPosition} from '../src/game/powerGrid';
 import {MAP_W} from '../src/game/data';
 import {span} from '../src/game/layout';
 import {enqueue} from '../src/game/inventory';
 import {installSorter} from '../src/game/logistics';
 import {validateEnvelope,makeEnvelope} from '../src/save/envelope';
+
+it('meters only local spare power into a moving mech after production',()=>{
+  const s=newGame();
+  s.tiles['10,70']={type:'wind',x:10,y:70};
+  s.tiles['20,70']={type:'pole',x:20,y:70};
+  s.tiles['22,70']=newMachine('smelter',22,70);
+  s.tiles['50,70']={type:'wind',x:50,y:70};
+  setMechPosition(s,19.8,71.4,5);
+  expect(powerReport(s).mechKW).toBeCloseTo(30);
+  expect(powerReport(s).total.demand).toBeCloseTo(210);
+  expect(s.charge).toBe(60);
+  advance(s,1);
+  expect(s.charge).toBeCloseTo(60.03);
+  s.tiles['18,70']=newMachine('smelter',18,70);
+  expect(powerReport(s,1).mechKW).toBe(0);
+  expect(s.charge).toBeCloseTo(60.03);
+  setMechPosition(s,50,73.01,0);
+  expect(powerReport(s,1).mechKW).toBe(0);
+  setMechPosition(s,50,73,5.01);
+  expect(powerReport(s,1).mechKW).toBe(0);
+  setMechPosition(s,50,73,0);
+  expect(powerReport(s,1).mechKW).toBe(210);
+  expect(s.charge).toBeCloseTo(60.24);
+});
+
+it('caps grid intake at 600 kW and the remaining capacity across the seam',()=>{
+  const s=newGame();
+  for(const x of [0,1,2])s.tiles[x+',70']={type:'wind',x,y:70};
+  setMechPosition(s,MAP_W-1,70.1,0);
+  expect(powerReport(s,1).mechKW).toBe(600);
+  expect(s.charge).toBeCloseTo(60.6);
+  s.charge=119.98;
+  expect(powerReport(s,1).total.demand).toBeCloseTo(20);
+  expect(s.charge).toBe(120);
+  expect(powerReport(s,1).mechKW).toBe(0);
+});
+
+it('never discharges a grid battery to recharge the pilot',()=>{
+  const s=newGame();
+  const b=s.tiles['10,70']=newMachine('exchange',10,70,'discharge');
+  b.inbuf.battery_charge=1;
+  setMechPosition(s,12,70,0);
+  expect(powerReport(s,1).mechKW).toBe(0);
+  expect(b.inbuf.battery_charge).toBe(1);
+});
 
 it('keeps demand local even when global generation exceeds total demand',()=>{
   const s=newGame();

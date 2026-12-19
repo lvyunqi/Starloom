@@ -19,8 +19,9 @@ export class StoragePanel {
     this.split=false;
     this.pane=undefined;
   }
-  update(pane:HTMLElement,s:GameState,t:StorageTile,draw:Draw) {
-    if(this.pane!==pane || this.box!==t) {
+  update(pane:HTMLElement,s:GameState,t:StorageTile,draw:Draw,level=0) {
+    const opening=this.pane!==pane || this.box!==t;
+    if(opening) {
       this.reset();
       this.pane=pane;
       this.box=t;
@@ -61,6 +62,11 @@ export class StoragePanel {
         '<div class="bay">储存箱 '+(i+1)+' 层 <small>'+used(bin)+' / '+BOX+'</small></div><div data-layer="'+i+'">'+draw(bin,BOX,'withdraw',':'+i)+'</div>').join('');
       pane.querySelector('[data-side=bag]')!.innerHTML='<div class="bay">背包 <small>'+used(inventory)+' / '+BAG+'</small></div>'+draw(inventory,BAG,'store',':-1');
       this.paint();
+      if(opening&&level>0){
+        const list=pane.querySelector<HTMLElement>('[data-side=box]')!;
+        const bay=list.querySelectorAll<HTMLElement>('.bay')[level];
+        if(bay)list.scrollTop=bay.getBoundingClientRect().top-list.getBoundingClientRect().top;
+      }
     } else if(stack) this.paint();
   }
   private paint() {
