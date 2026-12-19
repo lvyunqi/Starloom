@@ -25,7 +25,7 @@ import {createUpdater,prepareResources} from './platform/updates';
 import {removeSelection,upgradeIndustry} from './game/sim';
 import {beltSegment,paths} from './game/logistics';
 import type {StorageTile} from './game/types';
-import { workshop,enqueue,cancelJob,transfer } from './game/inventory';
+import { workshop,enqueue,cancelLatest,transfer } from './game/inventory';
 import { relocate } from './game/relocate';
 import { beltLanding, beltOrigin, beltOwner, snap, owner, offset, socket, socketAt, portPad, STORAGE_SLOTS, storageBeltCell, wrap, span, radius, expandWorld, LAT_SHIFT, portName, storageLevel, STOREY_HEIGHT, BELT_HEIGHT, hasDockLevel, MAX_BELT_LEVEL } from './game/layout';
 import { extendRow, extendStroke, orient, type Draft } from './game/stroke';
@@ -1101,7 +1101,7 @@ async function boot() {
         refreshUI();
         break;
       }
-      case 'handcraft-cancel': if(!cancelJob(state,Number(id))) {ui.toast('背包空间不足，无法退回材料','warn');break;} save.markDirty(); refreshUI(); break;
+      case 'handcraft-cancel': if(id&&!cancelLatest(state,id)) {ui.toast('背包空间不足，无法退回材料','warn');break;} save.markDirty(); refreshUI(); break;
       case 'panel-refresh': refreshUI(); break;
       case 'view-dyson': ui.closePanel(); setDyson(true); break;
       case 'dismiss-victory': victoryShown = true; ui.closePanel(); refreshUI(); break;

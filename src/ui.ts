@@ -1,4 +1,5 @@
 import {powerReport,isPole,type GridReport} from './game/powerGrid';
+import {patchQueue,patchRecipeTimes} from './craftQueue';
 import {circuitHud,powerHeader,updateCircuit} from './powerHud';
 import { ATMOSPHERE_HEIGHT } from './game/flight';
 import { type Orbit, gravity, escapeSpeed, orbitalProfile, parcelDistance } from './game/orbit';
@@ -940,7 +941,7 @@ export class UI {
       r,ok:isKit(r.id)?r.id==='sorter'||known.has(r.id):!!handcraftInfo(state,r.id as ItemId)?.unlocked
     })).sort((a,b)=>Number(b.ok)-Number(a.ok)).map(({r,ok})=>{
       const id=r.id;
-      return '<button class="recipe" data-action="handcraft" data-id="'+id+'" '+(ok?'':'disabled')+'><span class="rc-ic">'+glyph(id)+'</span><span class="rc-main"><b>'+r.name+' · '+r.time+'s</b><span class="rc-in">'+(ok?Object.entries(r.in).map(([k,n])=>ITEMS[k as ItemId].name+' '+n).join(' · '):'科技未解锁')+'</span></span><span class="rc-plus">＋</span></button>';
+      return '<button class="recipe" data-action="handcraft" data-id="'+id+'" '+(ok?'':'disabled')+'><span class="rc-ic">'+glyph(id)+'</span><span class="rc-main"><b>'+r.name+'<em data-base="'+r.time+'s">'+r.time+'s</em></b><span class="rc-in">'+(ok?Object.entries(r.in).map(([k,n])=>ITEMS[k as ItemId].name+' '+n).join(' · '):'科技未解锁')+'</span></span><span class="rc-plus">＋</span></button>';
     }).join('');
     return `<div class="sheet bag-sheet">
       <section class="hud-pane">
@@ -970,13 +971,8 @@ export class UI {
       left.innerHTML='<div class="bag-craft-head">储存格　'+used(all)+' / '+BAG+(orbit?' · 点选投放 1 件':'')+'</div>'+slots(all,BAG,orbit?'orbit-drop':'');
       if(orbit)left.insertAdjacentHTML('afterbegin','<div class="bag-craft-head">同步轨道 · 回收范围 80 m</div><div class="slots">'+entries+'</div>');
     }
-    const row=this.modal.querySelector<HTMLElement>('.jobs')!;
-    const ids=jobs.map(j=>j.id).join(',');
-    if(row.dataset.ids!==ids) {
-      row.dataset.ids=ids;
-      row.innerHTML=jobs.map((j,i)=>'<button class="slot" title="取消并退料" data-action="handcraft-cancel" data-id="'+i+'">'+glyph(j.id)+'<b>×</b></button>').join('')+'<span class="slot"></span>'.repeat(Math.max(0,12-jobs.length));
-    }
-    this.modal.querySelector('.remaining')!.textContent=jobs.length?(jobs[0].left?jobs[0].left.toFixed(1)+'s':'背包满'):'空闲';
+    patchQueue(this.modal,jobs,glyph);
+    patchRecipeTimes(this.modal,s);
   }
 
   private invHtml(state: GameState, info: UIInfo): string {
