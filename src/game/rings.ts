@@ -3,10 +3,10 @@ import type {GameState} from './types';
 
 type Cell={x:number;y:number};
 export type Rings={north:number;south:number};
-const widths=[64,32,16,16,8,8,8,8,8];
-export const polarRows=38;
+const widths=[96,32,16,16,16,8,8,8,8,8];
+export const polarRows=40;
 
-// Sparse columns keep the original save addresses. Every second meridian
+// Sparse columns keep the original save addresses. Each coarser meridian
 // joins the next band, so north/south links are reversible on common columns.
 export function pitch(y:number,rings?:Rings) {
   if(!rings) return 1;

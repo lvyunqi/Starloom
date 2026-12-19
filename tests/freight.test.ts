@@ -90,7 +90,7 @@ it('only charges with surplus, resumes from stored energy, and handles receipt f
   expect(s.freight).toHaveLength(1);
   expect(s.freight![0].owner).toBe('106,80');
   expect(b.energy).toBe(1);
-  expect(localSeconds({...a,x:319},{...b,x:1})).toBe(3);
+  expect(localSeconds({...a,x:383},{...b,x:1})).toBe(3);
 });
 it('deploys a system tower and fetches a depleted final load without any warp cores',()=>{
   const {s,a}=network('tower');

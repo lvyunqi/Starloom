@@ -1,5 +1,7 @@
 import { orbitalProfile, escapeSpeed, orbitPoint, type Orbit } from '../game/orbit';
 import { ATMOSPHERE_HEIGHT, TAKEOFF_HEIGHT, BURST_FACTOR, clearsGravity, coastDirection, baseFlightPower, flightPower, orbitalFlightPower, descentSpeed, flightStep, stopped } from '../game/flight';
+import {lanePoint} from '../game/tracks';
+import {CargoView} from './cargo';
 import {FleetView} from './fleet';
 import {pitch,snapColumn} from '../game/rings';
 import {biosphere} from './biome';
@@ -14,10 +16,10 @@ import type {Galaxy} from '../game/galaxy';
 import {escapeBase,obstructed,slide} from '../game/walking';
 import type {GameState as WalkMap} from '../game/types';
 import { STOREY_HEIGHT,radius,socket as resolvePort } from '../game/layout';
-import { mount as socketPoint,assemblerScale,type Dock } from './planning';
+import {cellScale, mount as socketPoint,assemblerScale,type Dock } from './planning';
 import { PortHints, Blueprint, RemovalPreview, arm, beamHeight, parcelSize, suspendedY } from './planning';
 import { OreMarkers } from './oreMarkers';
-import { sorterTile,sorterHeight,doorTrack, beltRun, endsAtMachine, junction, accepts, connections, entries, outputs, track } from '../game/logistics';
+import { sorterTile,sorterHeight,beltRun,endsAtMachine,accepts,connections,entries,outputs } from '../game/logistics';
 import { BELT_SPEED } from '../game/data';
 import type { BeltTile, Direction, Tile, Sorter } from '../game/types';
 import * as THREE from 'three';
@@ -117,6 +119,7 @@ export class Stage {
   private camUp = new THREE.Vector3(0, 1, 0);
 
   private kit = getBuildingKit();
+  private alloy = new THREE.MeshStandardMaterial({vertexColors:true,metalness:.49,roughness:.33});
   private matBody = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.22, roughness: 0.48, envMapIntensity: 0.6 });
   private matEmissive = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   private matGlow = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
@@ -134,7 +137,7 @@ export class Stage {
   private windBodyMesh: THREE.InstancedMesh | null = null;
   private windBladeMesh: THREE.InstancedMesh | null = null;
   private windTiles: { x: number; y: number }[] = [];
-  private itemsMesh: THREE.InstancedMesh | null = null;
+  private cargo!:CargoView;
   private itemDummy = new THREE.Object3D();
   private itemColor = new THREE.Color();
   private preview = new Blueprint();
@@ -449,11 +452,7 @@ export class Stage {
   }
 
   private buildEffects() {
-    const itemGeo = new THREE.BoxGeometry(parcelSize.width,parcelSize.height,parcelSize.depth);
-    const itemMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x333333, metalness: 0.3, roughness: 0.35 });
-    this.itemsMesh = new THREE.InstancedMesh(itemGeo, itemMat, 800);
-    this.itemsMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.itemsMesh.count = 0; this.itemsMesh.frustumCulled = false;
-    this.scene.add(this.itemsMesh);
+    this.cargo=new CargoView(this.scene);
     const pGeo = new THREE.OctahedronGeometry(1.3, 0);
     const pMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.6, 0.8), toneMapped: false });
     this.particles = new THREE.InstancedMesh(pGeo, pMat, 24); this.particles.count = 0; this.particles.frustumCulled = false; this.scene.add(this.particles);
@@ -527,7 +526,7 @@ export class Stage {
         dummyOre.position.set(p[0], p[1], p[2]);
         dummyOre.quaternion.set(q[0], q[1], q[2], q[3]);
         dummyOre.rotateY(((hsh * 4) | 0) * (Math.PI / 2) + (hsh - 0.5) * 0.3);
-        const sc = 0.57 + hsh * 0.08;
+        const sc = 0.49 + hsh * 0.07;
         dummyOre.scale.setScalar(sc);
         dummyOre.updateMatrix();
         mats.push(dummyOre.matrix.clone());
@@ -565,16 +564,16 @@ export class Stage {
           vec3 n=normalize(v);
           float y=atan(length(n.xz),n.y)*${MAP_H}.0/3.14159265-.5;
           float x=mod(-atan(n.z,n.x)*${MAP_W}.0/6.2831853-.5,${MAP_W}.0);
-          float row=clamp(y<79.5?floor(y):ceil(y),0.,${MAP_H-1}.);
+          float row=clamp(y<${MAP_H/2-.5}?floor(y):ceil(y),0.,${MAP_H-1}.);
           float stepX=spacing[int(row)];
           float dy=max(.00001,fwidth(y));
-          float dx=max(.00001,min(fwidth(x),fwidth(mod(x+160.,320.))));
-          float radial=grid(x/stepX,dx/stepX,320./stepX);
-          float ring=grid(y,dy,160.);
-          float edge=min(y,159.-y);
+          float dx=max(.00001,min(fwidth(x),fwidth(mod(x+${MAP_W/2}.,${MAP_W}.))));
+          float radial=grid(x/stepX,dx/stepX,${MAP_W}./stepX);
+          float ring=grid(y,dy,${MAP_H}.);
+          float edge=min(y,${MAP_H-1}.-y);
           radial*=smoothstep(-.01,.01,edge);
-          float nearest=clamp(floor(y+.5),0.,159.);
-          float boundary=abs(spacing[int(max(0.,nearest-1.))]-spacing[int(min(159.,nearest+1.))]);
+          float nearest=clamp(floor(y+.5),0.,${MAP_H-1}.);
+          float boundary=abs(spacing[int(max(0.,nearest-1.))]-spacing[int(min(${MAP_H-1}.,nearest+1.))]);
           float major=boundary>0.?stripe(y,dy,1.,.76):0.;
           float cap=1.-smoothstep(.0,.8,edge);
           float alpha=max(radial,max(ring,max(major,cap*stripe(y,dy,1.,.94)*.85)));
@@ -630,6 +629,7 @@ export class Stage {
     this.merges.clear();this.stops.clear();this.starts.clear();
     if(!this.arms.parent) this.scene.add(this.portHints.group,this.arms,this.preview.group,this.editing.group,this.removal.group,this.markers);
     this.markers.rebuild(state);
+    this.cargo.sync(Object.values(state.tiles));
     this.ports = [];
     this.defaultEntry.clear();
     if (this.beltMesh) { this.scene.remove(this.beltMesh); this.beltMesh.geometry.dispose(); this.beltMesh = null; }
@@ -667,7 +667,9 @@ export class Stage {
         dummy.position.set(p[0], p[1], p[2]);
         const qq = beltQuat(t.x, t.y, state.tiles[t.x+','+t.y].facing ?? 1);
         dummy.quaternion.set(qq[0], qq[1], qq[2], qq[3]);
-        dummy.scale.setScalar(scale); dummy.updateMatrix();
+        const machine=state.tiles[t.x+','+t.y];
+        dummy.scale.set(...cellScale(t.y,machine.pitch??1,machine.facing??1,machine.type)).multiplyScalar(scale);
+        dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
       });
       mesh.instanceMatrix.needsUpdate = true;
@@ -676,7 +678,7 @@ export class Stage {
     };
     for (const type in groups) {
       const body = this.kit.bodies[type]; if (!body) continue;
-      addInstanced(body, groups[type], this.matBody, machineScale(type));
+      addInstanced(body, groups[type], type==='storage'||type==='assembler'?this.alloy:this.matBody, machineScale(type));
       const glow = this.kit.lights[type]; if (glow) addInstanced(glow, groups[type], this.matGlow, machineScale(type));
     }
     // animated moving parts for every machine type (animKit): gears, fans, orbit rings, gantry swings...
@@ -742,7 +744,7 @@ export class Stage {
         const from=entries(state,b);
         if(endsAtMachine(state,b,b.dir)) this.stops.add(b);
         if(endsAtMachine(state,b,from[0])) this.starts.add(b);
-        if(this.starts.has(b)||this.stops.has(b)) this.merges.add(b);
+        if(this.starts.has(b)||this.stops.has(b)||from.length>1) this.merges.add(b);
         this.defaultEntry.set(b,from[0]);
       }
       this.beltFaces=[];
@@ -807,7 +809,9 @@ export class Stage {
           const p = tilePoint(t.x, t.y, TILE_ALT);
           const qq = beltQuat(t.x, t.y, state.tiles[t.x+','+t.y].facing ?? 1);
           q.set(qq[0], qq[1], qq[2], qq[3]);
-          R.makeRotationFromQuaternion(q); T.makeTranslation(p[0], p[1], p[2]); S.makeScale(rr.scale, rr.scale, rr.scale);
+          R.makeRotationFromQuaternion(q); T.makeTranslation(p[0], p[1], p[2]); const tile=state.tiles[t.x+','+t.y];
+          const [sx,,sz]=cellScale(t.y,tile.pitch??1,tile.facing??1,tile.type);
+          S.makeScale(sx*rr.scale, rr.scale, sz*rr.scale);
           const ang = part.pendulum !== undefined
             ? Math.sin(this.clock * part.speed + t.phase) * part.pendulum
             : this.clock * part.speed + t.phase;
@@ -821,8 +825,8 @@ export class Stage {
         mesh.instanceMatrix.needsUpdate = true;
       }
     }
-    if (this.itemsMesh) {
-      let n = 0;
+    {
+      this.cargo.clear();
       const profile = orbitalProfile(state);
       for (const parcel of (state as WalkMap).parcels ?? []) {
         const box = this.itemDummy;
@@ -830,18 +834,16 @@ export class Stage {
         box.rotation.set(this.time*.2,this.time*.35,0);
         box.scale.setScalar(2.4);
         box.updateMatrix();
-        this.itemsMesh.setMatrixAt(n, box.matrix);
-        this.itemsMesh.setColorAt(n++,this.itemColor.set(ITEMS[parcel.id].color));
+        this.cargo.put(parcel.id,box.matrix);
       }
       const pointOnBelt=(t:BeltTile,run:ReturnType<typeof beltRun>,distance:number,entry?:Direction)=>{
         const p=this.starts.has(t)?Math.max(.5,distance):this.stops.has(t)?Math.min(.5,distance):distance;
         const from=!t.elevated && !t.bridge && entry!==undefined && entry!==t.dir ? entry : this.defaultEntry.get(t)!;
-        const route=p<0||p>1||(p<.5?run.input:run.output)?.short ? doorTrack : this.merges.has(t)?junction:track;
-        return {path:route(t,from,p,run),route,from,p};
+        return {path:lanePoint(t,from,p,run,this.merges.has(t)),from,p};
       };
       const smooth=(p:number)=>p<=0?0:p>=1?1:p*p*(3-2*p);
       for(const [sorter,{pivot,length,baseHeight,startHeight,endHeight}] of this.carriers) {
-        if(!sorter.cargo || n>=800) continue;
+        if(!sorter.cargo) continue;
         const {progress:p,id}=sorter.cargo;
         const lift=smooth(p/.23)-smooth((p-.77)/.23);
         const along=smooth((p-.23)/.54);
@@ -865,31 +867,24 @@ export class Stage {
         box.quaternion.copy(pivot.quaternion);
         box.scale.setScalar(1);
         box.updateMatrix();
-        this.itemsMesh.setMatrixAt(n,box.matrix);
-        this.itemsMesh.setColorAt(n++,this.itemColor.set(ITEMS[id].color));
+        this.cargo.put(id,box.matrix);
       }
       for (const t of this.lanes) {
         if(!t.items.length) continue;
         const run=beltRun(state,t);
         for (const it of t.items) {
-          if (n >= 800) break;
           const distance=run.start+it.p*run.length;
-          const {p,from,route,path}=pointOnBelt(t,run,distance,it.from);
+          const {p,from,path}=pointOnBelt(t,run,distance,it.from);
           const pos = tilePoint(path.x, path.y, ITEM_ALT + elevation(t,p,run));
           this.itemDummy.position.set(pos[0], pos[1], pos[2]);
-          const next = route(t,from,p + 0.001,run);
+          const next = lanePoint(t,from,p + 0.001,run,this.merges.has(t));
           this.itemDummy.up.copy(this.itemDummy.position).normalize();
           this.itemDummy.lookAt(...tilePoint(next.x,next.y,ITEM_ALT + elevation(t,p + 0.001,run)));
           this.itemDummy.scale.set(1, 1, 1); this.itemDummy.updateMatrix();
-          this.itemsMesh.setMatrixAt(n, this.itemDummy.matrix);
-          const c = (ITEMS as Record<string, { color: string }>)[it.id]?.color || '#ffffff';
-          this.itemColor.set(c); this.itemsMesh.setColorAt(n, this.itemColor);
-          n++;
+          this.cargo.put(it.id,this.itemDummy.matrix);
         }
       }
-      this.itemsMesh.count = n;
-      this.itemsMesh.instanceMatrix.needsUpdate = true;
-      if (this.itemsMesh.instanceColor) this.itemsMesh.instanceColor.needsUpdate = true;
+      this.cargo.flush();
     }
     let pn = 0;
     for (let i = this.particleData.length - 1; i >= 0; i--) {
@@ -1331,7 +1326,7 @@ export class Stage {
     for(const b of this.lanes) {
       const input=this.defaultEntry.get(b)!;
       for(const u of [.15,.5,.85]) {
-        const c=track(b,input,u);
+        const c=lanePoint(b,input,u,beltRun(s,b),this.merges.has(b));
         const pt=this.projectDir(c.x,c.y,TILE_ALT+.78+elevation(b,u));
         if(!pt.visible) continue;
         const d=Math.hypot(pt.px-px,pt.py-py);
@@ -1416,6 +1411,7 @@ export class Stage {
       this.cam.update(dt);
       this.updateRobotVisual(dt);
       this.updateCamera(dt);
+      this.cargo.project(this.camera,this.time);
       this.updateBotVisualOnly(dt);
       this.updateOreLod();
       this.updatePlaceFx(dt);

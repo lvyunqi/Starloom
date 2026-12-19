@@ -1,84 +1,7 @@
-// Procedural low-poly building and robot geometries for Starloom. Pure three.js.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-
-export const TILE_ALT = 0.35;
-
-/** Palette shared by all buildings (DSP-ish bright sci-fi colours). */
-export const PAL = {
-  white: 0xe9eef4, light: 0xbfcbd9, steel: 0x8899ad, slate: 0x51627a, dark: 0x263244,
-  blue: 0x2f7bf0, cobalt: 0x1f4fa8, teal: 0x24b6c9, cyan: 0x53e6ff, orange: 0xff9a3c, amber: 0xffc457,
-  red: 0xff5a4d, green: 0x4be08f, purple: 0x9b7bff, pink: 0xff6b9a, gold: 0xf2c14e, brick: 0x7b5148,
-  cream: 0xf2e4c8, rust: 0x994d38, navy: 0x152c55, gunmetal: 0x34404d, yellow: 0xf2bd38,
-  olive: 0x829b58, copper: 0xc87842, violet: 0x7655c7, silver: 0xd6e0e9, charcoal: 0x202933,
-};
-
-function setColor(g: THREE.BufferGeometry, hex: number, boost = 1): THREE.BufferGeometry {
-  const color = new THREE.Color(hex);
-  const n = g.attributes.position.count;
-  const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { arr[i * 3] = color.r * boost; arr[i * 3 + 1] = color.g * boost; arr[i * 3 + 2] = color.b * boost; }
-  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  return g;
-}
-
-function paint(geo: THREE.BufferGeometry, hex: number, boost = 1): THREE.BufferGeometry {
-  const g = geo.index ? geo.toNonIndexed() : geo;
-  if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-  setColor(g, hex, boost);
-  return g;
-}
-
-type V3 = [number, number, number];
-function tf(g: THREE.BufferGeometry, pos: V3, rot?: V3): THREE.BufferGeometry {
-  if (rot) { if (rot[0]) g.rotateX(rot[0]); if (rot[1]) g.rotateY(rot[1]); if (rot[2]) g.rotateZ(rot[2]); }
-  g.translate(pos[0], pos[1], pos[2]);
-  return g;
-}
-function box(w: number, h: number, d: number, hex: number, pos: V3 = [0, 0, 0], rot?: V3, boost = 1): THREE.BufferGeometry {
-  return paint(tf(new THREE.BoxGeometry(w, h, d), pos, rot), hex, boost);
-}
-/** Rounded box (bevelled style) for a softer, manufactured look. */
-function rbox(w: number, h: number, d: number, hex: number, pos: V3 = [0, 0, 0], rot?: V3, boost = 1, r = 0.26): THREE.BufferGeometry {
-  const radius = Math.min(r, w * 0.45, h * 0.45, d * 0.45);
-  return paint(tf(new RoundedBoxGeometry(w, h, d, 1, radius), pos, rot), hex, boost);
-}
-function cyl(rt: number, rb: number, h: number, hex: number, pos: V3 = [0, 0, 0], rot?: V3, seg = 12, boost = 1): THREE.BufferGeometry {
-  return paint(tf(new THREE.CylinderGeometry(rt, rb, h, seg), pos, rot), hex, boost);
-}
-function cone(r: number, h: number, hex: number, pos: V3 = [0, 0, 0], rot?: V3, seg = 10, boost = 1): THREE.BufferGeometry {
-  return paint(tf(new THREE.ConeGeometry(r, h, seg), pos, rot), hex, boost);
-}
-function sph(r: number, hex: number, pos: V3 = [0, 0, 0], ws = 14, hs = 10, boost = 1): THREE.BufferGeometry {
-  return paint(tf(new THREE.SphereGeometry(r, ws, hs), pos), hex, boost);
-}
-function torus(R: number, r: number, hex: number, pos: V3 = [0, 0, 0], rot?: V3, boost = 1, rs = 8, ts = 20): THREE.BufferGeometry {
-  return paint(tf(new THREE.TorusGeometry(R, r, rs, ts), pos, rot), hex, boost);
-}
-
-const sides = [-1, 1];
-const horizontal: V3 = [Math.PI / 2, 0, 0];
-
-/** Keep the trim and lamps in the same local frame as a moving or tilted assembly. */
-function place(parts: THREE.BufferGeometry[], pos: V3, rot: V3) {
-  return parts.map(g => tf(g, pos, rot));
-}
-
-function strut(a: V3, b: V3, radius: number, hex: number) {
-  const start = new THREE.Vector3(...a);
-  const axis = new THREE.Vector3(...b).sub(start);
-  const mid = start.addScaledVector(axis, 0.5);
-  return cyl(radius, radius, axis.length(), hex, undefined, undefined, 8)
-    .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize()))
-    .translate(mid.x, mid.y, mid.z);
-}
-
-/** Repeat a detail facing outwards from a vertical axis. */
-function radial(count: number, radius: number, detail: () => THREE.BufferGeometry) {
-  return Array.from({ length: count }, (_, i) => detail().translate(0, 0, radius).rotateY(i * 2 * Math.PI / count));
-}
-
+import {PAL,TILE_ALT,box,rbox,cyl,cone,sph,torus,sides,horizontal,place,strut,radial,merge,type V3} from './parts';
+import {assemblyCell,alloyStore,gateBank} from './factoryModels';
+export {PAL,TILE_ALT};
 export interface BuildingKit {
   /** solid parts (lit by scene lights), vertex coloured */
   bodies: Record<string, THREE.BufferGeometry>;
@@ -87,13 +10,6 @@ export interface BuildingKit {
   /** wind turbine blades (separate instanced mesh, rotating) */
   blades: THREE.BufferGeometry;
   bladeHub: THREE.Vector3;
-}
-
-function merge(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const g = mergeGeometries(list, false);
-  if (!g) throw new Error('geoKit merge failed');
-  g.computeBoundingSphere();
-  return g;
 }
 
 let kitCache: BuildingKit | null = null;
@@ -205,6 +121,7 @@ export function getBuildingKit(): BuildingKit {
   ]);
 
   // ---------------------------------------------------------------- smelter
+  const furnaceGates=gateBank(4.49,Math.PI);
   bodies.smelter = merge([
     rbox(8.18, 0.56, 8.18, PAL.gunmetal, [0, 0.28, 0]),
     rbox(8, 2.02, 8, PAL.rust, [0, 1.42, 0]),
@@ -219,14 +136,8 @@ export function getBuildingKit(): BuildingKit {
     cyl(1.4, 1.64, 0.46, PAL.rust, [0, 6.24, 0.66]),
     torus(1.08, 0.2, PAL.dark, [0, 6.46, 0.66], horizontal, 1, 6, 16),
     ...[-0.5, 0, 0.5].map(x => box(0.16, 0.14, 1.99, PAL.gunmetal, [x, 6.62, 0.66])),
-    rbox(2.74, 1.52, 0.35, PAL.charcoal, [0, 1.54, 4]),
-    ...place([
-      box(2.25, 0.25, 1.56, PAL.dark),
-      ...sides.map(s => box(0.22, 0.44, 1.56, PAL.copper, [s, 0.15, 0])),
-    ], [0, 1.32, 4.34], [0.38, 0, 0]),
+    ...furnaceGates.body,
     ...sides.flatMap(s => [
-      rbox(0.56, 1.74, 3.3, PAL.gunmetal, [s * 4.12, 1.48, 1.35]),
-      ...[0.92, 1.28, 1.64, 2].map(y => box(0.26, 0.14, 2.75, PAL.steel, [s * 4.4, y, 1.35])),
       ...sides.map(t => rbox(0.62, 2.45, 0.62, PAL.rust, [s * 2.61, 4.08, t * 2.61])),
       ...[-1.38, 0, 1.38].map(z => box(0.28, 2.42, 0.24, PAL.copper, [s * 2.87, 4.05, z])),
     ]),
@@ -250,64 +161,13 @@ export function getBuildingKit(): BuildingKit {
     ]),
     box(2.78, 1.26, 0.1, 0xff5b18, [0, 4.1, 3.3], undefined, 3.6),
     box(2.75, 0.42, 0.08, PAL.amber, [0, 3.83, 3.36], undefined, 3),
-    box(1.86, 0.36, 0.08, PAL.orange, [0, 1.86, 4.18], undefined, 3.6),
+    ...furnaceGates.light,
     cyl(0.94, 0.94, 0.12, PAL.orange, [0, 6.47, 0.66], undefined, 16, 3.2),
     torus(0.89, 0.08, 0xff541c, [-2.2, 11.96, -2.2], horizontal, 3.2, 5, 16),
   ]);
 
-  // ---------------------------------------------------------------- assembler
-  bodies.assembler = merge([
-    rbox(8.2, 0.56, 8.2, PAL.dark, [0, 0.28, 0]),
-    rbox(8.2, 1.7, 8.2, PAL.navy, [0, 1.34, 0]),
-    rbox(7.62, 0.44, 7.62, PAL.cobalt, [0, 2.42, 0]),
-    rbox(7.25, 0.18, 7.25, PAL.gold, [0, 2.72, 0]),
-    rbox(7.05, 1.46, 7.05, PAL.cream, [0, 3.52, 0]),
-    rbox(6.66, 0.2, 6.66, PAL.cobalt, [0, 4.33, 0]),
-    ...sides.flatMap(s => [
-      rbox(0.34, 1.5, 3.7, PAL.slate, [s * 3.8, 2.0, 0]),
-      ...[-1.24, 1.24].map(z => rbox(0.12, 1.04, 1.65, PAL.silver, [s * 3.99, 2.03, z])),
-      ...sides.map(t => rbox(1.2, 0.45, 0.7, PAL.gunmetal, [s * 2.95, 2.0, t * 2.9])),
-    ]),
-    ...[-1.8, 2].flatMap((x, i): THREE.BufferGeometry[] => [
-      cyl(i ? 1.72 : 2.28, i ? 1.72 : 2.28, 0.65, PAL.dark, [x, 5.06, i ? -0.35 : 0.32], undefined, 16),
-      cyl(i ? 1.94 : 2.46, i ? 1.94 : 2.46, 0.26, i ? PAL.cobalt : PAL.copper, [x, 5.44, i ? -0.35 : 0.32], undefined, 16),
-      torus(i ? 1.28 : 1.79, 0.11, PAL.gold, [x, 5.61, i ? -0.35 : 0.32], horizontal, 1, 8, 20),
-      ...Array.from({ length: 8 }, (_, j) => {
-        const a = j * Math.PI / 4;
-        return cyl(0.12, 0.12, 0.16, PAL.silver, [x + Math.sin(a) * (i ? 1.57 : 1.99), 5.59, (i ? -0.35 : 0.32) + Math.cos(a) * (i ? 1.57 : 1.99)], undefined, 8);
-      }),
-    ]),
-    cyl(0.73, 0.82, 0.94, PAL.slate, [-1.8, 5.75, 0.32], undefined, 12),
-    cyl(0.44, 0.44, 0.52, PAL.gold, [-1.8, 6.45, 0.32], undefined, 12),
-    // Shoulder plates and cable loops on the articulated arm.
-    ...place([
-      rbox(0.78, 2.7, 0.78, PAL.silver, [0, 1.35, 0]),
-      cyl(0.52, 0.52, 0.38, PAL.gold, [0, 0.22, 0], horizontal),
-      cyl(0.48, 0.48, 0.24, PAL.dark, [0, 2.5, 0], horizontal),
-    ], [0.38, 5.65, -2.2], [0, 0, 0.28]),
-    ...place([
-      rbox(0.66, 2.52, 0.68, PAL.copper, [0, 1.26, 0]),
-      box(0.14, 1.88, 0.7, PAL.gold, [0, 1.28, 0]),
-      torus(0.45, 0.12, PAL.silver, [0, 0.23, 0], horizontal, 1, 6, 12),
-    ], [1.36, 6.95, -1.74], [0, 0, -0.45]),
-    sph(0.56, PAL.charcoal, [2.45, 6.34, -1.74], 12, 8),
-    cyl(0.52, 0.52, 0.2, PAL.copper, [2.45, 6.36, -1.74], horizontal, 12),
-    ...sides.flatMap((s): THREE.BufferGeometry[] => [
-      rbox(0.9, 2.3, 3.1, PAL.gunmetal, [s * 4.33, 1.88, 0]),
-      ...[-1.2, -0.6, 0, 0.6, 1.2].map(z => rbox(0.16, 1.94, 0.22, PAL.silver, [s * 4.82, 1.91, z])),
-      box(0.64, 0.3, 0.22, PAL.cobalt, [s * 4.34, 3.14, 1.2]),
-    ]),
-    ...[-2.4, 2.4].flatMap(x => [-2.4, 2.4].map(z => sph(0.12, PAL.gold, [x, 4.52, z], 8, 5))),
-  ]);
-  lights.assembler = merge([
-    torus(1.88, 0.12, PAL.cyan, [2, 5.68, -0.35], horizontal, 3, 6, 20),
-    ...sides.flatMap(s => [
-      box(5.3, 0.2, 0.22, PAL.cyan, [0, 4.17, s * 3.6], undefined, 3),
-      ...[-1.2, 0, 1.2].map(x => sph(0.16, PAL.amber, [x, 2.55, s * 3.94], 8, 6, 3.2)),
-    ]),
-    sph(0.32, PAL.cyan, [2.45, 6.36, -2.05], 8, 6, 3.6),
-    sph(0.2, PAL.amber, [2.7, 5.72, -1.74], 8, 6, 3.2),
-  ]);
+  [bodies.assembler,lights.assembler]=assemblyCell();
+  [bodies.storage,lights.storage]=alloyStore();
 
   // ---------------------------------------------------------------- lab
   bodies.lab = merge([
@@ -477,27 +337,6 @@ export function getBuildingKit(): BuildingKit {
       sph(.26,tint,[0,h+4.65,0],8,5,3)
     ]);
   }
-  bodies.storage=merge([
-    rbox(8.4,4.3,8.4,PAL.slate,[0,2.3,0]),
-    rbox(8.8,.6,8.8,PAL.steel,[0,.35,0]),
-    rbox(8.8,.7,8.8,PAL.cream,[0,4.55,0]),
-    rbox(6,.25,6,PAL.cobalt,[0,4.95,0]),
-    ...[-1,1].flatMap(side=>[-1,1].flatMap(lane=>[
-      rbox(2.4,2.5,.5,PAL.orange,[lane*2,2.1,side*4.2]),
-      rbox(1.78,1.82,.58,PAL.charcoal,[lane*2,2.1,side*4.23]),
-      rbox(.22,1.42,.64,PAL.slate,[lane*2,2.1,side*4.26]),
-      rbox(.5,2.5,2.4,PAL.orange,[side*4.2,2.1,lane*2]),
-      rbox(.58,1.82,1.78,PAL.charcoal,[side*4.23,2.1,lane*2]),
-      rbox(.64,1.42,.22,PAL.slate,[side*4.26,2.1,lane*2]),
-    ])),
-    ...[-1,1].flatMap(side=>[-1,1].map(lane=>rbox(.68,4,.68,PAL.cream,[lane*4,2.5,side*4])))
-  ]);
-  lights.storage=merge([
-    ...[-1,1].flatMap(side=>[-1,1].flatMap(lane=>[
-      box(1.4,.12,.08,PAL.cyan,[lane*2,2.62,side*4.55],undefined,2.4),
-      box(.08,.12,1.4,PAL.cyan,[side*4.55,2.62,lane*2],undefined,2.4),
-    ]))
-  ]);
   bodies.thermal=merge([
     rbox(8.8,1.1,8.8,PAL.gunmetal,[0,.55,0]),
     cyl(3.8,4.3,3.2,PAL.slate,[0,2.7,0],undefined,12),

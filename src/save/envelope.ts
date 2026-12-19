@@ -161,7 +161,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
           ![tile,...Array.isArray(tile.decks)?tile.decks:[]].some(d=>(d.level??0)===h):
           h>(tile.type==='storage'?Number(tile.stacked??0):0))) return {ok:false,reason:'分拣器层高无效'};
         if(p!==undefined&&(!isObj(p)||typeof p.side!=='number'||![0,1,2,3].includes(p.side)||
-          typeof p.slot!=='number'||!(tile.type==='storage'?[0,1]:tile.wide&&tile.type!=='smelter'?[-1,0,1]:[0]).includes(p.slot)))
+          typeof p.slot!=='number'||!(tile.type==='storage'?[0,1,2]:tile.wide?[-1,0,1]:[0]).includes(p.slot)))
           return {ok:false,reason:'分拣器通道无效'};
       }
       if(f.tier!==undefined&&![1,2,3].includes(f.tier as number)) return {ok:false,reason:'分拣器等级无效'};

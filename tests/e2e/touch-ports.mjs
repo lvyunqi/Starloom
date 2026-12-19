@@ -11,7 +11,8 @@ const browser=await chromium.launch({
 try {
   const page=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true});
   const errors=[];
-  page.on('pageerror',e=>errors.push(e.message));
+  page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
+  page.on('console',m=>{if(m.type()==='error') console.error(m.text());});
   await page.goto('http://127.0.0.1:4187/');
   await page.waitForFunction(()=>!!window.__starloom);
   await page.locator('[data-action="start-new"]').tap();
@@ -36,10 +37,10 @@ try {
     return {reason,anchor,height,summary,moving,focus:g.stage.portHints.currentFocus?.key,selected:g.selected,buildMode:g.buildMode,panel:g.ui.panel};});
   const frame=()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
   await build('belt');await frame();
-  await down(pos(18.91,59.605,12.9));await frame();
+  await down(pos(19.17,59.5,12.9));await frame();
   console.log('Start',await info());
   assert.equal((await info()).focus,'20,60@1:3_0');
-  await move(pos(18.91,60.395,12.9));await frame();
+  await move(pos(19.17,60,12.9));await frame();
   console.log('Slide',await info());
   assert.equal((await info()).focus,'20,60@1:3_1');
   await shot('slide');
@@ -51,12 +52,12 @@ try {
   await action('confirm-line');
   assert.equal(await page.evaluate(()=>window.__starloom.state.tiles['18,60']?.level),2);
   await action('sorter');await frame();
-  await down(pos(21.09,59.605,12.9));await frame();
+  await down(pos(20.83,59.5,12.9));await frame();
   console.log('Arm start',await info());await shot('arm-start');
   assert.equal((await info()).focus,'20,60@1:1_0');
-  await move(pos(21.09,60.395,12.9));await frame();
+  await move(pos(20.83,60,12.9));await frame();
   assert.equal((await info()).focus,'20,60@1:1_1');
-  await move(pos(22.91,60.395,12.9));await up();await frame();
+  await move(pos(23.17,60,12.9));await up();await frame();
   console.log('Arm',await info());await shot('arm');
   assert.equal((await info()).reason,'');
   await action('confirm-line');

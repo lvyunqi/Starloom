@@ -109,7 +109,7 @@ it('prevents a belt taking over a sorter port without blocking its neighbor',()=
 it('rejects missing floors, missing belt decks and invalid port slots',()=>{
   const {s}=setup();pair(s,0);
   expect(installSorter(s,'20,60','22,60',1,2,{side:1,slot:1}).ok).toBe(true);
-  for(const invalid of [{toStorey:1},{fromStorey:2},{fromPort:{side:1,slot:2}}]) {
+  for(const invalid of [{toStorey:1},{fromStorey:2},{fromPort:{side:1,slot:3}}]) {
     const env=makeEnvelope(s);
     Object.assign(env.game.sorters![0],invalid);
     expect(validateEnvelope(env).ok).toBe(false);

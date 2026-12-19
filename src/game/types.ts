@@ -223,7 +223,7 @@ export type Kit=BuildingId|'sorter';
 export interface GameState {
   kits?:Partial<Record<Kit,number>>;
   jobs?:{id:Kit|ItemId;left:number;duration:number}[];
-  geology?: { spent: Record<number,number>; retained?: Record<number,ItemId>; veins?: boolean; rings?: import('./rings').Rings };
+  geology?: { spent: Record<number,number>; retained?: Record<number,ItemId>; veins?: boolean; legacySurvey?: boolean; surveyCut?: number; rings?: import('./rings').Rings };
   charge?: number;
   chambers?:(null|{id:ItemId;count:number})[];
   core?:Fire;

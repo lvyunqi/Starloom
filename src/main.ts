@@ -1,3 +1,4 @@
+import {dockRoute} from './game/beltRouting';
 import {pitch,snapColumn} from './game/rings';
 import {STEP} from './game/rates';
 import {MineralHUD} from './mineralHUD';
@@ -23,7 +24,7 @@ import {beltSegment,paths} from './game/logistics';
 import type {StorageTile} from './game/types';
 import { workshop,enqueue,cancelJob,transfer } from './game/inventory';
 import { relocate } from './game/relocate';
-import { beltLanding, beltOrigin, beltOwner, snap, owner, offset, socket, socketAt, storagePad, STORAGE_SLOTS, storageBeltCell, wrap, span, radius, expandWorld, LAT_SHIFT, portName, storageLevel, STOREY_HEIGHT, BELT_HEIGHT, hasDockLevel, MAX_BELT_LEVEL } from './game/layout';
+import { beltLanding, beltOrigin, beltOwner, snap, owner, offset, socket, socketAt, portPad, STORAGE_SLOTS, storageBeltCell, wrap, span, radius, expandWorld, LAT_SHIFT, portName, storageLevel, STOREY_HEIGHT, BELT_HEIGHT, hasDockLevel, MAX_BELT_LEVEL } from './game/layout';
 import { extendRow, extendStroke, orient, type Draft } from './game/stroke';
 import { Demolition } from './input/demolition';
 import {onShore} from './game/coast';
@@ -200,7 +201,7 @@ async function boot() {
     planned = p && !moving.length ? preview(state,p) : null;
     return {
       mode, height, moving:moving.length, anchor, focus, stacking:!!stack, copied, sorting, bridging, pathCount:path.length,
-      reason: moving.length?relocate(state,moving,delta.x,delta.y):sorting ? sortReason() : bridging ? bridgeReason() : planned?.reason || '',
+      reason: moving.length?relocate(state,moving,delta.x,delta.y):sorting ? sortReason() : bridging ? bridgeReason() : planned?.reason || (stopped==='无法接通目标口'?stopped:''),
       summary: stack?'储存箱 · 第 '+((stack.stacked??0)+2)+' 层':moving.length&&anchor?'目标  '+coord(anchor):planSummary(),
       buildMode, beltDir, selected, hoverTile, ghostOk, guide: guideText(), dysonMode: stage.mode === 'dyson',
       lastSavedISO: save.lastSavedISO, storageKind: adapter.kind, showVictory: state.flags.victory,
@@ -250,7 +251,7 @@ async function boot() {
   function dockLabel(d:Dock) {
     const {t,port:{side,slot},storey}=d;
     const floor=t.type==='storage'&&t.stacked?(storey+1)+'层 · ':'';
-    const lane=t.type==='storage'?slot+1:t.wide&&t.type!=='smelter'?slot+2:'';
+    const lane=t.type==='storage'?slot+1:t.wide?slot+2:'';
     return floor+['北','东','南','西'][side]+lane+'口';
   }
   function planSummary() {
@@ -295,7 +296,7 @@ async function boot() {
   function pickedStoragePort(machine:StorageTile,px:number,py:number,storey=0) {
     let best=Infinity,chosen=socketAt(machine,0,0);
     for(let side=0;side<4;side++) for(const slot of STORAGE_SLOTS) {
-      const pad=storagePad(machine,side,slot);
+      const pad=portPad(machine,side,slot);
       const pos=stage.projectDir(pad.x,pad.y,2.6+STOREY_HEIGHT*storey);
       const distance=Math.hypot(pos.px-px,pos.py-py);
       if(distance<best) {best=distance;chosen=socketAt(machine,side,slot);}
@@ -325,10 +326,13 @@ async function boot() {
     let t=stage.pickTile(px,py,belt&&!moving.length?height*BELT_HEIGHT:0);
     if(!t) return;
     let pad=(belt||sorting)&&!moving.length?stage.pickPort(px,py):undefined;
+    const pickedObject=(sorting||!pad&&belt)&&!moving.length?stage.pickObjectDetail(state,px,py):undefined;
+    // A belt is a real pickup surface, even where a projected pad overlaps it.
+    if(sorting && pickedObject?.tile.type==='belt' && (start || coord(pickedObject.tile)!==coord(anchor??t))) pad=undefined;
     // The short sorter landing shares screen space with its own furnace port.
     if(sorting && anchor && pad?.t===sourceDock?.t && state.tiles[coord(t)]?.type==='belt') pad=undefined;
     const picked=pad?{tile:pad.t,storey:pad.storey}:
-      (belt||sorting)&&!moving.length?stage.pickObjectDetail(state,px,py):undefined;
+      pickedObject;
     if(start) {pendingFace=null;gridStart=false;explicitSource=false;}
     else if(pendingFace) {
       if(pad?.t===pendingFace) {
@@ -351,7 +355,7 @@ async function boot() {
       if(dx*fx+dy*fy<0 && (dx*fy || dy*fx)) t=fx?{x:snapColumn(first.x,t.y,state.geology?.rings),y:t.y}:{x:snapColumn(t.x,first.y,state.geology?.rings),y:first.y};
     }
     const groundHit=(belt?beltOwner:owner)(state,t,start?undefined:path.at(-1));
-    const hit=pad?.t??(sorting&&groundHit?.type==='belt'&&picked?.tile.type!=='belt'?groundHit:
+    const hit=pad?.t??(sorting&&groundHit?.type==='belt'&&!picked?groundHit:
       picked && (sorting||picked.tile.type==='storage')?picked.tile:groundHit);
     const hitStorey=hit?.type==='storage'&&picked?.tile===hit?picked.storey:hit?.type==='belt'?hit.level??0:0;
     const r=buildMode?radius(buildMode):0;
@@ -456,18 +460,27 @@ async function boot() {
         if(hit.type==='wind'||hit.type==='solar'||height&&(hit.type!=='storage'||storageLevel(hitStorey)!==height)) {stopped=hit.type==='wind'||hit.type==='solar'?'无物流口':'高度不匹配 · 调整传送带高度';strokeDirty=true;return;}
         const dockLevel=hit.type==='storage'?storageLevel(hitStorey):0;
         if((tail.rise??tail.level??0)!==dockLevel) {stopped='高度不匹配 · 调整传送带高度';strokeDirty=true;return;}
-        const p=pad?socketAt(hit,pad.port.side,pad.port.slot):socket(hit,tail);
+        // Keep the approach face when a finger overshoots the row and
+        // reaches a perpendicular pad on the roof. Slide along that face.
+        const approach=socket(hit,path.length<=6?first:tail);
+        const side=targetDock?.t===hit?targetDock.port.side:approach.side;
+        const p=pad?.port.side===side?socketAt(hit,side,pad.port.slot):
+          targetDock?.t===hit?socketAt(hit,side,targetDock.port.slot):approach;
         const outer=beltLanding(state,hit,p);
         if(outer) {
-          stopped=extendStroke(path,outer,true,beltDir as Direction,state,height);
+          const exit=(p.side+2)%4 as Direction;
+          const routed=dockRoute(state,path,outer,exit,height);
+          stopped=routed?'':extendStroke(path,outer,true,beltDir as Direction,state,height);
           const last=path[path.length-1];
-          if(coord(last)===coord(outer)) {
+          if(coord(last)===coord(outer) && (path.at(-2)?.dir??first.feed)!==p.side) {
             targetDock=dock(hit,hitStorey,p);
             toMachine=hit.type==='storage'?hit:null;
             if(!toMachine) stopped='需分拣器';
-            beltDir=last.dir=(p.side+2)%4 as Direction;
+            beltDir=last.dir=exit;
+          } else if(stopped!=='已接入') {
+            targetDock=undefined;toMachine=null;stopped='无法接通目标口';
           }
-        }
+        } else stopped='无法接通目标口';
         strokeDirty=true; return;
       }
       if(coord(t)===coord(tail)) {
@@ -523,7 +536,7 @@ async function boot() {
   const gestures = new Gestures(canvas, {
     onTap,
     startBox:(x,y)=>{
-      if(stage.mode!=='planet'||ui.panel||buildMode||sorting) return false;
+      if(!demolition.active||stage.mode!=='planet'||ui.panel||buildMode||sorting) return false;
       selected=null; refreshUI(); ui.haptic();
       demolition.start(state,stage,x,y);
       return true;
@@ -751,6 +764,8 @@ async function boot() {
       case 'reverse-sorter':
         if(anchor && end) { [anchor,end]=[end,anchor]; [sourceDock,targetDock]=[targetDock,sourceDock]; [sorterFromStorey,sorterToStorey]=[sorterToStorey,sorterFromStorey]; refreshUI(); }
         break;
+      case 'box-select':
+        exitTool(); selected=null; demolition.select([]); refreshUI(); break;
       case 'cancel-remove': demolition.close(); break;
       case 'belt-layer': {
         const t=selected && state.tiles[coord(selected)];
@@ -812,6 +827,7 @@ async function boot() {
         else if(buildMode==='belt' && path.length>1) beltDir=path[path.length-1].dir=path[path.length-2].dir;
         refreshUI(); break;
       case 'confirm-line': {
+        if(stopped==='无法接通目标口' && !moving.length && buildMode==='belt') break;
         if(stack) {
           if(!state.kits?.storage || state.tiles[coord(stack)]!==stack || (stack.stacked??0)>=7) {exitTool();refreshUI();break;}
           state.kits.storage--;

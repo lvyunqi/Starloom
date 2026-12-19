@@ -597,7 +597,7 @@ export class UI {
       };
       const known=new Set(Object.values(groups).flatMap(g=>g.ids));
       groups.logistics.ids.push(...tools.filter(id=>!known.has(id)));
-      const tabs='<div class="bb-categories">'+[...Object.entries(groups).map(([id,g])=>[id,g.name] as const),['all','全部']].map(([id,name])=>
+      const tabs='<div class="bb-categories"><button class="select-area" data-action="box-select"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 2H2v5m11-5h5v5M2 13v5h5m11-5v5h-5"/><path d="M6 6h8v8H6z" stroke-dasharray="2 2"/></svg>框选</button>'+[...Object.entries(groups).map(([id,g])=>[id,g.name] as const),['all','全部']].map(([id,name])=>
         '<button class="bb-cat" data-action="build-category" data-id="'+id+'">'+name+'</button>').join('')+'</div>';
       const scroll=Object.entries(groups).map(([key,g])=>'<div class="bb-group" data-group="'+key+'"><span class="bb-group-name">'+g.name+'</span><div class="bb-scroll">'+g.ids.map(id=>
         '<button class="bb" data-action="'+(id==='sorter'?'sorter':'build-button')+'" data-id="'+id+'" title="'+equipment[id].name+'"><span class="bb-ic">'+glyph(id)+'<i class="bb-count"></i></span><span class="bb-nm">'+equipment[id].short+'</span></button>'

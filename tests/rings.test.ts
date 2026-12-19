@@ -21,12 +21,12 @@ it('closes both polar caps and aligns picks on shared meridians',()=>{
     expect(width).toBeGreaterThan(.6);
     expect(width).toBeLessThan(1.5);
   }
-  expect(MAP_W/pitch(0,rings)).toBe(5);
+  expect(MAP_W/pitch(0,rings)).toBe(4);
 });
 it('aligns a belt before a band change, then carries cargo across it',()=>{
   const s=newGame();
   expandWorld(s,undefined,true);
-  getMap(s);
+  getMap(s).res.fill(null);
   s.kits={belt:20};
   const path:Draft[]=[{x:2,y:19,dir:1}];
   expect(extendStroke(path,{x:4,y:17},true,1,s)).toBe('');
@@ -78,6 +78,6 @@ it('leaves a legacy factory and its neighboring rows on the original grid',()=>{
   s.tiles['7,25']={type:'belt',dir:3,items:[],x:7,y:25};
   const m=getMap(s);
   expect(pitch(25,m.rings)).toBe(1);
-  expect(pitch(0,m.rings)).toBe(64);
-  expect(pitch(134,m.rings)).toBe(2);
+  expect(pitch(0,m.rings)).toBe(96);
+  expect(pitch(MAP_H-26,m.rings)).toBe(2);
 });

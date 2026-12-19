@@ -5,7 +5,7 @@ import { MAP_H, MAP_W } from '../game/data.js';
 
 // Larger playable globe. Tile angular coordinates stay unchanged, so old
 // saves keep their positions while the world gains room for denser fields.
-export const SPHERE_RADIUS = 640;
+export const SPHERE_RADIUS = MAP_W * 2;
 export const LAT_SPAN_DEG = 180;   // whole sphere: rows span -90..+90 degrees latitude
 
 export type Vec3 = [number, number, number];

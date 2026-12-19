@@ -107,7 +107,7 @@ function planet(seed: number, systemIndex: number, planetIndex: number, type: Pl
   const radiusRange: Record<PlanetType, [number, number]> = {
     // The home system is authored below, while remote systems use these
     // seeded ranges to keep gas worlds visibly larger than rocky worlds.
-    starter: [1.04, 1.42], lava: [.72, 1.14], gas_giant: [4.2, 8.6], ocean: [.9, 1.45],
+    starter: [1.25, 1.70], lava: [.72, 1.14], gas_giant: [4.2, 8.6], ocean: [.9, 1.45],
     desert: [.72, 1.28], forest: [.92, 1.5], ice: [.68, 1.2], barren: [.55, 1.1],
   };
   const [rMin,rMax]=radiusRange[type];
@@ -246,6 +246,7 @@ export function upgradeGalaxy(existing: Galaxy, generated: Galaxy): Galaxy {
       continue;
     }
     // Optional seeded fields were introduced after the first save format.
+    if(current.type==='starter') current.radius=source.radius;
     if (current.phase === undefined) current.phase = source.phase;
     if (current.windPercent === undefined) current.windPercent = source.windPercent;
     if (current.axialTilt === undefined) current.axialTilt = source.axialTilt;

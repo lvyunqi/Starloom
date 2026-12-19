@@ -112,48 +112,15 @@ function smelter() {
   return [fan, gauge];
 }
 
-/** A single toothed rim with an open centre and four inset spokes. */
-function gear(teeth: number, pitch: number, hex: number) {
-  const outline = new THREE.Shape();
-  const bore = pitch * 0.72;
-  for (let i = 0; i < teeth; i++) {
-    for (const t of [-0.26, -0.16, 0.16, 0.26]) {
-      const a = (i + t) * TAU / teeth;
-      const r = pitch + (Math.abs(t) < 0.2 ? 0.13 : -0.17);
-      const x = r * Math.cos(a), y = r * Math.sin(a);
-      if (i === 0 && t === -0.26) outline.moveTo(x, y);
-      else outline.lineTo(x, y);
-    }
-  }
-  const hole = new THREE.Path();
-  hole.absarc(0, 0, bore, 0, TAU, true);
-  outline.holes.push(hole);
-  const rim = new THREE.ExtrudeGeometry(outline, { depth: 0.32, bevelEnabled: false });
-  return [
-    paint(rim, hex).rotateX(-HALF_PI).translate(0, -0.16, 0),
-    ...[0, 1, 2, 3].flatMap(i => [
-      box(0.26, 0.22, bore, hex, [0, 0, bore / 2 + 0.06]).rotateY(i * HALF_PI),
-      cyl(0.105, 0.105, 0.08, PAL.dark, 0.17, 6).translate(0, 0, bore + 0.14).rotateY(i * HALF_PI),
-    ]),
-  ];
-}
-
 function assembler() {
-  // Pitch radii sum to the 3.8 axle spacing. Start the pinion half a tooth out.
-  const wheel = rotor([-1.8, 6.02, 0.32], 'y', 1.2, [
-    ...gear(20, 2.375, PAL.gold),
-    cyl(0.82, 0.88, 0.37, PAL.copper),
-  ]);
-  const pinion = rotor([2, 6.02, 0.32], 'y', -2, [
-    ...gear(12, 1.425, PAL.amber),
-    cyl(0.44, 0.55, 0.7, PAL.dark, -0.13),
-    cyl(0.29, 0.32, 0.14, PAL.gold, 0.26, 8),
-    box(0.12, 0.05, 0.42, PAL.cobalt, [0, 0.34, 0]),
-  ], { phase: Math.PI / 12 });
-  const lamp = rotor([-1.8, 6.56, 0.32], 'y', 3.6, [
-    arc(0.45, 0.1, 0.22, 1.85, PAL.cyan, 0, 1.55),
-  ], { glow: true });
-  return [wheel, pinion, lamp];
+  // Two opposing heads sweep the work surface under a rotating scan arc.
+  const parts=[cyl(1.18,1.4,.66,PAL.copper,0,12)];
+  for(const s of [-1,1]) parts.push(
+    box(4.7,.58,.85,PAL.silver,[s*3,0,0]),
+    box(1.26,1.1,1.35,PAL.amber,[s*5.48,-.23,0]),
+    cyl(.37,.28,.86,PAL.gunmetal,-1.1).translate(s*5.48,0,0));
+  return [rotor([0,7.86,0],'y',.86,parts),
+    rotor([0,6.28,0],'y',-1.4,[arc(4.67,.18,.3,1.86,PAL.cyan,0,2.1)],{glow:true})];
 }
 
 function lab() {

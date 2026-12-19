@@ -1,3 +1,4 @@
+import {coversDeposit} from './clearance';
 import {pitch,snapColumn} from './rings';
 import { beltOwner,owner,blocked,offset,wrap } from './layout';
 import { MAP_W } from './data';
@@ -42,6 +43,7 @@ export function extendStroke(path:Draft[], target:Cell, belt:boolean, facing:Dir
       if(belt && path.length>1) path[path.length-1].dir=path[path.length-2].dir;
       continue;
     }
+    if(belt && coversDeposit(state._map,'belt',next.x,next.y,1)) return '矿点占用';
     if(path.some(c=>equal(c,next))) return '已有蓝图';
     const existing=(belt?beltOwner:owner)(state,next);
     if(existing && !(belt && existing.type==='belt' && !existing.bridge &&
@@ -61,7 +63,7 @@ export function extendStroke(path:Draft[], target:Cell, belt:boolean, facing:Dir
 }
 
 export function extendRow(path:Draft[],t:Cell,facing:Direction,s:GameState,size:number) {
-  const spacing=size+(size%2===0?2:1);
+  const spacing=size;
   while(path.length<128) {
     const tail=path[path.length-1],dx=offset(tail.x,t.x)/pitch(tail.y,s.geology?.rings),dy=t.y-tail.y;
     if(Math.max(Math.abs(dx),Math.abs(dy))<spacing) return '';

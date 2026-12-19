@@ -103,11 +103,11 @@ it.each([0,1,2,3] as Direction[])('keeps the sorter side as the origin on a shar
   expect((box as StorageTile).slots.iron_ingot).toBe(1);
 });
 
-it('exposes two independent direct belt channels on every storage face',()=>{
+it('exposes three independent direct belt channels on every storage face',()=>{
   const s=newGame();
   const box=s.tiles['20,60']={type:'storage',x:20,y:60,wide:true,size:2,capacity:24,pulse:0,stacked:0,slots:{}};
   const outward:BeltTile[]=[], inward:BeltTile[]=[];
-  for(const side of [0,1,2,3] as Direction[]) for(const slot of [0,1]) {
+  for(const side of [0,1,2,3] as Direction[]) for(const slot of [0,1,2]) {
     const cell=storageBeltCell(box,side,slot,s)!;
     const dir=(slot===0?(side+2)%4:side) as Direction;
     const lane=belt(s,cell.x,cell.y,dir);
@@ -115,22 +115,22 @@ it('exposes two independent direct belt channels on every storage face',()=>{
     expect(socket(box,cell).id).toBe(side+'_'+slot);
   }
   const network=connections(s);
-  expect(portBudget(box)).toEqual({inputs:8,outputs:8});
-  expect(network.outgoing.get(box)?.map(link=>link.target)).toHaveLength(4);
+  expect(portBudget(box)).toEqual({inputs:12,outputs:12});
+  expect(network.outgoing.get(box)?.map(link=>link.target)).toHaveLength(8);
   expect(network.incoming.get(box)?.map(link=>link.source)).toHaveLength(4);
   expect(outward.every(lane=>network.outgoing.get(box)?.some(link=>link.target===lane))).toBe(true);
   expect(inward.every(lane=>network.incoming.get(box)?.some(link=>link.source===lane))).toBe(true);
 });
 
-it('shows eight separate storage mouth guides while laying a belt',()=>{
+it('shows twelve separate storage mouth guides while laying a belt',()=>{
   const s=newGame();
   s.tiles['20,60']={type:'storage',x:20,y:60,wide:true,size:2,capacity:24,pulse:0,stacked:0,slots:{}};
   const hints=new PortHints();
   hints.update(s,'belt',20,60,{x:22,y:59},undefined,0);
   const pads=hints.group.children[0] as import('three').InstancedMesh;
-  expect(pads.count).toBe(8);
-  const transforms=Array.from({length:8},(_,i)=>pads.instanceMatrix.array.slice(i*16+12,i*16+15).join(','));
-  expect(new Set(transforms).size).toBe(8);
+  expect(pads.count).toBe(12);
+  const transforms=Array.from({length:12},(_,i)=>pads.instanceMatrix.array.slice(i*16+12,i*16+15).join(','));
+  expect(new Set(transforms).size).toBe(12);
 });
 
 it('connects a one-cell miner-to-storage run when both building mouths share it',()=>{
@@ -149,7 +149,7 @@ it('connects a one-cell miner-to-storage run when both building mouths share it'
 
 it.each([0,1,2,3] as Direction[])('fits a single threshold belt from an adjacent miner, direction %i',dir=>{
   const s=newGame();
-  s.gridWidth=320;
+  s.gridWidth=384;
   s.kits={belt:1};
   const [dx,dy]=DIRS[dir];
   const miner=s.tiles['20,60']=newMachine('miner',20,60);
@@ -174,7 +174,7 @@ it.each([0,1,2,3] as Direction[])('fits a single threshold belt from an adjacent
 });
 
 it.each([0,1,2,3] as Direction[])('uses the other channel for an offset close extractor, direction %i',dir=>{
-  const s=newGame(); s.gridWidth=320; s.kits={belt:1};
+  const s=newGame(); s.gridWidth=384; s.kits={belt:1};
   const [dx,dy]=DIRS[dir];
   const box=s.tiles['20,60']={type:'storage',x:20,y:60,wide:true,size:2,capacity:24,pulse:0,slots:{}};
   const origin={x:20-dx-Math.abs(dy),y:60-dy-Math.abs(dx)};
@@ -197,7 +197,7 @@ it('dispatches both lanes together and follows each separate door into the box',
   for(const [index,lane] of lanes.entries()){
     expect(lane.items.map(i=>i.id)).toEqual(['coal']);
     const run=beltRun(s,lane);
-    expect(doorTrack(lane,3,run.start,run).y).toBeCloseTo(index?60.4:59.6);
+    expect(doorTrack(lane,3,run.start,run).y).toBeCloseTo(index?60:59.5);
     expect(doorTrack(lane,3,0,run).y).toBe(lane.y);
   }
 });
