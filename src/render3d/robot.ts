@@ -1,10 +1,11 @@
 import * as T from 'three';
+import {hipHeight,legPose,thigh,shin,type Gait} from './robotMotion';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export interface RobotModel {
   group:T.Group; body:T.Group; legL:T.Group; legR:T.Group; armL:T.Group; armR:T.Group;
   head:T.Group; antenna:T.Mesh; glow:T.Sprite; jet:T.Group;
-  knees:T.Group[]; elbows:T.Group[]; wings:T.Group[];
+  knees:T.Group[]; ankles:T.Group[]; elbows:T.Group[]; wings:T.Group[];
 }
 
 function halo() {
@@ -125,7 +126,7 @@ export function buildRobot():RobotModel {
   const antenna=new T.Mesh(new T.OctahedronGeometry(.07),light);antenna.position.set(.57,1.33,-.16);head.add(antenna);
   bar(head,1,.045,.78,.05,.57,.98,-.16);
 
-  const elbows:T.Group[]=[],knees:T.Group[]=[];
+  const elbows:T.Group[]=[],knees:T.Group[]=[],ankles:T.Group[]=[];
   function arm(side:number){
     const p=new T.Group();p.position.set(side*1.6,5.75,0);body.add(p);
     plate(p,1,.5,.95,.57,0,-.57,0);
@@ -141,19 +142,20 @@ export function buildRobot():RobotModel {
   }
   const armL=arm(-1),armR=arm(1);
   function leg(side:number){
-    const p=new T.Group();p.position.set(side*.59,3.48,0);body.add(p);
+    const p=new T.Group();p.position.set(side*.59,hipHeight,0);group.add(p);
     joint(p,0,0,0,.3);
     plate(p,1,.53,1.45,.62,0,-.7,0);
     plate(p,0,.78,1.2,.83,0,-.67,.12);
     joint(p,0,-1.43,0,.29);
-    const knee=new T.Group();knee.position.y=-1.43;p.add(knee);knees.push(knee);
+    const knee=new T.Group();knee.position.y=-thigh;p.add(knee);knees.push(knee);
     plate(knee,2,.68,.5,.49,0,-.03,.49);
     plate(knee,0,.76,1.5,.88,0,-.79,.08);
     plate(knee,1,.52,1.1,.58,0,-.85,-.41);
     bar(knee,3,.08,.68,.05,0,-.72,.56);
-    plate(knee,1,.83,.42,1.49,0,-1.78,.26);
-    plate(knee,0,.79,.26,.72,0,-1.84,.76);
-    plate(knee,2,.71,.12,.38,0,-1.92,1.02);
+    const ankle=new T.Group();ankle.position.y=-shin;knee.add(ankle);ankles.push(ankle);
+    plate(ankle,1,.83,.42,1.49,0,-.19,.26);
+    plate(ankle,0,.79,.26,.72,0,-.25,.76);
+    plate(ankle,2,.71,.12,.38,0,-.33,1.02);
     return p;
   }
   const legL=leg(-1),legR=leg(1);
@@ -164,27 +166,43 @@ export function buildRobot():RobotModel {
   }
   const glow=new T.Sprite(new T.SpriteMaterial({map:flareMap,color:0x90e7ff,transparent:true,opacity:.07,depthWrite:false,blending:T.AdditiveBlending}));
   glow.scale.set(5,7,1);glow.position.y=4;group.add(glow);
-  return {group,body,legL,legR,armL,armR,head,antenna,glow,jet,knees,elbows,wings};
+  return {group,body,legL,legR,armL,armR,head,antenna,glow,jet,knees,ankles,elbows,wings};
 }
 
-export function poseRobot(r:RobotModel,phase:number,speed01:number,time:number,
+export function poseRobot(r:RobotModel,gait:Gait,time:number,
   blend:number,tilt:number,bank:number,climb:number,throttle:number){
-  const swing=Math.sin(phase)*.52*speed01;
+  const {phase,weight:walk,steer,landing}=gait;
   const mix=(a:number,b:number)=>T.MathUtils.lerp(a,b,blend);
-  const tuck=.26+tilt*.32-climb*.13;
-  r.body.position.y=mix(Math.abs(Math.sin(phase))*.1*speed01,.16+Math.sin(time*2)*.06);
-  r.body.rotation.set(tilt,0,bank,'ZXY');
-  r.legL.rotation.x=mix(swing,tuck-.06+bank*.24);
-  r.legR.rotation.x=mix(-swing,tuck+.06-bank*.24);
-  r.armL.rotation.x=mix(-swing*.7-.1,-.23+tilt*.5);
-  r.armR.rotation.x=mix(swing*.7-.1,-.23+tilt*.5);
-  r.armL.rotation.z=mix(.08,.3+bank*.35);
-  r.armR.rotation.z=mix(-.08,-.3+bank*.35);
-  for(const [i,k] of r.knees.entries())k.rotation.x=mix(Math.max(0,-Math.sin(phase+i*Math.PI))*.65*speed01,tuck+.12);
-  for(const e of r.elbows)e.rotation.x=mix(-.15-.12*speed01,-.45-tilt*.25);
-  for(const [i,w] of r.wings.entries())w.rotation.z=(i===0?1:-1)*mix(.08,.47+.24*throttle)+bank*.45;
-  r.head.rotation.y=mix(Math.sin(time*.6)*.09*(1-speed01),-bank*.72);
-  r.head.rotation.x=mix(-.02,-tilt*.68-climb*.26);
+  const swing=Math.cos(phase)*walk;
+  const shift=-.115*Math.sin(phase)*walk*(1-blend);
+  const lean=tilt+(.11*walk+.13*landing)*(1-blend);
+  const roll=bank-.14*steer+.33*shift;
+  const flare=Math.max(0,-climb);
+  const tuck=.27+.17*throttle+.23*climb-.14*flare;
+  const float=.09+.045*Math.sin(time*2);
+  const left=legPose(phase,walk,landing),drop=left.drop;
+
+  // Pivot the chassis about its hip sockets instead of pitching around the toes.
+  r.body.rotation.set(lean,-.115*swing*(1-blend),roll,'ZXY');
+  r.body.position.set(0,-hipHeight,0).applyQuaternion(r.body.quaternion);
+  r.body.position.y+=hipHeight+mix(-drop,float);
+  r.body.position.x+=shift;
+  for(let i=0;i<2;i++){
+    const side=i?1:-1,leg=i?r.legR:r.legL,arm=i?r.armR:r.armL;
+    const ground=i?legPose(phase+Math.PI,walk,landing):left;
+    const trail=side*(.13+.08*climb)+bank*.32;
+    leg.position.set(side*.59+shift,hipHeight+mix(-drop,float),0);
+    leg.rotation.set(mix(ground.hip,tilt*.84-.15+trail),0,
+      mix(-shift*.34,side*(.09+.12*flare)+bank*.46));
+    r.knees[i].rotation.x=mix(ground.knee,.19+tuck-trail*.56);
+    r.ankles[i].rotation.x=mix(ground.ankle,.16-tilt*.38-.29*flare);
+    arm.rotation.x=mix(-side*swing*.46-.04,.09+tilt*.43+.09*throttle+side*bank*.33);
+    arm.rotation.z=side*mix(.12+.08*walk+.12*landing,.32+.24*flare-.11*tilt)+bank*.3;
+    r.elbows[i].rotation.x=mix(-.15-.26*walk-.13*side*swing,-.43-.15*climb+.13*tilt);
+    r.wings[i].rotation.z=-side*mix(.08,.5+.23*throttle+.18*flare)+bank*.52;
+  }
+  r.head.rotation.y=mix(.09*Math.sin(time*.6)*(1-walk)+.25*steer+.08*swing,-bank*.76);
+  r.head.rotation.x=-.02-lean*.73-climb*.26;
   r.antenna.scale.setScalar(1+.1*Math.sin(time*3));
   r.glow.material.opacity=.05+.14*throttle;
   r.jet.visible=throttle>.012;
@@ -192,7 +210,8 @@ export function poseRobot(r:RobotModel,phase:number,speed01:number,time:number,
   for(const [i,p] of r.jet.children.entries()){
     const flicker=1+.035*Math.sin(time*31+i)+.02*Math.sin(time*47);
     p.scale.set(1,flicker*(.36+1.25*throttle),1);
-    p.rotation.x=tilt*.42;
+    p.rotation.x=tilt*.42-.12*climb;
+    p.rotation.z=-bank*.45;
     for(const mesh of p.children){
       if (mesh instanceof T.Sprite) {
         mesh.scale.setScalar(2.6+throttle*2);

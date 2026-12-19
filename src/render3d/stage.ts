@@ -36,6 +36,7 @@ import {
 } from '../geo/sphere';
 import { getBuildingKit, TILE_ALT } from './geoKit';
 import { buildRobot, poseRobot, type RobotModel } from './robot';
+import {Gait} from './robotMotion';
 import { getOreKit, type OreId } from './oreKit';
 import { getFarOreGeometry } from './oreLod';
 import { getAnimKit, type RotorPart } from './animKit';
@@ -205,7 +206,7 @@ export class Stage {
   private botSmooth = new THREE.Vector3();
   private botForward = new THREE.Vector3(0, 0, -1);
   private botHeading = 0;
-  private walkPhase = 0;
+  private gait = new Gait();
   private flightPose = 0;
   private flightTilt = 0;
   private flightBank = 0;
@@ -1073,6 +1074,10 @@ export class Stage {
       this.flightSpeed=profile.speed;
     }
     this.boosting = this.bursting = this.lifting = this.landDenied = false;
+    this.gait=new Gait();
+    this.botWalkPhase=this.botWalkRate=this.walkCur=0;
+    this.flightPose=this.isAirborne()?1:0;
+    this.flightTilt=this.flightBank=this.flightClimb=this.jetIntensity=0;
     this.botSmooth.set(0, 0, 0);
     this.camReady = false;
   }
@@ -1328,15 +1333,20 @@ export class Stage {
     const air=this.isAirborne();
     const forward=Math.min(1,Math.hypot(this.velocity.east,this.velocity.north)/this.flightCap());
     const response=1-Math.exp(-6*dt);
-    this.flightPose=lerp(this.flightPose,air?1:0,response);
+    const turn=angleDiff(this.botHeadingTarget,this.botHeading);
+    this.gait.update(dt,this.botWalkPhase,this.botWalkRate,turn,air);
+    const descending=this.velocity.up<0||!this.botFlying;
+    const airbornePose=descending?THREE.MathUtils.smoothstep(this.botAlt,0,6):1;
+    this.flightPose=lerp(this.flightPose,airbornePose,1-Math.exp(-(descending?15:7)*dt));
     this.flightClimb=lerp(this.flightClimb,clamp(this.velocity.up/18,-1,1),response);
-    this.flightTilt=lerp(this.flightTilt,air ? .07+.68*forward-.08*this.flightClimb : 0,response);
-    this.flightBank=lerp(this.flightBank,air ? -clamp(angleDiff(this.botHeadingTarget,this.botHeading),-.55,.55)*forward : 0,response);
+    const pitch=.08+.8*forward-.12*this.flightClimb+(this.boosting?.14*forward:0);
+    this.flightTilt=lerp(this.flightTilt,pitch*airbornePose,response);
+    this.flightBank=lerp(this.flightBank,-clamp(turn*1.8,-.65,.65)*forward*airbornePose,response);
     const load=this.flightPower/FLIGHT_TIERS[this.flightTier].peak;
     const flame=air && load>0 && (!this.orbit || this.boosting)
       ? Math.min(1,.25+.87*Math.sqrt(load)+(this.boosting || this.bursting ? .18 : 0)) : 0;
     this.jetIntensity=lerp(this.jetIntensity,flame,1-Math.exp(-10*dt));
-    poseRobot(model,this.botWalkPhase,!air && this.botMoving ? 1 : 0,this.time,
+    poseRobot(model,this.gait,this.time,
       this.flightPose,this.flightTilt,this.flightBank,this.flightClimb,this.jetIntensity);
     // the ground ring marks the tile under the robot; it fades/shrinks as the robot climbs
     const ringMesh = this.botGroundRing;
@@ -1508,7 +1518,8 @@ export class Stage {
       this.removal.update(state,view.removing,this.kit.bodies,machineScale);
       const selected=view.selected?view.edit[0]??state.tiles[view.selected.x+','+view.selected.y]:undefined;
       this.setSelected(selected??null,view.selected?.storey??0);
-      this.fields.update(state,this.time,type,cells,view.edit,view.delta,selected,view.edit.length?view.valid:!!view.ghostOk,grid,this.view);
+      this.fields.update(state,this.time,type,cells,view.edit,view.delta,selected,view.edit.length?view.valid:!!view.ghostOk,
+        grid,this.view,this.height,this.carriers);
     }
     this.updateWeather(state, dt, grid);
     if (this.mode === 'planet') {
