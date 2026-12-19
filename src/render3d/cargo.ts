@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {upload,type SurfaceView} from './visibility';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {itemIcon} from '../iconKit';
 import {ITEMS,MAP_W,RECIPES} from '../game/data';
@@ -48,7 +49,7 @@ function badgeBatch(atlas:T.Texture,top:boolean) {
     if(k===undefined||mesh.count>=capacity) return;
     cell.setXY(mesh.count,k%columns,columns-1-Math.floor(k/columns));
     mesh.setMatrixAt(mesh.count++,m);
-  },flush(){cell.needsUpdate=true;mesh.instanceMatrix.needsUpdate=true;}};
+  },flush(){upload(cell,mesh.count);upload(mesh.instanceMatrix,mesh.count);}};
 }
 
 function chunks() {
@@ -84,10 +85,11 @@ export class CargoView {
       this.machines.push({base,id});
     }
   }
-  project(camera:T.Camera,time:number) {
+  project(camera:T.Camera,time:number,view:SurfaceView) {
     const batch=this.recipes,b=this.badge;
     batch.mesh.count=0;
     for(const {base,id} of this.machines) {
+      if(!view.sees(base,8)) continue;
       const distance=camera.position.distanceTo(base);
       if(distance>290 || base.dot(camera.position)<base.lengthSq()) continue;
       b.position.copy(base).setLength(base.length()+.42*Math.sin(time*2.1));
@@ -108,8 +110,8 @@ export class CargoView {
   flush() {
     this.labels.flush();
     for(const batch of [this.packages,this.rocks]) {
-      batch.instanceMatrix.needsUpdate=true;
-      if(batch.instanceColor) batch.instanceColor.needsUpdate=true;
+      upload(batch.instanceMatrix,batch.count);
+      if(batch.instanceColor) upload(batch.instanceColor,batch.count);
     }
   }
 }

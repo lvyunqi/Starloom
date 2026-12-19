@@ -1165,13 +1165,13 @@ async function boot() {
       stage.bursting=false;
       music.gait();
     }
-    if (ui.startVisible || ui.panel==='atlas') {
+    if (ui.startVisible) {
       stellar ??= new StellarScene();
       stellar.render(stage.renderer, ui.startScene, ui.previewGalaxy, now, SAIL_GOAL, ui.previewRotation, ui.previewZoom,undefined,
-        ui.startVisible?0:state.time,ui.startVisible?ui.previewEcology:state.world?.ecology,ui.mapTarget);
+        0,ui.previewEcology,ui.mapTarget);
       return;
     }
-    if (stellar && stage.mode === 'planet') { stellar.dispose(); stellar = undefined; }
+    if (stellar && stage.mode === 'planet' && ui.panel!=='atlas') { stellar.dispose(); stellar = undefined; }
     if (!paused()) {
       acc += dtReal; let n = 0;
       while (acc >= STEP && n < 5) { tick(state, STEP); acc -= STEP; n++; }
@@ -1181,7 +1181,7 @@ async function boot() {
     clampSelection();
 
     // Third-person movement.
-    if (stage.mode === 'planet' && !paused() && !demolition.active) {
+    if (stage.mode === 'planet' && ui.panel!=='atlas' && !paused() && !demolition.active) {
       const j = joystick.value;
       stage.setGround(state);
       if(!stage.botFlying&&stage.botAlt===0){
@@ -1217,7 +1217,12 @@ async function boot() {
       planned ? !planned.reason : !!buildMode && canPlace(state,buildMode,ghost.x,ghost.y,beltDir as Direction).ok);
     // The opaque management sheets only need a frozen backdrop. Keep the
     // fixed-step simulation and their live values running independently.
-    if (stage.mode === 'dyson') {
+    if(ui.panel==='atlas') {
+      // Keep the fixed-step factory simulation and autosaves running behind the map.
+      stellar ??=new StellarScene();
+      stellar.render(stage.renderer,ui.startScene,ui.previewGalaxy,now,SAIL_GOAL,ui.previewRotation,ui.previewZoom,
+        undefined,state.time,state.world?.ecology,ui.mapTarget);
+    } else if (stage.mode === 'dyson') {
       stellar ??= new StellarScene();
       stellar.render(stage.renderer, canvas, undefined, now, state.dyson.sails,undefined,1,state.project);
     } else if(ui.panel!=='station'&&ui.panel!=='industry') stage.render(state, dtReal, { stacking:!!stack,edit:stack?[stack]:moving.length?moving:selected&&!selected.details?[inspected()!].filter(Boolean):[],delta:moving.length?delta:{x:0,y:0},valid:!moving.length||!ui.info?.reason, links:[],removing:demolition.tiles,focus,facing:beltDir as Direction, sorting, end,sourceDock,targetDock,startStorey:sorterFromStorey,endStorey:sorterToStorey, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !stack && !moving.length && !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {InstanceWindow,upload,type SurfaceView} from './visibility';
 import { MAP_W, MAP_H, type MachineTile, type GameState } from '../game';
 import { harvest } from '../game/mining';
 import { tilePoint, tileQuat } from '../geo/sphere';
@@ -15,6 +16,7 @@ export class OreMarkers extends THREE.Group {
   private sites: { base:THREE.Matrix4; owners:MachineTile[] }[]=[];
   private sweeps?:THREE.InstancedMesh;
   private chips?:THREE.InstancedMesh;
+  private hoops?:InstanceWindow;
 
   rebuild(s:GameState) {
     for(const child of this.children) (child as THREE.InstancedMesh).dispose();
@@ -39,14 +41,16 @@ export class OreMarkers extends THREE.Group {
     this.sweeps=new THREE.InstancedMesh(arc,amber,count);
     this.chips=new THREE.InstancedMesh(chip,dust,count*2);
     this.sites.forEach(({base},i)=>hoops.setMatrixAt(i,base));
+    this.hoops=new InstanceWindow(hoops,5);
     this.sweeps.frustumCulled=this.chips.frustumCulled=false;
     this.add(hoops,this.sweeps,this.chips);
   }
 
-  animate(time:number) {
-    if(!this.sweeps || !this.chips) return;
+  animate(time:number,view:SurfaceView) {
+    if(!this.sweeps || !this.chips || !this.hoops) return;
+    this.hoops.update(view);
     let n=0;
-    for(let i=0;i<this.sites.length;i++){
+    for(const i of this.hoops.indices){
       const {base,owners}=this.sites[i];
       if(!owners.some(t=>t.working)) continue;
       const phase=time*2.4+i*1.77;
@@ -61,6 +65,7 @@ export class OreMarkers extends THREE.Group {
       n++;
     }
     this.sweeps.count=n; this.chips.count=n*2;
-    this.sweeps.instanceMatrix.needsUpdate=this.chips.instanceMatrix.needsUpdate=true;
+    upload(this.sweeps.instanceMatrix,n);
+    upload(this.chips.instanceMatrix,2*n);
   }
 }

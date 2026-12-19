@@ -106,20 +106,22 @@ export class PowerLights {
     });
     this.groups.push({mesh:halos,tiles});
     scene.add(halos);
+    return halos;
   }
 
-  update(grid: GridReport, time: number) {
+  update(grid: GridReport, time: number, remapped=false) {
     this.clock.value = time;
-    if (this.lastNetwork === grid.byTile && time < this.next) return false;
+    if (!remapped && this.lastNetwork === grid.byTile && time < this.next) return false;
     this.lastNetwork = grid.byTile;
     this.next = time + .12;
     for (const {mesh,tiles} of this.groups) {
       const flags = mesh.instanceColor!;
       let dirty = false;
-      for (let i=0;i<tiles.length;i++) {
-        const dark = Number(unpowered(grid.byTile.get(tiles[i])));
-        if (flags.getX(i) !== dark) {
-          flags.setX(i,dark);
+      for (let i=0;i<mesh.count;i++) {
+        const t=tiles[mesh.userData.sources?.[i]??i];
+        const dark = Number(unpowered(grid.byTile.get(t)));
+        if (remapped || flags.getX(i) !== dark) {
+          flags.setXYZ(i,dark,Number(isPole(t.type)),(t.x*.7+t.y*.3)%6.28);
           dirty = true;
         }
       }

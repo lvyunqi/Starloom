@@ -558,9 +558,16 @@ function updateSorters(state:GameState,dt:number, grid:GridReport) {
 }
 
 function updateBelts(state: GameState, dt: number, grid:GridReport): void {
-  const belts = Object.values(state.tiles).filter((tile): tile is BeltTile => tile.type === 'belt');
-  for(const t of belts.slice()) belts.push(...paths(t).slice(1));
+  const belts = grid.tiles.filter((tile): tile is BeltTile => tile.type === 'belt');
+  // Retain the existing base-then-upper handoff order without per-cell path arrays.
+  const bases=belts.length;
+  for(let i=0;i<bases;i++) {
+    const t=belts[i];
+    if(t.decks) belts.push(...t.decks);
+    if(t.bridge) belts.push(t.bridge);
+  }
   for (const belt of belts) {
+    if(!belt.items.length) continue;
     for(const link of connections(state).outgoing.get(belt) ?? []) {
       if(link.sorter && (link.sorter.cargo||!grid.bySorter.get(link.sorter)?.eff)) continue;
       const run=beltRun(state,belt);
@@ -600,8 +607,10 @@ function updateBelts(state: GameState, dt: number, grid:GridReport): void {
   }
   // Move every item exactly once, regardless of the order belts were built.
   for (const belt of belts) {
+    if(!belt.items.length) continue;
     const {length}=beltRun(state,belt);
     for (const item of belt.items) item.p = Math.min(1, item.p + BELT_SPEED * INDUSTRY_RATE[belt.tier??1] * dt/length);
+    if(belt.items.length<2) continue;
     belt.items.sort((a, b) => b.p - a.p);
     for (let i = 1; i < belt.items.length; i += 1) {
       const maximum = belt.items[i - 1].p - BELT_GAP/length;
@@ -846,12 +855,12 @@ export function tick(state: GameState, dt: number): void {
   const grid=powerReport(state,dt);
   advanceFreight(state,dt);
   updateSorters(state,dt,grid);
-  for(const tile of Object.values(state.tiles)){
+  for(const tile of grid.tiles){
     if(isGenerator(tile))pushGenerator(state,tile,grid);
     else if(tile.type==='tank')pushTank(state,tile,grid);
   }
   updateBelts(state, dt,grid);
-  for (const tile of Object.values(state.tiles)) {
+  for (const tile of grid.tiles) {
     if(isTower(tile))pushTower(state,tile,grid);
     else if (tile.type === 'storage') {
       if (tile.pulse > 0) tile.pulse = Math.max(0, tile.pulse - dt * 3.5);
