@@ -86,6 +86,7 @@ it('keeps a crate elbow connected and stops at the outer furnace intersection',(
 
 it.each([0,1,2,3] as Direction[])('keeps the sorter side as the origin on a shared point, direction %i',dir=>{
   const s=newGame();
+  s.tiles['24,62']={type:'wind',x:24,y:62};
   const [dx,dy]=DIRS[dir];
   const furnace={...newMachine('smelter',20,60,'smelt_iron'),wide:true,size:2};
   const x=20+dx*3,y=60+dy*3;
@@ -215,6 +216,7 @@ it('reserves just one physical exit for the miner',()=>{
 
 it('admits three different ingredients and distributes a three-port assembler output',()=>{
   const s = newGame();
+  s.tiles['10,14']={type:'wind',x:10,y:14};
   const t = s.tiles['10,10'] = newMachine('assembler',10,10,'sail');
   expect(portBudget(t)).toEqual({inputs:3,outputs:3});
   belt(s,10,9,2).items.push({id:'graphene',p:1});

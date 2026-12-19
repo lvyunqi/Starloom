@@ -30,6 +30,7 @@ it('merges side traffic at the center of the through lane',()=>{
 
 it('keeps a side belt independent until the output sorter is confirmed',()=>{
   const s=newGame();
+  s.tiles['2,4']={type:'wind',x:2,y:4};
   const m=s.tiles['1,1']=newMachine('smelter',1,1,'smelt_iron');
   m.outbuf.iron_ingot=2;
   const b=place(s,'belt',2,1,{dir:2}).tile;

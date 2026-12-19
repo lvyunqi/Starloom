@@ -23,7 +23,7 @@ it('keeps natural water off the ore grid and pumps from dry banks only',()=>{
   const pump=place(s,'pump',x,77,{dir:1}).tile!;
   expect(pump.type).toBe('pump');
   expect(relocate(s,[pump],24-x,-8)).toBeTruthy();
-  place(s,'wind',20,70);
+  s.tiles[x+',74']={type:'wind',x,y:74};
   const belt=place(s,'belt',x+1,77,{dir:1}).tile!;
   for(let i=0;i<80;i++) tick(s,.1);
   expect(belt.type==='belt' && belt.items.length>1 && belt.items.every(it=>it.id==='water')).toBe(true);

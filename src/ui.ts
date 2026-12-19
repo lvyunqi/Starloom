@@ -1,3 +1,4 @@
+import {powerReport,gridNode,isPole,reach,field,loadRatio,type GridReport} from './game/powerGrid';
 import { ATMOSPHERE_HEIGHT } from './game/flight';
 import { type Orbit, gravity, escapeSpeed, orbitalProfile, parcelDistance } from './game/orbit';
 import {bindTower,patchTower} from './towerPanel';
@@ -13,7 +14,7 @@ import { Quaternion, Vector3 } from 'three';
 // DOM UI layer: HUD, build bar, inspector, tech tree, inventory, save panel, help, toasts.
 import {
   ITEMS, RECIPES, BUILDINGS, BUILD_ORDER, TECHS, DIR_NAMES, DIRS, SAIL_GOAL, RECIPE_BY_BUILDING, INDUSTRY_RATE, INDUSTRY_POWER, INDUSTRY_RECIPE_TIER, INDUSTRY_UPGRADE_COST,
-  unlocked, powerStats, renewableOutputKW, planetWindPercent, canResearch, summarize, HAND_RECIPES, handcraftInfo,
+  unlocked, renewableOutputKW, planetWindPercent, canResearch, summarize, HAND_RECIPES, handcraftInfo,
 } from './index-reexports';
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary, WorldSettings } from './index-reexports';
 import { BAG,BOX,STACK,bag,bins,equipment,isKit,used,kitSeconds } from './game/inventory';
@@ -467,7 +468,7 @@ export class UI {
   update(state: GameState, info: UIInfo) {
     this.info = info;
     const inv = state.inv;
-    const ps = powerStats(state);
+    const grid=powerReport(state),ps=grid.total;
     const u = unlocked(state);
     // ---- topbar (compact) ----
     const powerCls = ps.eff < 0.999 ? 'bad' : 'good';
@@ -477,7 +478,7 @@ export class UI {
     const topHtml = `
       <div class="brand" data-action="panel" data-panel="menu">星茧<span>STARLOOM</span></div>
       <div class="pills">
-        <span class="pill ${powerCls}" title="供电 / 耗电">${Math.round(ps.supply)}<em>/${Math.round(ps.demand)}</em></span>
+        <span class="pill ${powerCls}" title="全球发电 / 需求 · kW">${Math.round(ps.supply)}<em>/${Math.round(ps.demand)}</em></span>
         <button class="pill sail" data-action="toggle-dyson" title="星茧视图">☀ ${sails}<em>/${SAIL_GOAL}</em></button>
         <button class="pill energy" data-action="panel" data-panel="fuel" title="工程机甲"></button>
       </div>
@@ -592,7 +593,7 @@ export class UI {
         logistics:{name:'物流',ids:['belt','sorter','storage','tower','relay']},
         extraction:{name:'采集',ids:['miner','pump','well']},
         production:{name:'生产',ids:['smelter','assembler','refinery','chemical','separator','lab']},
-        power:{name:'能源',ids:['wind','solar','thermal','nuclear','fusionPlant','exchange']},
+        power:{name:'能源',ids:['wind','pole','pylon','spaceRelay','solar','thermal','nuclear','fusionPlant','exchange']},
         orbital:{name:'轨道',ids:['ejector','launchpad']},
       };
       const known=new Set(Object.values(groups).flatMap(g=>g.ids));
@@ -623,7 +624,7 @@ export class UI {
 
     // ---- inspector (selected tile) ----
     const selTile: Tile | undefined = info.selected ? state.tiles[info.selected.x + ',' + info.selected.y] : undefined;
-    if (selTile) this.renderInspector(state, selTile.type==='belt'?paths(selTile)[info.selected?.layer??0]??selTile:selTile, info, ps);
+    if (selTile) this.renderInspector(state, selTile.type==='belt'?paths(selTile)[info.selected?.layer??0]??selTile:selTile, info, grid);
     else if (this.inspectorWrap.innerHTML) { this.inspectorWrap.innerHTML = ''; this.inspectorKey = ''; }
 
     // ---- panel refresh (tech only autoupdates) ----
@@ -648,7 +649,8 @@ export class UI {
 
   private inspectorKey = '';
   private storage=new StoragePanel((a,id,value)=>this.handler(a,id,value),()=>this.haptic());
-  private renderInspector(state: GameState, t: Tile, info: UIInfo, ps: { supply: number; demand: number; eff: number }) {
+  private renderInspector(state: GameState, t: Tile, info: UIInfo, grid:GridReport) {
+    const ps=grid.byTile.get(t)??grid.offline;
     const b = BUILDINGS[t.type as BuildingId];
     const root=state.tiles[t.x+','+t.y];
     const layers=root.type==='belt'?paths(root):[];
@@ -700,9 +702,11 @@ export class UI {
       html='<div class="ins-row"><span>当前输出 <b class="good" data-dyn="gen"></b></span><span>额定 '+(-b.power)+' kW</span></div>'+
         '<div class="ins-row" data-dyn="fuel"></div><div class="ins-row sub" data-dyn="buffer"></div>'+
         '<div class="ins-actions"></div>';
+    } else if(isPole(t.type)){
+      html='<div class="ins-row">中继耗电 '+b.power+' kW</div>';
     } else if (t.type === 'wind' || t.type === 'solar') {
       html = '<div class="ins-row"><span>当前发电 <b class="good" data-dyn="gen"></b></span><span data-dyn="env"></span></div>' +
-        '<div class="ins-row"><span>额定功率 '+(-b.power)+' kW</span><span data-dyn="grid"></span></div>' +
+        '<div class="ins-row"><span>额定功率 '+(-b.power)+' kW</span></div>' +
         '<div class="ins-actions"></div>';
     } else if(t.type==='launchpad'){
       html='<div class="ins-row">装填 '+fmt(PAD_TIME/INDUSTRY_RATE[t.tier??1])+' 秒 · '+machinePower(t.type,t.tier??1)+' kW</div>'+
@@ -746,14 +750,30 @@ export class UI {
       tierTools(f.tier,'upgrade-sorter',i)+'<button class="btn" data-action="detach" data-id="'+i+'">拆 '+(f.from===pos?'出 → '+f.to:'入 ← '+f.from)+'</button>' : '').join('');
     const turn=t.type==='belt'?'':'<button class="btn" data-action="turn" title="旋转">↻</button>';
     html=html.replace('<div class="ins-actions">','<div class="ins-actions">'+turn+links);
-    const quick='<div class="ins-quick"><button class="btn" data-action="inspect-details">收起</button><button class="btn" data-action="move-building">移动'+unit+'</button><button class="btn danger" data-action="remove-building">回收'+unit+'</button><button class="btn ghost" data-action="close-inspector" aria-label="取消选择">✕</button></div>';
-    const head = '<div class="ins-card"><div class="ins-head">' + name + '<span class="ins-pos">' + t.x + ',' + t.y + '</span></div>';
+    if(gridNode(t)){
+      const coverage=t.type==='wind'||isPole(t.type)?'直径 '+2*field(t.type)+' 格':'机身外 1 格';
+      html='<section class="circuit"><div><b data-dyn="network"></b><strong data-dyn="load"></strong></div>'+
+        '<div class="meter"><i></i></div><div><span data-dyn="output"></span><span data-dyn="demand"></span><b data-dyn="margin"></b></div>'+
+        '<small>供电 '+coverage+'　·　互联 '+reach(t.type)+' 格</small></section>'+html;
+    }
+    const head = '<div class="ins-card"><div class="ins-head">' + name + '<span class="ins-pos">' + t.x + ',' + t.y + '</span><button class="btn ghost ins-close" data-action="close-inspector" aria-label="关闭">✕</button></div>';
     if (this.inspectorKey !== key || !this.inspectorWrap.querySelector('.ins-card')) {
       this.inspectorKey = key;
-      this.inspectorWrap.innerHTML = head + quick + '<div class="ins-row sub" data-dyn="ports"></div><div class="diagnosis" data-dyn="hint"></div>' + html + '</div>';
+      this.inspectorWrap.innerHTML = head + '<div class="ins-row sub" data-dyn="ports"></div><div class="diagnosis" data-dyn="hint"></div>' + html + '</div>';
     }
     // update dynamic text
     const set = (dyn: string, text: string) => { const el = this.inspectorWrap.querySelector('[data-dyn="' + dyn + '"]') as HTMLElement | null; if (el && el.textContent !== text) el.textContent = text; };
+    if(gridNode(t)){
+      const ratio=loadRatio(ps),margin=ps.supply-ps.demand;
+      set('network','区域电网 · '+ps.nodes.length+' 节点');
+      set('load',isFinite(ratio)?'负载 '+Math.round(100*ratio)+'%':'无供电');
+      set('output','发电 '+fmt(ps.supply)+' kW');
+      set('demand','需求 '+fmt(ps.demand)+' kW');
+      set('margin',(margin<0?'缺口 ':'余量 ')+fmt(Math.abs(margin))+' kW');
+      const card=this.inspectorWrap.querySelector<HTMLElement>('.circuit')!;
+      card.classList.toggle('overload',ratio>1);
+      card.style.setProperty('--load',Math.min(100,100*ratio)+'%');
+    }
     if(t.type==='thermal'||t.type==='nuclear'||t.type==='fusionPlant'){
       const network=connections(state),queued=Object.values(t.outbuf).reduce((n,v)=>n+(v??0),0);
       set('gen',Math.round(t.outputKW??0)+' kW');
@@ -802,7 +822,7 @@ export class UI {
       const output=renewableOutputKW(state,t);
       set('gen',Math.round(output)+' kW');
       set('env',t.type==='wind'?'星球风力 '+planetWindPercent(state)+'%':'局部受光 '+Math.round(output/-BUILDINGS.solar.power*100)+'%');
-      set('grid','电网 '+Math.round(ps.supply)+' / '+Math.round(ps.demand)+' kW');
+
     }
     if (t.type === 'miner'||t.type==='pump'||t.type==='well') {
       const p = Math.round(t.progress * 100);
@@ -894,11 +914,11 @@ export class UI {
       (rows.map(r => row(tinyItemIcon(r.id) + esc(ITEMS[r.id].name), r.made, r.used, r.stored)).join('') || '<p>暂无生产记录</p>');
     if (rates.dataset.sig !== html) { rates.dataset.sig = html; rates.innerHTML = html; }
     const groups = new Map<string, { label: string; hint: string; t: Tile; count: number }>();
-    const ps = powerStats(state);
+    const grid=powerReport(state),ps=grid.total;
     const map = getMap(state);
     for (const t of Object.values(state.tiles)) {
       if (!('inbuf' in t)||!('recipe' in t)) continue;
-      const d = diagnose(t, map, ps.eff,state);
+      const d = diagnose(t, map, grid.byTile.get(t)?.eff??0,state);
       if (d.code === 'running'||d.code==='standby'||d.code==='complete') continue;
       const k = t.type + d.code + d.hint;
       const group = groups.get(k);
@@ -906,7 +926,7 @@ export class UI {
       else groups.set(k, { label: d.label, hint: d.hint, t, count: 1 });
     }
     const list = Array.from(groups.values()).sort((a, b) => b.count - a.count);
-    const problemHtml = '<p>当前瓶颈 · 电网 ' + ps.supply + ' / ' + ps.demand + ' kW</p>' +
+    const problemHtml = '<p>当前瓶颈 · 电网 ' + fmt(ps.supply) + ' / ' + fmt(ps.demand) + ' kW</p>' +
       (list.map(({ label, hint, t, count }) => '<button data-action="inspect-issue" data-id="' + t.x + ',' + t.y +
         '"><b>' + BUILDINGS[t.type].short + ' ×' + count + ' · ' + label + '</b><span>' + esc(hint) +
         '</span><em>' + t.x + ',' + t.y + ' ›</em></button>').join('') || '暂无停机或降速');
@@ -1035,7 +1055,7 @@ export class UI {
       '<p><b>移动与视角</b><br>移动　左摇杆 / WASD / 方向键<br>旋转　拖动地表　　缩放　双指捏合 / 滚轮</p>' +
       '<p><b>飞行</b><br>起降　空格　　升降　R / C　　加速　Shift<br>到达同步轨道高度后自动环绕，可从背包投放与回收<br>重力范围内松开升降会下坠；持续加速至逃逸速度自动脱离<br>速率芯　V　　脱离引力区后可用，再按暂停</p>' +
       '<p><b>建造</b><br>拖动预览 → 旋转 → 确认<br>连续铺带　按住拖动　　坡道　升高 / 降低</p>' +
-      '<p><b>首条产线</b><br>风机供电 · 采矿机扇区覆盖铁矿<br>矿机 → 传送带 → 分拣器 → 熔炉（铁锭）<br>铁锭 + 铜锭 → 装配机（电路板）</p>' +
+      '<p><b>首条产线</b><br>轻点建筑查看详情，长按选中后可拖动或回收。<br>风机供电 · 采矿机扇区覆盖铁矿<br>矿机 → 传送带 → 分拣器 → 熔炉（铁锭）<br>铁锭 + 铜锭 → 装配机（电路板）</p>' +
       '<p><b>背包与仓储</b><br>背包 F · 40 格　　储存箱 24 格 / 层<br>整组转移　拖放　　拆分　长按物品 → 调整数目</p>' +
       '<p><b>运输</b><br>行星内　运输机　　行星间　货运火箭<br>跨星系　星际物流塔 + 曲率芯</p>' +
       '<p><b>星茧工程</b><br>首层　太阳帆 ×100<br>外层　火箭 ×40 · 集光板 ×240</p>' +

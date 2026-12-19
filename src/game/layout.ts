@@ -6,9 +6,9 @@ export type Point={x:number;y:number};
 export const wrap=(x:number)=>(x+MAP_W)%MAP_W;
 export const offset=(a:number,b:number)=>wrap(b-a+MAP_W/2)-MAP_W/2;
 export const address=(p:Point)=>p.x+','+p.y;
-export const radius=(type:BuildingId)=>type==='assembler'?2:['smelter','refinery','chemical','separator','exchange','launchpad','lab','tower','relay','storage','ejector','thermal','nuclear','fusionPlant','tank'].includes(type)?1:0;
+export const radius=(type:BuildingId)=>type==='assembler'?2:['spaceRelay','smelter','refinery','chemical','separator','exchange','launchpad','lab','tower','relay','storage','ejector','thermal','nuclear','fusionPlant','tank'].includes(type)?1:0;
 
-export const span=(type:BuildingId)=>type==='assembler'?4:type==='smelter'||type==='storage'?2:radius(type)?3:1;
+export const span=(type:BuildingId)=>type==='assembler'?4:type==='smelter'||type==='spaceRelay'||type==='storage'?2:radius(type)?3:1;
 export function overlaps(a:Point,size:number,b:Point,other:number,rings?:Rings) {
   const reach=(size+other)/2;
   return Math.abs(offset(a.x,b.x))<reach*Math.max(pitch(a.y,rings),pitch(b.y,rings)) && Math.abs(a.y-b.y)<reach;
@@ -195,7 +195,7 @@ export function beltOrigin(s:GameState,cell:Point) {
   for(const dir of [0,1,2,3] as const) {
     const prev=gridNeighbor(cell.x,cell.y,(dir+2)%4,s.geology?.rings);
     const machine=prev && owner(s,prev,cell);
-    if(!machine || ['belt','wind','solar','tank'].includes(machine.type)) continue;
+    if(!machine || ['belt','wind','solar','pole','pylon','spaceRelay','tank'].includes(machine.type)) continue;
     if(machine.type==='miner'||machine.type==='well'||machine.type==='pump') {
       if((machine.facing??1)===dir) return {machine,dir,sorter:false};
       continue;

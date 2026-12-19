@@ -1,0 +1,83 @@
+import { chromium } from 'playwright-core';
+import { startServer } from './serve.mjs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+const srv=await startServer(path.resolve(process.argv[2]),4198);
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const p=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true});
+p.setDefaultTimeout(15000);
+const errors=[];
+p.on('pageerror',err=>{errors.push(err.message);console.log(err.message)});
+const tap=(a,id)=>p.locator('[data-action="'+a+'"]'+(id?'[data-id="'+id+'"]':'')).first().tap();
+const shot=name=>p.screenshot({path:'dist/check-'+name+'.png'});
+const aim=async(x,y,h=6)=>{
+  const v=await p.evaluate(([x,y,h])=>window.__starloom.stage.projectDir(x,y,h),[x,y,h]);
+  await p.touchscreen.tap(v.px,v.py);
+};
+try {
+  await p.goto('http://127.0.0.1:4198/');
+  await tap('start-new');
+  await tap('start-new-confirm');
+  await tap('close-panel');
+  await p.evaluate(()=>{
+    const g=window.__starloom,s=g.state;
+    g.stage.setQuality('low');s.tiles={};s._map.res.fill(null);
+
+    s.tiles['24,70']={type:'wind',x:24,y:70};
+    s.tiles['20,70']={type:'pole',x:20,y:70};
+    s.tiles['27,70']={type:'smelter',x:27,y:70,recipe:'smelt_iron',progress:0,inbuf:{},outbuf:{},size:2,wide:true};
+    s.tiles['20,73']={type:'storage',x:20,y:73,size:2,wide:true,slots:{},capacity:24,stacked:0,pulse:0};
+    s.kits={pole:3};
+    s.stats.placed+=4;
+    g.stage.setBot(24,72);
+    g.stage.cam.pitch=1.2;
+    g.stage.cam.dist=135;
+    g.refreshUI();
+  });
+  await p.waitForTimeout(650);
+  await shot('network');
+  await aim(24,70);
+  await p.waitForTimeout(350);
+  await shot('inspector');
+  assert.match(await p.locator('.circuit').innerText(),/2 节点/);
+  await tap('close-inspector');
+  await aim(27,70);
+  await p.locator('.recipes').waitFor();
+  await tap('close-inspector');
+  await aim(20,73);
+  await p.locator('[data-dyn=bins]').waitFor();await shot('storage');
+  await tap('close-inspector');
+  const cdp=await p.context().newCDPSession(p);
+  const press=async(type,x,y)=>{
+    const pt=await p.evaluate(([x,y])=>window.__starloom.stage.projectDir(x,y),[x,y]);
+    await cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:pt.px,y:pt.py}]});
+  };
+  await press('touchStart',20,70);
+  await p.locator('.selection-strip').waitFor();
+  const wired=()=>window.__starloom.stage.fields.wires.mesh.geometry.getAttribute('position')?.count>0;
+  await press('touchMove',18,70);
+  await p.waitForFunction(()=>window.__starloom.buildMode==='pole');
+  await p.waitForFunction(()=>!window.__starloom.stage.fields.wires.mesh.geometry.getAttribute('position')?.count);
+  await press('touchMove',19,70);
+  await p.waitForFunction(wired);
+  await press('touchEnd',19,70);
+  await p.waitForTimeout(500);
+  await shot('link');
+  await tap('confirm-line');
+  await p.waitForFunction(()=>window.__starloom.state.tiles['19,70']?.type==='pole');
+  await p.evaluate(()=>{
+    const g=window.__starloom,s=g.state;
+    s.tiles['26,73']={...s.tiles['27,70'],x:26,y:73,type:'refinery',recipe:null};
+    s.stats.placed++;
+    g.refreshUI();
+  });
+  await p.waitForFunction(()=>window.__starloom.stage.fields.alerts.mesh.visible);
+  await shot('overload');
+  await aim(30,70,0);
+  await p.locator('.circuit.overload').waitFor();
+  assert.match(await p.locator('.circuit').innerText(),/缺口/);
+  await shot('shortage');
+  assert.deepEqual(errors,[]);
+  console.log('Touch, storage, long-press drag, connection range, overload and circuit inspection passed.');
+} catch(e){await shot('electrical-failure');throw e;}
+finally {await browser.close();srv.close();}

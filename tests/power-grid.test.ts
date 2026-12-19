@@ -1,0 +1,118 @@
+import {it,expect} from 'vitest';
+import {newGame,newMachine,advance,unlocked} from '../src/game/sim';
+import {field,fieldAt,powerReport,loadRatio} from '../src/game/powerGrid';
+import {MAP_W} from '../src/game/data';
+import {span} from '../src/game/layout';
+import {enqueue} from '../src/game/inventory';
+import {installSorter} from '../src/game/logistics';
+import {validateEnvelope,makeEnvelope} from '../src/save/envelope';
+
+it('keeps demand local even when global generation exceeds total demand',()=>{
+  const s=newGame();
+  s.tiles['10,70']={type:'wind',x:10,y:70};
+  s.tiles['11,70']={type:'wind',x:11,y:70};
+  const powered=s.tiles['17,70']=newMachine('smelter',17,70,'smelt_iron');
+  const dark=s.tiles['4,71']=newMachine('smelter',4,71,'smelt_iron');
+  powered.inbuf.iron_ore=dark.inbuf.iron_ore=5;
+  const grid=powerReport(s);
+  expect(grid.total.supply).toBeGreaterThan(grid.total.demand);
+  expect(grid.total.eff).toBe(.5);
+  expect(grid.byTile.get(dark)).toBe(grid.offline);
+  expect(fieldAt(s,{x:17,y:70})).toBe(s.tiles['11,70']);
+  advance(s,.25);
+  expect(powered.progress).toBeGreaterThan(0);
+  expect(dark.progress).toBe(0);
+});
+
+it('connects across the seam at five cells, without merging overlapping fields',()=>{
+  const s=newGame();
+  s.tiles['2,70']={type:'wind',x:2,y:70};
+  const n=s.tiles[(MAP_W-3)+',70']={type:'pole',x:MAP_W-3,y:70};
+  expect(powerReport(s).regions).toHaveLength(1);
+  n.x--;
+  expect(powerReport(s).regions).toHaveLength(2);
+  expect(field('solar')).toBe(1);
+  for(const type of ['thermal','nuclear','fusionPlant'] as const)expect(field(type)).toBe(2);
+});
+
+it('recalculates distant service when a passive relay moves or is removed',()=>{
+  const s=newGame();
+  s.tiles['10,70']={type:'wind',x:10,y:70};
+  const n=s.tiles['28,70']={type:'pylon',x:28,y:70};
+  const t=s.tiles['34,70']=newMachine('smelter',34,70,'smelt_iron');
+  expect(powerReport(s).byTile.get(t)).toMatchObject({eff:1,demand:180});
+  n.x++;
+  expect(powerReport(s).byTile.get(t)?.eff).toBe(0);
+  n.x--;
+  expect(powerReport(s).byTile.get(t)?.eff).toBe(1);
+  delete s.tiles['28,70'];
+  expect(powerReport(s).byTile.get(t)?.eff).toBe(0);
+});
+
+it('charges the space relay once and reports overload separately from uncovered consumers',()=>{
+  const s=newGame();
+  s.tiles['10,70']={type:'wind',x:10,y:70};
+  s.tiles['40,70']={type:'spaceRelay',x:40,y:70};
+  expect(span('spaceRelay')).toBe(2);
+  expect(powerReport(s).total.demand).toBe(90);
+  const a=s.tiles['55,70']=newMachine('smelter',55,70);
+  s.tiles['25,70']=newMachine('smelter',25,70);
+  const b=s.tiles['56,70']=newMachine('smelter',56,70);
+  const grid=powerReport(s);
+  expect(grid.byTile.get(b)).toBe(grid.offline);
+  expect(grid.byTile.get(a)?.demand).toBe(450);
+  expect(loadRatio(grid.regions[0])).toBeGreaterThan(2);
+});
+
+it('stops both sorter pickup and suspended cargo when its circuit drops',()=>{
+  const s=newGame();s.kits={sorter:1};
+  const t=s.tiles['6,40']=newMachine('smelter',6,40,'smelt_iron');
+  t.outbuf.iron_ingot=2;
+  s.tiles['7,40']={type:'belt',x:7,y:40,dir:1,items:[]};
+  expect(installSorter(s,'6,40','7,40').ok).toBe(true);
+  advance(s,.25);
+  expect(t.outbuf.iron_ingot).toBe(2);
+  s.tiles['13,40']={type:'wind',x:13,y:40};
+  advance(s,.25);
+  const arm=s.sorters![0],progress=arm.cargo?.progress;
+  expect(progress).toBeGreaterThan(0);
+  delete s.tiles['13,40'];
+  advance(s,.5);
+  expect(arm.cargo?.progress).toBe(progress);
+});
+
+it('reads battery supply without spending a charge and isolates distant dischargers',()=>{
+  const s=newGame();
+  const b=s.tiles['10,70']=newMachine('exchange',10,70,'discharge');
+  b.inbuf.battery_charge=1;
+  s.tiles['12,70']=newMachine('smelter',12,70);
+  s.tiles['22,70']=newMachine('smelter',22,70);
+  expect(powerReport(s).total.eff).toBe(.5);
+  expect(b.inbuf.battery_charge).toBe(1);
+  powerReport(s,.1);
+  expect(b.inbuf.battery_charge).toBe(0);
+  expect(b.progress).toBeGreaterThan(0);
+  b.recipe='battery_charge';
+  expect(powerReport(s).nodes).toHaveLength(0);
+});
+
+it('gates advanced relays by research and persists built poles and kits',()=>{
+  const s=newGame();
+  expect(unlocked(s).buildings.has('pole')).toBe(true);
+  expect(unlocked(s).buildings.has('pylon')).toBe(false);
+  expect(unlocked(s).buildings.has('spaceRelay')).toBe(false);
+  s.inv.iron_ingot=2;s.inv.coil=1;s.kits={};
+  expect(enqueue(s,'pole')).toBe('');
+  advance(s,2);
+  expect(s.kits.pole).toBe(1);
+  s.done.push('battery_engineering','magnetic_confinement');
+  s.kits={pole:2,pylon:1,spaceRelay:1};
+  for(const [i,type] of (['pole','pylon','spaceRelay'] as const).entries()){
+    expect(unlocked(s).buildings.has(type)).toBe(true);
+    const x=10+5*i;
+    s.tiles[x+',70']={x,y:70,type};
+  }
+  const saved=validateEnvelope(makeEnvelope(s));
+  expect(saved.env?.game.kits).toMatchObject(s.kits);
+  expect(powerReport(saved.env!.game).nodes).toHaveLength(3);
+});

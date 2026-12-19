@@ -23,7 +23,7 @@ describe('oil to red science',()=>{
     s.done=['assembly','matrix_lab','petroleum'];
     expect(place(s,'well',17,68).ok).toBe(false);
     expect(place(s,'well',p.x,p.y).ok).toBe(true);
-    s.tiles['64,70']={type:'wind',x:64,y:70};
+    s.tiles[p.x+','+(p.y+2)]={type:'wind',x:p.x,y:p.y+2};
     tick(s,1);
     expect(map.amounts![i]).toBe(before-1);
     expect(loadFromJSON(serialize(s)).state?.tiles[p.x+','+p.y].type).toBe('well');
@@ -68,7 +68,7 @@ describe('oil to red science',()=>{
   it('can sustain red research on crude and coal without a chemical plant or separator',()=>{
     const s=newGame();
     s.galaxy!.systems[0].planets[0].windPercent=200;
-    for(let i=0;i<4;i++)s.tiles[i+',8']={type:'wind',x:i,y:8};
+    for(let i=9;i<13;i++)s.tiles[i+',8']={type:'wind',x:i,y:8};
     const refine=s.tiles['10,10']=newMachine('refinery',10,10,'naphtha');
     const crack=s.tiles['11,10']=newMachine('refinery',11,10,'cracking');
     const second=s.tiles['13,10']=newMachine('lab',13,10,'red_matrix');

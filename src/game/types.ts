@@ -12,7 +12,8 @@ export type RecipeId = Product
   | 'blue_matrix' | 'red_matrix' | 'yellow_matrix' | 'purple_matrix';
 
 export type Generator = 'thermal'|'nuclear'|'fusionPlant';
-export type BuildingId = Generator | 'tank'
+export type Pole = 'pole'|'pylon'|'spaceRelay';
+export type BuildingId = Pole | Generator | 'tank'
   | 'tower' | 'relay' | 'storage' | 'belt' | 'miner' | 'pump' | 'well' | 'launchpad' | 'exchange' | 'refinery' | 'chemical' | 'separator' | 'smelter' | 'assembler' | 'lab'
   | 'wind' | 'solar' | 'ejector';
 
@@ -170,7 +171,7 @@ export interface BufferTile extends TileBase {
   outputKW?:number;
 }
 export type GeneratorTile=BufferTile & {type:Generator};
-export type Tile = BufferTile | BeltTile | MachineTile | TowerTile | StorageTile | PowerTile;
+export type Tile = (TileBase & {type:Pole}) | BufferTile | BeltTile | MachineTile | TowerTile | StorageTile | PowerTile;
 
 export interface MapPatch {
   type: ItemId;

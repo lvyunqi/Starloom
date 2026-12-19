@@ -1,3 +1,4 @@
+import {lineMast,orbitalRelay} from './powerModels';
 import * as THREE from 'three';
 import {PAL,TILE_ALT,box,rbox,cyl,cone,sph,torus,sides,horizontal,place,strut,radial,merge,type V3} from './parts';
 import {assemblyCell,alloyStore,gateBank} from './factoryModels';
@@ -19,6 +20,9 @@ export function getBuildingKit(): BuildingKit {
   const bodies: Record<string, THREE.BufferGeometry> = {};
   const lights: Record<string, THREE.BufferGeometry> = {};
 
+  [bodies.pole,lights.pole]=lineMast(false);
+  [bodies.pylon,lights.pylon]=lineMast(true);
+  [bodies.spaceRelay,lights.spaceRelay]=orbitalRelay();
   bodies.launchpad=merge([
     rbox(9.6,1.3,9.6,PAL.charcoal,[0,.7,0]),
     cyl(3.2,3.6,1,PAL.steel,[0,1.6,0]),

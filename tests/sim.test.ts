@@ -20,7 +20,7 @@ describe('simulation', () => {
 
   it('belt line: miner -> smelter -> storage receives ingots without auto-looting', () => {
     const s = newGame();
-    expect(place(s, 'wind', 25, 18).ok).toBe(true);
+    expect(place(s, 'wind', 21, 18).ok).toBe(true);
     expect(place(s, 'miner', 17, 20).ok).toBe(true);
     expect(place(s, 'belt', 18, 20, { dir: 1 }).ok).toBe(true);
     expect(place(s, 'belt', 19, 20, { dir: 1 }).ok).toBe(true);
@@ -51,7 +51,7 @@ describe('simulation', () => {
     expect(s.inv.iron_ingot).toBe(initialIron);
     const store=s.tiles['24,18'];
     expect(store.type==='storage'&&store.slots.iron_ingot).toBeGreaterThan(0);
-    expect(powerStats(s)).toEqual({ supply: 210, demand: 300, eff: 0.7 });
+    expect(powerStats(s)).toEqual({ supply: 210, demand: 318, eff: 210 / 318 });
   });
 
   it('no power: machines stay idle when supply is missing', () => {
@@ -72,7 +72,7 @@ describe('simulation', () => {
 
   it('machines require explicit sorters', () => {
     const s = newGame();
-    expect(place(s, 'wind', 25, 18).ok).toBe(true);
+    expect(place(s, 'wind', 21, 18).ok).toBe(true);
     expect(place(s, 'miner', 17, 20).ok).toBe(true);
     expect(place(s, 'smelter', 18, 20, { recipe: 'smelt_iron' }).ok).toBe(true);
     expect(place(s, 'belt', 19, 20).ok).toBe(true);

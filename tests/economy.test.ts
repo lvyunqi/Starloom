@@ -70,7 +70,7 @@ describe('finite deposits',()=>{
     s.tiles['29,69']=t;
     tick(s,3);
     expect(s.geology!.spent).toEqual({});
-    s.tiles['40,70']={type:'wind',x:40,y:70};
+    s.tiles['32,70']={type:'wind',x:32,y:70};
     t.outbuf.iron_ore=16;
     tick(s,3);
     expect(s.geology!.spent).toEqual({});
@@ -138,7 +138,7 @@ describe('stellar engineering',()=>{
     s.done=['orbital','launch_vehicle'];
     const pad=s.tiles['20,70']=newMachine('launchpad',20,70);
     s.galaxy!.systems[0].planets[0].windPercent=200;
-    for(const x of [32,36,40,44])s.tiles[x+',70']={type:'wind',x,y:70};
+    for(const x of [22,23,24,25])s.tiles[x+',70']={type:'wind',x,y:70};
     expect(deliver(s)).toBe(0);
     s.dyson.sails=SAIL_GOAL;
     expect(deliver(s)).toBe(1);

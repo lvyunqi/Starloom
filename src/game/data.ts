@@ -88,6 +88,18 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     desc: '科技矩阵合成 · 奇异凝聚体合成',
     hint: '科研消耗背包中的矩阵',
   },
+  pole: {
+    name:'电线杆',short:'电线杆',cost:{iron_ingot:2,coil:1},power:0,category:'power',
+    desc:'供电直径 12 格 · 连线 5 格',hint:'无源中继 · 不耗电',
+  },
+  pylon: {
+    name:'电磁力杆',short:'电磁杆',cost:{steel:4,coil:6,circuit:2},power:0,category:'power',
+    desc:'供电直径 12 格 · 连线 18 格',hint:'远距离无源中继 · 不耗电',
+  },
+  spaceRelay: {
+    name:'空间电磁中继器',short:'空间中继',cost:{steel:10,supercoil:4,processor:3,capacitor:4},power:90,category:'power',
+    desc:'供电直径 30 格 · 连线 30 格',hint:'占地 2×2 · 持续耗电 90 kW',
+  },
   wind: {
     name: '风力涡轮机', short: '风机', cost: { iron_ingot: 12, gear: 4, coil: 2 }, power: -300, category: 'power',
     desc: '额定 300 kW · 风力上限 200%',
@@ -100,8 +112,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   },
   storage: {
     name: '小型储存箱', short: '储存箱', cost: { iron_ingot: 6, gear: 2 }, power: 0, category: 'log',
-    desc: '每面两个传送带接口，可独立进出料。每层 24 格，可堆叠。',
-    hint: '四面双通道 · 下层满仓后向上储存',
+    desc: '每面三个传送带接口，可独立进出料。每层 24 格，可堆叠。',
+    hint: '四面三通道 · 下层满仓后向上储存',
   },
   launchpad:{
     name:'轨道发射台',short:'发射台',cost:{alloy:12,processor:4,truss:4,thruster:2},power:1200,category:'dyson',
@@ -120,9 +132,9 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   },
 };
 
-export const BUILD_ORDER: BuildingId[] = ['belt','miner','pump','well','smelter','assembler','refinery','chemical','separator','lab','wind','solar','thermal','nuclear','fusionPlant','tower','relay','tank','storage','exchange','ejector','launchpad'];
+export const BUILD_ORDER: BuildingId[] = ['belt','miner','pump','well','smelter','assembler','refinery','chemical','separator','lab','wind','pole','pylon','spaceRelay','solar','thermal','nuclear','fusionPlant','tower','relay','tank','storage','exchange','ejector','launchpad'];
 
-export const START_BUILDINGS: BuildingId[] = ['belt', 'miner', 'pump', 'smelter', 'wind', 'storage'];
+export const START_BUILDINGS: BuildingId[] = ['belt', 'miner', 'pump', 'smelter', 'wind', 'pole', 'storage'];
 export const START_RECIPES: RecipeId[] = ['smelt_iron', 'smelt_copper', 'smelt_magnet', 'smelt_steel'];
 
 export const START_INV: Partial<Record<ItemId, number>> = {
@@ -200,14 +212,14 @@ const specialtyTechs:Tech[]=[
   {id:'exoskeleton',name:'伺服外骨骼',tag:'工程师',time:18,cost:{iron_ingot:18,gear:8,circuit:6},desc:'为机甲关节增加力矩补偿，步行速度提高到 21 m/s。',unlocks:{effect:'mobility_1'}},
   {id:'mobility_2',name:'惯性补偿',tag:'工程师',time:28,cost:{blue_matrix:12,steel:10,coil:8},desc:'升级机甲姿态控制与转向响应，步行速度提高到 24 m/s。',unlocks:{effect:'mobility_2'}},
   {id:'mobility_3',name:'矢量步态',tag:'工程师',time:38,cost:{yellow_matrix:16,alloy:8,processor:4},desc:'用并行预测控制步态，步行速度提高到 28 m/s。',unlocks:{effect:'mobility_3'}},
-  {id:'battery_engineering',name:'便携储能',tag:'能源',time:26,cost:{red_matrix:12,steel:8,circuit:8},desc:'解锁 300 MJ 空电池、充电配方和可输送的满电电池。',unlocks:{buildings:['exchange'],recipes:['battery_pack','battery_charge','discharge']}},
+  {id:'battery_engineering',name:'便携储能',tag:'能源',time:26,cost:{red_matrix:12,steel:8,circuit:8},desc:'解锁电磁力杆、300 MJ 空电池、充电配方和可输送的满电电池。',unlocks:{buildings:['exchange','pylon'],recipes:['battery_pack','battery_charge','discharge']}},
   {id:'carbon_materials',name:'碳基复材',tag:'材料',time:26,cost:{red_matrix:12,graphite:10,naphtha:6},desc:'解锁碳纤维与石墨烯，为光帆和聚变线圈提供轻质导电材料。',unlocks:{recipes:['carbon','graphene']}},
   {id:'electronics',name:'半导体制程',tag:'电子',time:30,cost:{yellow_matrix:12,silicon:10,circuit:12},desc:'解锁精制晶片与逻辑芯片生产，建立处理器产业链的前置工序。',unlocks:{recipes:['wafer','chip']}},
   {id:'processor_design',name:'并行计算',tag:'电子',time:38,cost:{yellow_matrix:16,wafer:8,circuit:16},desc:'解锁并行处理器和高压电容，支撑机甲、传送和聚变控制系统。',unlocks:{recipes:['processor','capacitor']}},
   {id:'photonics',name:'光子学',tag:'光学',time:32,cost:{yellow_matrix:14,glass:16,polymer:8},desc:'解锁光纤与准直镜，建立深空测量和曲率导航所需的光学链。',unlocks:{recipes:['fiber','optics']}},
   {id:'propulsion',name:'高效电机与喷口',tag:'机动',time:34,cost:{yellow_matrix:16,motor:10,ceramic:8},desc:'解锁涡轮与矢量喷口，制造星系物流塔与行星运输机。',unlocks:{buildings:['tower'],recipes:['turbine','thruster','airframe','drone']}},
   {id:'fusion_reactor',name:'聚变燃料循环',tag:'能源',time:38,cost:{purple_matrix:16,titanium:12,hydrogen:12},desc:'解锁超导线圈、谐振腔和等离子芯，打通聚变能源的燃料与磁体工艺。',unlocks:{recipes:['supercoil','plasma','resonator']}},
-  {id:'magnetic_confinement',name:'磁约束工程',tag:'能源',time:44,cost:{purple_matrix:20,supercoil:8,capacitor:6},desc:'解锁磁约束环。高能等离子必须被超导磁场稳定约束，才能进一步制造聚变燃料棒。',unlocks:{recipes:['containment']}},
+  {id:'magnetic_confinement',name:'磁约束工程',tag:'能源',time:44,cost:{purple_matrix:20,supercoil:8,capacitor:6},desc:'解锁磁约束环与空间电磁中继器。高能等离子必须被超导磁场稳定约束，才能进一步制造聚变燃料棒。',unlocks:{buildings:['spaceRelay'],recipes:['containment']}},
   {id:'fusion_propulsion',name:'聚变推进总成',tag:'机动',time:48,cost:{purple_matrix:24,containment:4,thruster:8,alloy:12},desc:'解锁聚变棒与聚变引擎，可组装密封货舱和可复用货运火箭。',unlocks:{recipes:['rod','drive','hold','freighter']}},
   {id:'gravity_optics',name:'引力光学',tag:'深空',time:44,cost:{purple_matrix:18,interferometer:6,processor:8},desc:'将奇异凝聚体、谐振腔和磁约束环装配成引力透镜。',unlocks:{recipes:['lens']}},
   {id:'phase_navigation',name:'相位导航',tag:'深空',time:48,cost:{purple_matrix:20,lens:4,interferometer:6},desc:'解锁相位阵列，测量星际航路中的时空偏移。',unlocks:{recipes:['phase']}},
