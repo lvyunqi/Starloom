@@ -94,7 +94,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   },
   pylon: {
     name:'电磁力杆',short:'电磁杆',cost:{steel:4,coil:6,circuit:2},power:0,category:'power',
-    desc:'供电直径 6 格 · 连线 18 格',hint:'远距离无源中继 · 不耗电',
+    desc:'供电直径 6 格 · 连线 30 格',hint:'远距离无源中继 · 不耗电',
   },
   spaceRelay: {
     name:'空间电磁中继器',short:'空间中继',cost:{steel:10,supercoil:4,processor:3,capacitor:4},power:90,category:'power',
