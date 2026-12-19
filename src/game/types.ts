@@ -221,9 +221,16 @@ export interface HandcraftState {
 }
 
 export type Kit=BuildingId|'sorter';
+export interface CraftJob {
+  id: Kit | ItemId;
+  left: number;
+  duration: number;
+  /** Remaining units in an automatic step. An unmarked job ends the order. */
+  parts?: number;
+}
 export interface GameState {
   kits?:Partial<Record<Kit,number>>;
-  jobs?:{id:Kit|ItemId;left:number;duration:number}[];
+  jobs?: CraftJob[];
   geology?: { spent: Record<number,number>; retained?: Record<number,ItemId>; veins?: boolean; legacySurvey?: boolean; surveyCut?: number; rings?: import('./rings').Rings };
   charge?: number;
   chambers?:(null|{id:ItemId;count:number})[];

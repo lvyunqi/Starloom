@@ -1,5 +1,6 @@
 import {powerReport,isGenerator,type GridReport} from './powerGrid';
 import { validParcels } from './orbit';
+import { validJobs } from './craftPlan';
 // Deterministic simulation logic. This module has no browser or rendering dependencies.
 import {
   BELT_GAP,
@@ -963,6 +964,7 @@ export function loadFromJSON(text: string): LoadResult {
     return { ok: false, reason: '存档内容不完整' };
   }
   if(!validGeology(raw.geology)) return {ok:false,reason:'矿点储量无效'};
+  if(raw.jobs!==undefined&&!validJobs(raw.jobs)) return {ok:false,reason:'制造队列无效'};
   const state = raw as unknown as GameState;
   delete state._map;
   state.dyson = isRecord(raw.dyson) && typeof raw.dyson.sails === 'number' ? { sails: raw.dyson.sails } : { sails: 0 };

@@ -1,6 +1,6 @@
 /* Shared glass, etched grid and edge lights. Keep the world outside a window clear. */
 :root {
-  --holo-glass:linear-gradient(115deg,#092e42b5,#021222c9 68%,#062438b8),
+  --holo-glass:linear-gradient(115deg,#092e4299,#021222b3 68%,#0624389e),
     repeating-linear-gradient(0deg,#7be9ff20 0 1px,transparent 1px 4px);
   --holo-line:#76e9ff66;
   --holo-ink:#dcf4ff;
@@ -78,7 +78,10 @@
   display:flex;flex:none;gap:8px;padding:6px 0;margin:0 10px;background:none;
   color:#a0dcea;border-bottom:1px solid #6bd7ff33;font-size:11px;
 }
-#ui .remaining {padding-right:8px;color:#91effa;font:12px monospace}
+#ui .remaining {padding-right:8px;color:#91effa;font-size:11px;text-align:right;line-height:1.4}
+#ui .bag-sheet h2 {flex:none}
+#ui .bag-sheet .recipe b em {color:#c1dceb;font-size:11px;white-space:nowrap}
+#ui .bag-sheet .recipe b .chain-time {color:#80f5d2}
 #ui .bag-sheet .bag-left,#ui .bag-recipes {
   overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;
   border:none;padding:6px 10px 12px;scrollbar-width:thin;min-height:0;
@@ -98,8 +101,23 @@
 #ui :is(#modal,#inspector) .slot:empty {background:#0014244d;border-color:#80e3ed26}
 #ui .bag-craft-head,#ui #inspector .stock-pair .bay {color:#a1eefd;font-weight:500;font-size:12px;letter-spacing:.04em}
 #ui .slot b {color:#ffe8bc;font-size:11px;text-shadow:0 1px 2px #010b19,0 0 4px #010b19}
-#ui .jobs .slot {flex-basis:35px}
-#ui .jobs button:first-child {border-color:#70edc6}
+#ui .jobs {touch-action:pan-x;scrollbar-width:thin;overscroll-behavior-x:contain}
+#ui .jobs .slot {flex-basis:39px}
+#ui .jobs .auto-part b {color:#97ebff}
+#ui #modal .jobs button::before {
+  content:'×';position:absolute;left:1px;top:0;color:#ffe8bc;
+  line-height:12px;font-size:13px;text-shadow:0 1px 2px #001;
+}
+#ui #modal .jobs .slot:first-child:not(:empty) {border-color:#70edc6}
+#ui .jobs .slot:first-child:not(:empty)::after {
+  content:'';position:absolute;inset:auto 0 0;height:2px;background:#70edc6;
+  transform-origin:left;transform:scaleX(var(--progress,0));
+}
+#ui .jobs .slot b {bottom:3px;background:#001628aa;padding:0 1px}
+@media(max-width:700px) {
+  #ui .workline>b {display:none}
+  #ui .bag-sheet .recipe b {flex-wrap:wrap;gap:0 4px}
+}
 #ui #inspector:has(.stock-hud) {
   padding:12px 14px;inset:var(--sat) var(--sar) var(--sab) var(--sal);display:flex;align-items:center;
 }

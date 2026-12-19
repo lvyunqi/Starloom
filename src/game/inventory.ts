@@ -1,9 +1,8 @@
-import { BUILDINGS, HAND_RECIPES, TECHS, INDUSTRY_RECIPE_TIER } from './data';
+import { isKit, ORDER_LIMIT, planCraft, refundFor } from './craftPlan';
+export { equipment, isKit, kitSeconds } from './craftPlan';
 import type { GameState, Inventory, ItemId, Kit, StorageTile } from './types';
 
 export const BAG=40, STACK=100, BOX=24;
-export const equipment={...BUILDINGS,sorter:{name:'分拣器',short:'分拣器',cost:{gear:1,iron_ingot:1}}};
-export const isKit=(id:string):id is Kit=>Object.hasOwn(equipment,id);
 export function used(inv:Record<string,number|undefined>) {
   return Object.values(inv).reduce<number>((n,v)=>n+Math.ceil((v||0)/STACK),0);
 }
@@ -41,40 +40,60 @@ export function workshop(s:GameState) {
     s.hand=null;
   }
 }
-export const kitSeconds=(id:Kit)=>(id==='belt'||id==='sorter') ? .45 : id==='pylon'?3:id==='spaceRelay'?8:1.5;
-function formula(id:Kit|ItemId) {
-  if(isKit(id)) {
-    const tech=TECHS.find(t=>id!=='sorter' && t.unlocks.buildings?.includes(id));
-    return {in:equipment[id].cost as Inventory,time:kitSeconds(id),need:tech?[tech.id]:[]};
-  }
-  return HAND_RECIPES.find(r=>r.id===id);
-}
 export function enqueue(s:GameState,id:Kit|ItemId) {
-  if(Object.hasOwn(INDUSTRY_RECIPE_TIER,id)) return '此配方需要工业设备';
-  const f=formula(id);
-  if(!f||f.need?.some(t=>!s.done.includes(t))) return '科技尚未解锁';
-  if((s.jobs?.length??0)>=64) return '制造队列已满';
-  const keys=Object.keys(f.in) as ItemId[];
-  if(keys.some(k=>(s.inv[k]??0)<f.in[k]!)) return '材料不足';
-  for(const k of keys) s.inv[k]=s.inv[k]!-f.in[k]!;
-  (s.jobs??=[]).push({id,left:f.time,duration:f.time});
+  if((s.jobs?.filter(j=>!j.parts).length??0)>=ORDER_LIMIT) return '制造队列已满';
+  const plan=planCraft(s,id);
+  if(typeof plan==='string') return plan;
+  for(const k of Object.keys(plan.cost) as ItemId[]) s.inv[k]!-=plan.cost[k]!;
+  (s.jobs??=[]).push(...plan.steps);
   return '';
 }
+
 export function cancelJob(s:GameState,index:number) {
-  const job=s.jobs?.[index];
-  if(!job) return false;
-  const f=formula(job.id)!;
-  if(!canReturn(s,f.in)) return false;
-  s.jobs!.splice(index,1);
-  for(const k of Object.keys(f.in) as ItemId[]) s.inv[k]=(s.inv[k]??0)+f.in[k]!;
+  const jobs=s.jobs;
+  if(!jobs?.[index]) return false;
+  let start=index,end=index;
+  while(start>0 && jobs[start-1].parts) start--;
+  while(jobs[end]?.parts) end++;
+  if(!jobs[end]) return false;
+  const refund=refundFor(jobs,start,end);
+  if(!refund||!canReturn(s,refund)) return false;
+  jobs.splice(start,end-start+1);
+  for(const k of Object.keys(refund) as ItemId[]) s.inv[k]=(s.inv[k]??0)+refund[k]!;
   return true;
 }
+
+// Match by product, even if the active step finished between touch and click.
+export function cancelLatest(s:GameState,id:string) {
+  const jobs=s.jobs??[];
+  for(let i=jobs.length-1;i>=0;i--) {
+    if(!jobs[i].parts && jobs[i].id===id) return cancelJob(s,i);
+  }
+  return true;
+}
+
 export function work(s:GameState,dt:number) {
-  const j=s.jobs?.[0];
-  if(!j) return;
-  j.left=Math.max(0,j.left-dt);
-  if(j.left>1e-9 || !fits(bag(s),j.id,1,BAG)) return;
-  if(isKit(j.id)) s.kits![j.id]=(s.kits![j.id]??0)+1;
-  else s.inv[j.id]=(s.inv[j.id]??0)+1;
-  s.jobs!.shift();
+  const jobs=s.jobs;
+  if(!jobs) return;
+  while(jobs.length) {
+    const j=jobs[0];
+    const elapsed=Math.min(dt,j.left);
+    j.left-=elapsed;
+    dt-=elapsed;
+    if(j.left>1e-9) return;
+    j.left=0;
+    if(j.parts) {
+      if(--j.parts) {
+        j.left=j.duration;
+        continue;
+      }
+    } else {
+      if(!fits(bag(s),j.id,1,BAG)) return;
+      if(isKit(j.id)) {
+        s.kits??={};
+        s.kits[j.id]=(s.kits[j.id]??0)+1;
+      } else s.inv[j.id]=(s.inv[j.id]??0)+1;
+    }
+    jobs.shift();
+  }
 }

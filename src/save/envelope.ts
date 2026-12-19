@@ -8,7 +8,8 @@ import {validGeology} from '../game/deposits';
 // Save envelope: format, creation, validation and summaries. Pure logic (no DOM).
 import type { GameState } from '../game/types';
 import { isKit,used,BOX } from '../game/inventory';
-import { HAND_RECIPES, ITEMS, MAP_W, MAP_H } from '../game/data';
+import { validJobs } from '../game/craftPlan';
+import { ITEMS, MAP_W, MAP_H } from '../game/data';
 
 export const SAVE_FORMAT = 'starloom-save';
 export const SAVE_VERSION = 1;
@@ -92,7 +93,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return { ok: false, reason: '库存数据无效：' + k };
   }
   if(g.kits!==undefined && (!isObj(g.kits)||Object.entries(g.kits).some(([id,n])=>!isKit(id)||typeof n!=='number'||!Number.isSafeInteger(n)||n<0))) return {ok:false,reason:'设备库存无效'};
-  if(g.jobs!==undefined && (!Array.isArray(g.jobs)||g.jobs.some(j=>!isObj(j)||typeof j.id!=='string'||(!isKit(j.id)&&!HAND_RECIPES.some(r=>r.id===j.id))||typeof j.left!=='number'||typeof j.duration!=='number'||j.left<0||j.left>j.duration))) return {ok:false,reason:'制造队列无效'};
+  if(g.jobs!==undefined && !validJobs(g.jobs)) return {ok:false,reason:'制造队列无效'};
   if (!isObj(g.tiles)) return { ok: false, reason: '存档缺少建筑数据' };
   for (const [k, t] of Object.entries(g.tiles)) {
     if (!isObj(t)) return { ok: false, reason: '建筑数据无效：' + k };
