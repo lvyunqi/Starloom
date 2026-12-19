@@ -7,6 +7,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'
 const p=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true});
 p.setDefaultTimeout(15000);
 const errors=[];
+p.on('console',m=>{if(m.type()==='error'&&/Shader Error|VALIDATE_STATUS|GL_INVALID/.test(m.text()))errors.push(m.text())});
 p.on('pageerror',err=>{errors.push(err.message);console.log(err.message)});
 const tap=(a,id)=>p.locator('[data-action="'+a+'"]'+(id?'[data-id="'+id+'"]':'')).first().tap();
 const shot=name=>p.screenshot({path:'dist/check-'+name+'.png'});
@@ -70,6 +71,14 @@ try {
   await tap('confirm-line');
   await p.waitForFunction(()=>window.__starloom.state.tiles['19,70']?.type==='pole');
   await p.waitForFunction(wired);
+  const pulse=await p.evaluate(()=>{
+    const m=window.__starloom.stage.fields.wires.mesh;
+    return {type:m.material.type,positions:m.geometry.getAttribute('position')?.count,uvs:m.geometry.getAttribute('uv')?.count,time:m.material.uniforms?.uTime?.value};
+  });
+  assert.equal(pulse.type,'ShaderMaterial','installed circuit uses the shared flowing-pulse shader');
+  assert.equal(pulse.uvs,pulse.positions,'continuous line geometry has matching flow coordinates');
+  await p.waitForFunction(time=>window.__starloom.stage.fields.wires.mesh.material.uniforms.uTime.value>time,pulse.time);
+  await shot('link-installed');
   await p.evaluate(()=>{
     const g=window.__starloom,s=g.state;
     for(const [x,y] of [[24,71],[23,70],[25,70]])s.tiles[x+','+y]={...s.tiles['27,70'],x,y,type:'refinery',recipe:null};
