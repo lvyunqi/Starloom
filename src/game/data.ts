@@ -100,8 +100,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   },
   storage: {
     name: '小型储存箱', short: '储存箱', cost: { iron_ingot: 6, gear: 2 }, power: 0, category: 'log',
-    desc: '四面都有物流接口，可向上堆叠。每箱提供 24 个储存格。',
-    hint: '四向接入 · 下层满仓后向上储存',
+    desc: '每面两个传送带接口，可独立进出料。每层 24 格，可堆叠。',
+    hint: '四面双通道 · 下层满仓后向上储存',
   },
   launchpad:{
     name:'轨道发射台',short:'发射台',cost:{alloy:12,processor:4,truss:4,thruster:2},power:1200,category:'dyson',

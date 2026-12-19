@@ -61,7 +61,7 @@ export function preview(s: GameState, plan: Plan) {
       }
       continue;
     }
-    if(!reason && (blocked(s,t,size,type)||cells.slice(0,i).some(c=>overlaps(t,size,c,size,s.geology?.rings)))) reason='占地冲突 · '+address(t);
+    if(!reason && (blocked(s,t,size,type,t)||cells.slice(0,i).some(c=>overlaps(t,size,c,size,s.geology?.rings)))) reason='占地冲突 · '+address(t);
     const check = canPlace(s, type, t.x, t.y,t.dir);
     if (!check.ok && !reason) reason = check.reason + ' · ' + t.x + ',' + t.y;
     if (!plan.path && i < count - 1) {

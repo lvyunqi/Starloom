@@ -1,9 +1,11 @@
 import { expect, it } from 'vitest';
-import { newGame, newMachine, changeBridge, tick, getMap, type BeltTile, type Direction, type GameState } from '../src/game';
+import { type StorageTile, DIRS, newGame, newMachine, changeBridge, tick, getMap, type BeltTile, type Direction, type GameState } from '../src/game';
 import {buildLine,preview} from '../src/game/construction';
-import { beltStart,endsAtMachine,entries,connections, portBudget, installSorter } from '../src/game/logistics';
+import { doorTrack,beltRun,beltStart,endsAtMachine,entries,connections, portBudget, installSorter } from '../src/game/logistics';
+import { beltOrigin,socket,storageBeltCell } from '../src/game/layout';
 import { extendStroke, type Draft } from '../src/game/stroke';
 import { validateEnvelope, makeEnvelope } from '../src/save/envelope';
+import { PortHints } from '../src/render3d/planning';
 
 function belt(s: GameState,x:number,y:number,dir:Direction):BeltTile {
   return s.tiles[x+','+y] = { type:'belt',x,y,dir,items:[] };
@@ -80,6 +82,124 @@ it('keeps a crate elbow connected and stops at the outer furnace intersection',(
   expect(endsAtMachine(s,approach,2)).toBe(false);
   expect(endsAtMachine(s,input,2)).toBe(true);
   expect(connections(s).outgoing.has(input)).toBe(false);
+});
+
+it.each([0,1,2,3] as Direction[])('keeps the sorter side as the origin on a shared point, direction %i',dir=>{
+  const s=newGame();
+  const [dx,dy]=DIRS[dir];
+  const furnace={...newMachine('smelter',20,60,'smelt_iron'),wide:true,size:2};
+  const x=20+dx*3,y=60+dy*3;
+  const box=s.tiles[x+','+y]={type:'storage',x,y,wide:true,size:2,capacity:24,pulse:0,slots:{}};
+  s.tiles['20,60']=furnace;
+  const cell={x:20+dx,y:60+dy};
+  expect(beltOrigin(s,cell)).toEqual({machine:furnace,dir,sorter:true});
+  const b=belt(s,cell.x,cell.y,dir);
+  expect(connections(s).outgoing.get(b)?.[0].target).toBe(box);
+  expect(connections(s).outgoing.has(box)).toBe(false);
+  expect(connections(s).outgoing.has(furnace)).toBe(false);
+  expect(installSorter(s,'20,60',cell.x+','+cell.y).ok).toBe(true);
+  furnace.outbuf.iron_ingot=1;
+  for(let i=0;i<75;i++) tick(s,1/30);
+  expect((box as StorageTile).slots.iron_ingot).toBe(1);
+});
+
+it('exposes two independent direct belt channels on every storage face',()=>{
+  const s=newGame();
+  const box=s.tiles['20,60']={type:'storage',x:20,y:60,wide:true,size:2,capacity:24,pulse:0,stacked:0,slots:{}};
+  const outward:BeltTile[]=[], inward:BeltTile[]=[];
+  for(const side of [0,1,2,3] as Direction[]) for(const slot of [0,1]) {
+    const cell=storageBeltCell(box,side,slot,s)!;
+    const dir=(slot===0?(side+2)%4:side) as Direction;
+    const lane=belt(s,cell.x,cell.y,dir);
+    if(slot===0) inward.push(lane); else outward.push(lane);
+    expect(socket(box,cell).id).toBe(side+'_'+slot);
+  }
+  const network=connections(s);
+  expect(portBudget(box)).toEqual({inputs:8,outputs:8});
+  expect(network.outgoing.get(box)?.map(link=>link.target)).toHaveLength(4);
+  expect(network.incoming.get(box)?.map(link=>link.source)).toHaveLength(4);
+  expect(outward.every(lane=>network.outgoing.get(box)?.some(link=>link.target===lane))).toBe(true);
+  expect(inward.every(lane=>network.incoming.get(box)?.some(link=>link.source===lane))).toBe(true);
+});
+
+it('shows eight separate storage mouth guides while laying a belt',()=>{
+  const s=newGame();
+  s.tiles['20,60']={type:'storage',x:20,y:60,wide:true,size:2,capacity:24,pulse:0,stacked:0,slots:{}};
+  const hints=new PortHints();
+  hints.update(s,'belt',20,60,{x:22,y:59},undefined,0);
+  const pads=hints.group.children[0] as import('three').InstancedMesh;
+  expect(pads.count).toBe(8);
+  const transforms=Array.from({length:8},(_,i)=>pads.instanceMatrix.array.slice(i*16+12,i*16+15).join(','));
+  expect(new Set(transforms).size).toBe(8);
+});
+
+it('connects a one-cell miner-to-storage run when both building mouths share it',()=>{
+  const s=newGame();
+  s.kits={belt:1};
+  const miner=s.tiles['20,60']=newMachine('miner',20,60);
+  miner.facing=1;
+  const box=s.tiles['23,60']={type:'storage',x:23,y:60,wide:true,size:2,capacity:24,pulse:0,stacked:0,slots:{}};
+  const plan={type:'belt',dir:1,origin:{x:21,y:60,dir:1,feed:1},count:1} as const;
+  expect(buildLine(s,plan).reason).toBe('');
+  const lane=s.tiles['21,60'] as BeltTile;
+  const network=connections(s);
+  expect(network.outgoing.get(miner)?.map(link=>link.target)).toEqual([lane]);
+  expect(network.outgoing.get(lane)?.map(link=>link.target)).toEqual([box]);
+});
+
+it.each([0,1,2,3] as Direction[])('fits a single threshold belt from an adjacent miner, direction %i',dir=>{
+  const s=newGame();
+  s.gridWidth=320;
+  s.kits={belt:1};
+  const [dx,dy]=DIRS[dir];
+  const miner=s.tiles['20,60']=newMachine('miner',20,60);
+  miner.facing=dir;
+  const x=20+dx*2,y=60+dy*2;
+  const box:StorageTile={type:'storage',x,y,wide:true,size:2,capacity:24,slots:{},pulse:0};
+  s.tiles[x+','+y]=box;
+  const origin={x:20+dx,y:60+dy};
+  const draft={type:'belt' as const,dir,origin,count:1,path:[{...origin,dir,feed:dir}]};
+  expect(preview(s,{...draft,path:[{...draft.path[0],feed:undefined,dir:(dir+1)%4 as Direction}]}).reason).toContain('占地');
+  expect(preview(s,{...draft,path:[{...draft.path[0],feed:undefined,level:1}]}).reason).toContain('占地');
+  expect(preview(s,{type:'belt',dir,origin:box,count:1}).reason).toContain('占地');
+  expect(buildLine(s,draft).reason).toBe('');
+  expect(s.kits.belt).toBe(0);
+  const lane=s.tiles[origin.x+','+origin.y] as BeltTile;
+  expect(connections(s).outgoing.get(miner)?.[0].target).toBe(lane);
+  expect(connections(s).outgoing.get(lane)?.[0].target).toBe(box);
+  expect(beltRun(s,lane).length).toBeCloseTo(.85);
+  miner.outbuf.iron_ore=1;
+  for(let i=0;i<30;i++) tick(s,1/30);
+  expect(box.slots.iron_ore).toBe(1);
+});
+
+it.each([0,1,2,3] as Direction[])('uses the other channel for an offset close extractor, direction %i',dir=>{
+  const s=newGame(); s.gridWidth=320; s.kits={belt:1};
+  const [dx,dy]=DIRS[dir];
+  const box=s.tiles['20,60']={type:'storage',x:20,y:60,wide:true,size:2,capacity:24,pulse:0,slots:{}};
+  const origin={x:20-dx-Math.abs(dy),y:60-dy-Math.abs(dx)};
+  const x=origin.x-dx,y=origin.y-dy;
+  const miner=s.tiles[x+','+y]=newMachine('miner',x,y);
+  miner.facing=dir;
+  expect(buildLine(s,{type:'belt',origin,dir,count:1}).reason).toBe('');
+  const lane=s.tiles[origin.x+','+origin.y] as BeltTile;
+  expect(socket(box,lane).id).toBe((dir+2)%4+'_0');
+  expect(connections(s).outgoing.get(lane)?.[0].target).toBe(box);
+  expect(connections(s).incoming.get(box)).toHaveLength(1);
+});
+
+it('dispatches both lanes together and follows each separate door into the box',()=>{
+  const s=newGame();
+  const box=s.tiles['20,60']={type:'storage',x:20,y:60,wide:true,size:2,capacity:24,pulse:0,stacked:0,slots:{coal:2}};
+  const lanes=[belt(s,22,59,1),belt(s,22,60,1)];
+  tick(s,1/30);
+  expect(box.slots.coal).toBe(0);
+  for(const [index,lane] of lanes.entries()){
+    expect(lane.items.map(i=>i.id)).toEqual(['coal']);
+    const run=beltRun(s,lane);
+    expect(doorTrack(lane,3,run.start,run).y).toBeCloseTo(index?60.4:59.6);
+    expect(doorTrack(lane,3,0,run).y).toBe(lane.y);
+  }
 });
 
 it('reserves just one physical exit for the miner',()=>{

@@ -33,6 +33,7 @@ import { getMap } from './game/sim';
 import { generateGalaxy, type Galaxy } from './game/galaxy';
 import { goal } from './game/expedition';
 import { dysonBuild } from './game/dyson';
+import { portName } from './game/layout';
 import { StoragePanel } from './input/storage';
 import { harvest } from './game/mining';
 import { accepts, adjacent, connections, portBudget, downstream,paths } from './game/logistics';
@@ -762,10 +763,16 @@ export class UI {
       const cell = adjacent(state,t,t.dir);
       const next = cell?.type === 'belt' ? downstream(t,cell) : cell;
       const id = t.items[0]?.id;
-      set('hint', connections(state).outgoing.has(t) ? '已接出料分拣器' : !next ? '末端悬空 · 接入下一格或储存箱' : next.type === 'belt' ?
-        (next.dir === (t.dir + 2) % 4 ? '相向传送带 · 旋转其中一段' : '') :
-        !connections(state).outgoing.has(t) ? '未连接 · 检查入口数量和配方' :
-        (!accepts(next, id) ? '下游不接收' + (id ? ITEMS[id]?.name : '来料') + ' · 检查配方与容量' : ''));
+      const links=connections(state).outgoing.get(t);
+      const direct=links?.find(link=>!link.sorter);
+      if(direct) {
+        const dest=direct.target;
+        const label='直连'+BUILDINGS[dest.type].short+' · '+portName(dest,t)+'进料';
+        set('hint',id&&!accepts(dest,id)?label+' · 下游无法接收'+ITEMS[id].name:label);
+      } else if(links) set('hint','已接出料分拣器');
+      else if(!next) set('hint','末端悬空 · 接入下一格或储存箱');
+      else if(next.type==='belt') set('hint',next.dir===(t.dir+2)%4?'相向传送带 · 旋转其中一段':'');
+      else set('hint','未连接 · 检查入口数量和配方');
     } else if(isTower(t))set('tower','储能 '+fmt(t.energy)+' / '+specs[t.type].mj+' MJ　货仓 '+t.bays.length+' / '+specs[t.type].slots);
     else if (t.type === 'storage') {
       const pane=this.inspectorWrap.querySelector<HTMLElement>('[data-dyn=bins]')!;
