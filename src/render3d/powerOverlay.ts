@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {linkPath,PlasmaLinks} from './plasmaLinks';
 import {field,linked,gridNode,loadRatio,powerReport,type Site} from '../game/powerGrid';
 import {offset,wrap,type Point} from '../game/layout';
 import {pitch} from '../game/rings';
@@ -8,7 +9,6 @@ import type {GameState,Tile,BuildingId} from '../game/types';
 
 const ground=(p:Point,h=.66)=>tilePoint(MAP_W-1-p.x,p.y,h);
 const amber=0xffdf83,red=0xff453d,cyan=0x67edff;
-const terminal=(t:Site)=>t.type==='spaceRelay'?19:t.type==='pylon'?19:t.type==='wind'?12:t.type==='pole'?10:5;
 
 // One vertex-coloured draw per layer, including long lines crossing the date seam.
 class Batch {
@@ -40,10 +40,7 @@ export class PowerOverlay {
   group=new THREE.Group();
   private rim=new Batch(.78,5);
   private fill=new Batch(.085,4);
-  // Installed circuit links stay visible as a very quiet, blue dashed pulse.
-  // Preview links use their own brighter batch so the two states never fight
-  // over one material opacity.
-  private wires=new Batch(.18,6);
+  private wires=new PlasmaLinks();
   private previewWires=new Batch(.98,6);
   private alerts=new Batch(1,7);
   private last='';
@@ -70,16 +67,11 @@ export class PowerOverlay {
       }
     }
   }
-  private wire(a:Site,b:Site,preview:boolean){
-    const dx=offset(a.x,b.x),dy=b.y-a.y;
-    const len=Math.hypot(dx,dy);
-    if(!len)return;
-    const steps=Math.ceil(len*1.8);
-    const pt=(f:number,side:number)=>ground({x:a.x+dx*f-side*dy/len,y:a.y+dy*f+side*dx/len},
-      terminal(a)*(1-f)+terminal(b)*f+1.6*Math.sin(f*Math.PI));
+  private previewLink(a:Site,b:Site){
+    const {steps,point:pt}=linkPath(a,b);
     for(let i=0;i<steps;i++){
-      const u=i/steps,v=(i+.62)/steps,w=preview?.065:.039;
-      (preview?this.previewWires:this.wires).quad(pt(u,w),pt(v,w),pt(v,-w),pt(u,-w),preview?cyan:0x62b9df);
+      const u=i/steps,v=(i+.62)/steps,w=.065;
+      this.previewWires.quad(pt(u,w),pt(v,w),pt(v,-w),pt(u,-w),cyan);
     }
   }
   private bolt(p:Point,height:number,scale=1){
@@ -96,13 +88,6 @@ export class PowerOverlay {
     if(t.type==='wind')return 5.8;
     return 4.6;
   }
-  get pulseOpacity(){return this.wires.mesh.material.opacity;}
-  private pulse(time:number){
-    // Slow enough to read as a circuit heartbeat, subtle enough not to become
-    // another HUD element. Preview lines remain bright and steady.
-    this.wires.mesh.material.opacity=.12+.07*(.5+.5*Math.sin(time*2.4));
-    this.alerts.mesh.material.opacity=.72+.28*(.5+.5*Math.sin(time*3.1));
-  }
   update(s:GameState,time:number,type:string,cells:Point[],edit:Tile[],delta:Point,selected:Tile|undefined,valid:boolean){
     const moving=selected?[]:edit.filter(gridNode);
     const ghosts:Site[]=moving.map(t=>({...t,x:wrap(t.x+delta.x),y:t.y+delta.y}));
@@ -116,7 +101,7 @@ export class PowerOverlay {
     const focus=selected?grid.byTile.get(selected):undefined;
     const mask=new Set(moving);
     const previewing=ghosts.length>0;
-    const key=[s.stats.placed,s.stats.removed,selected?.x,selected?.y,selected?.type,type,valid,...ghosts.map(t=>t.x+','+t.y),...grid.regions.map(r=>r.eff.toFixed(4))].join('/');
+    const key=[s.stats.placed,s.stats.removed,selected?.x,selected?.y,selected?.type,type,valid,...ghosts.map(t=>t.x+','+t.y),...grid.regions.map(r=>r.eff>=1?0:loadRatio(r)>=2?2:1)].join('/');
     const candidate=(n:Tile)=>{
       const r=grid.byTile.get(n);
       return !!r&&(r.eff<1||!!focus&&r===focus||previewing);
@@ -125,7 +110,8 @@ export class PowerOverlay {
     // Only installed tiles are pickable. Preview ghosts are rendered below,
     // but should never intercept a click intended for the planet.
     this.visibleFields=existing;
-    this.pulse(time);
+    this.wires.update(time,grid.edges,mask);
+    this.alerts.mesh.material.opacity=.72+.28*(.5+.5*Math.sin(time*3.1));
     if(this.state===s&&this.last===key&&time<this.next)return;
     if(this.state!==s)this.group.userData.signature='';
     this.next=time+.2;this.last=key;this.state=s;
@@ -149,13 +135,10 @@ export class PowerOverlay {
     if(this.group.userData.signature===sig)return;
     this.group.userData.signature=sig;
     for(const n of existing)this.ring(s,n,palette(n),!!type||grid.byTile.get(n)===focus);
-    for(const [a,b] of grid.edges){
-      if(!mask.has(a)&&!mask.has(b))this.wire(a,b,false);
-    }
     const prior:Site[]=[...existing];
     for(const n of ghosts){
       this.ring(s,n,valid?cyan:red,true);
-      if(valid)for(const other of prior)if(linked(s,n,other))this.wire(n,other,true);
+      if(valid)for(const other of prior)if(linked(s,n,other))this.previewLink(n,other);
       prior.push(n);
     }
     for(const n of alerts){
@@ -164,6 +147,6 @@ export class PowerOverlay {
       else this.bolt(n,this.markerHeight(n));
     }
     for(const p of darkArms)this.bolt(p,5.4,.78);
-    for(const batch of [this.rim,this.fill,this.wires,this.previewWires,this.alerts])batch.flush();
+    for(const batch of [this.rim,this.fill,this.previewWires,this.alerts])batch.flush();
   }
 }
