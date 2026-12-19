@@ -1,4 +1,4 @@
-星茧 Starloom · 背景音乐采样署名
+星茧 Starloom · 背景音乐与音效采样署名
 
 原创曲目：《启明晨线》《轨道织机》《百帆点星》《霜冥以外》
 旋律、编曲、电子合成、混音与母带均为本项目制作。
@@ -22,3 +22,27 @@ https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae
 所有采样都经过剪辑、移调、滤波、包络、动态处理和立体声混音。
 本项目参考《戴森球计划》公开预告片的音乐氛围，未使用其音频、旋律或录音。
 https://store.steampowered.com/app/1366540/Dyson_Sphere_Program/
+
+机甲脚步音效 · 巡行
+本项目将机械声与碎石声剪辑、变速、滤波，叠加合成的机身共振与低频冲击，
+混制出 12 个行走音效和 2 个停步音效。以下录音均采用 CC0 1.0 Universal。
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Brian MacIntosh (BMacZero) · Mechanical Sounds
+clank1.wav、lightclunk1.wav、mechanical1.wav、mechanical2.wav、rattle1.wav、typewriter.wav
+https://opengameart.org/content/mechanical-sounds
+
+rubberduck · 100 CC0 SFX
+machine_01.ogg、machine_02.ogg、metal_01.ogg、metal_08.ogg、metal_09.ogg、
+slam_04.ogg、slam_06.ogg、tools_01.ogg
+https://opengameart.org/content/100-cc0-sfx
+
+Kenney · Sci-Fi Sounds
+impactMetal_000.ogg、impactMetal_003.ogg、impactMetal_004.ogg
+https://opengameart.org/content/sci-fi-sounds
+https://www.kenney.nl/
+
+Ali_6868 · Gravel Footsteps
+https://freesound.org/people/Ali_6868/packs/21608/
+选自 congusbongus 整理的 Footsteps on different surfaces，使用 gravel 目录下的 0.ogg 至 9.ogg。
+https://opengameart.org/content/footsteps-on-different-surfaces

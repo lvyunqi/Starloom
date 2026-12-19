@@ -1149,7 +1149,11 @@ async function boot() {
       if (ui.panel === 'menu') ui.updateMusic();
     }
     const dtReal = Math.min(0.1, Math.max(0, (now - lastT) / 1000)); lastT = now;
-    if (ui.panel || ui.startVisible || stage.mode!=='planet' || demolition.active || updater.open) { controls.reset(); stage.bursting=false; }
+    if (ui.panel || ui.startVisible || stage.mode!=='planet' || demolition.active || updater.open) {
+      controls.reset();
+      stage.bursting=false;
+      music.gait();
+    }
     if (ui.startVisible || ui.panel==='atlas') {
       stellar ??= new StellarScene();
       stellar.render(stage.renderer, ui.startScene, ui.previewGalaxy, now, SAIL_GOAL, ui.previewRotation, ui.previewZoom,undefined,
@@ -1179,6 +1183,10 @@ async function boot() {
       const steer = j.active && !ui.panel;
       const wasFree = stage.escaped;
       stage.updateBot(dtReal, steer ? j.x : 0, steer ? j.y : 0, boost, pilot ? controls.lift : 0, hasCell());
+      if (!ui.panel) {
+        if (stage.isAirborne()) music.gait();
+        else music.gait(stage.botWalkPhase, stage.botWalkRate);
+      }
       if (stage.escaped && !wasFree) { ui.haptic(); refreshUI(); }
       if (stage.isAirborne() && stage.flightPower>0 && !burn(state,dtReal,stage.flightPower,stage.bursting)) {
         if(stage.botFlying){stage.setFlying(false);ui.toast('能源耗尽 · 自动降落','warn');}

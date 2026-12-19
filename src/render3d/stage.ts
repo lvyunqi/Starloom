@@ -936,7 +936,8 @@ export class Stage {
   // ===================================================================== bot + camera
   botFx = START_X + 0.5; botFy = START_Y + 2.7;
   botMoving = false;
-  private botWalkPhase = 0;
+  botWalkPhase = 0;
+  botWalkRate = 0;
   botHeadingTarget = 0;
   private camYawSmooth = 0; private camPitchSmooth = 0.46; private camDistSmooth = 180;
   private ground?:WalkMap;
@@ -1077,6 +1078,7 @@ export class Stage {
     }
     const mag = Math.hypot(mx, my);
     const airborne = this.isAirborne();
+    this.botWalkRate = 0;
     const sb = this.screenBasis();
     const oldAlt = this.botAlt;
     const wasEscaped=this.escaped;
@@ -1188,8 +1190,11 @@ export class Stage {
     }
     if (!this.botFlying && this.botAlt <= 0.05) { this.botAlt = 0; this.flightSpeed = 0; }
     this.botMoving = moved || (!airborne && mag>.08);
+    if (!airborne && this.botMoving) {
+      this.botWalkRate = moved ? 5 + 4.5 * Math.min(1, this.walkCur / this.walkSpeed) : 5;
+      this.botWalkPhase += dt * this.botWalkRate;
+    } else this.botWalkPhase = 0;
     if (this.botMoving) {
-      if (!airborne) this.botWalkPhase += dt * (moved ? 9.5 : 5);
       const d = angleDiff(this.botHeadingTarget, this.botHeading);
       this.botHeading += d * Math.min(1, dt * (airborne ? 6 : 12));
     }
@@ -1254,7 +1259,6 @@ export class Stage {
     this.jetIntensity=lerp(this.jetIntensity,flame,1-Math.exp(-10*dt));
     poseRobot(model,this.botWalkPhase,!air && this.botMoving ? 1 : 0,this.time,
       this.flightPose,this.flightTilt,this.flightBank,this.flightClimb,this.jetIntensity);
-    if (!air && !this.botMoving) this.botWalkPhase+=dt*.4;
     // the ground ring marks the tile under the robot; it fades/shrinks as the robot climbs
     const ringMesh = this.botGroundRing;
     if (ringMesh) {
