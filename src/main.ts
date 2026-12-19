@@ -20,6 +20,7 @@ import { FlightControls } from './input/flight';
 import type { SaveView } from './save/envelope';
 import './mineralHUD.css';
 import './powerHud.css';
+import './holographic.css';
 import {createUpdater,prepareResources} from './platform/updates';
 import {removeSelection,upgradeIndustry} from './game/sim';
 import {beltSegment,paths} from './game/logistics';
@@ -206,6 +207,7 @@ async function boot() {
       reason: moving.length?relocate(state,moving,delta.x,delta.y):sorting ? sortReason() : bridging ? bridgeReason() : planned?.reason || (stopped==='无法接通目标口'?stopped:''),
       summary: stack?'储存箱 · 第 '+((stack.stacked??0)+2)+' 层':moving.length&&anchor?'目标  '+coord(anchor):planSummary(),
       buildMode, beltDir, selected, hoverTile, ghostOk, guide: guideText(), dysonMode: stage.mode === 'dyson',
+      inspectLeft:!!selected?.details && stage.projectDir(selected.x,selected.y).px > stage.width*.53,
       lastSavedISO: save.lastSavedISO, storageKind: adapter.kind, showVictory: state.flags.victory,
       saveSlots, saveSlot: save.activeSlot,
       flight: { escaped:stage.escaped, power: stage.flightPower, vertical: stage.verticalSpeed, orbit: stage.orbit, burst: stage.bursting, flying: stage.botFlying, airborne: stage.isAirborne(), alt:stage.botAlt,speed: stage.flightSpeed, cap: stage.flightCap(), boost: stage.boosting },
@@ -214,7 +216,7 @@ async function boot() {
   }
   let strokeDirty=false;
   function refreshUI() { strokeDirty=false; ui.updateState(state, currentInfo());
-    mineralHUD.update(state,stage,stage.botAlt>ATMOSPHERE_HEIGHT||ui.startVisible||!!ui.panel||stage.mode!=='planet'||!!buildMode||sorting||demolition.active);
+    mineralHUD.update(state,stage,stage.botAlt>ATMOSPHERE_HEIGHT||ui.startVisible||!!ui.panel||!!selected?.details||stage.mode!=='planet'||!!buildMode||sorting||demolition.active);
   }
   function hasCell() { return (state.boostLeft??0)>0 || !!(state.burstCell && state.burstCount); }
   function flightTierNow() {return flightTier(state.done);}

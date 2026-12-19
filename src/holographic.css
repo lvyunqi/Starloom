@@ -1,0 +1,199 @@
+/* Shared glass, etched grid and edge lights. Keep the world outside a window clear. */
+:root {
+  --holo-glass:linear-gradient(115deg,#092e42b5,#021222c9 68%,#062438b8),
+    repeating-linear-gradient(0deg,#7be9ff20 0 1px,transparent 1px 4px);
+  --holo-line:#76e9ff66;
+  --holo-ink:#dcf4ff;
+  --holo-grid:linear-gradient(#8befff09 1px,transparent 1px) 0 0/18px 18px,
+    linear-gradient(90deg,#8befff09 1px,transparent 1px) 0 0/18px 18px;
+  --holo-trim:linear-gradient(90deg,#77f3fa 20%,transparent 20% 21%,#77f3fa 21% 23%,transparent 23% 24%,#77f3fa 24% 25%,transparent 25%) 0 0/100% 2px no-repeat;
+  --holo-cut:polygon(0 0,calc(100% - 11px) 0,100% 11px,100% 100%,12px 100%,0 calc(100% - 12px));
+  --hud-height:calc(100dvh - var(--sat) - var(--sab) - 28px);
+}
+#ui #modal:not(.atlas-mode) {
+  justify-content:flex-end;align-items:center;backdrop-filter:none;background:none;
+  padding:calc(var(--sat) + 12px) calc(var(--sar) + 14px) calc(var(--sab) + 12px) calc(var(--sal) + 14px);
+}
+#ui:has(#modal:not(.hidden)) > :is(#guide,#speed,#joy,#actions,#topbar,#plan,#buildbar,#inspector,#rotate-hint),
+#ui:has(.stock-hud) > :is(#guide,#speed,#joy,#actions,#topbar,#plan,#buildbar,#mineral-hud) {visibility:hidden}
+#ui :is(.sheet,.ins-card,.victory,.survey-info,.hud-pane),#ui #modal .lab-tree,body #updater {
+  color:var(--holo-ink);text-shadow:0 1px 3px #00101d;
+  background:var(--holo-trim),var(--holo-grid),var(--holo-glass);
+  border:1px solid var(--holo-line);border-radius:0;backdrop-filter:none;
+  box-shadow:inset 0 0 20px #36d7ff12;clip-path:var(--holo-cut);
+  font-variant-numeric:tabular-nums;scrollbar-color:#58839a transparent;scrollbar-width:thin;
+}
+#ui #modal .sheet:not(.lab-tree,.bag-sheet,.character-sheet) {
+  width:min(100%,clamp(336px,44vw,484px));max-height:var(--hud-height);
+}
+#ui #modal .sheet.survey {width:min(100%,clamp(380px,49vw,600px))}
+#ui #modal .sheet-body {padding:6px 13px 14px;min-height:0;overscroll-behavior:contain}
+#ui :is(.sheet-head,.ins-head):not(.selection-strip *) {
+  gap:9px;min-height:42px;margin:0;padding:2px 6px 2px 12px;flex:none;
+  border-bottom:1px solid var(--holo-line);color:#ffebc3;
+  background:linear-gradient(90deg,#15779647,#0b344538);
+}
+#ui .sheet-head h2,#ui .ins-head .ins-name {font-size:14px;letter-spacing:.06em;font-weight:600}
+#ui .sheet-head h2 {display:flex;gap:10px;align-items:center}
+#ui .sheet-head h2::before {
+  content:"";width:10px;height:10px;transform:rotate(45deg);
+  box-shadow:0 0 9px #82eaff57,inset 0 0 0 2px #0a3444;background:#96f1ff;border:1px solid #7beaff;
+}
+#ui :is(.sheet-head .x,.ins-head .ins-close) {
+  background:none;color:#c4eefa;flex:none;border:0;padding:0;margin-left:auto;width:38px;height:38px;font-size:16px;
+}
+#ui :is(#modal,#inspector) :is(.btn,.menu-btn,.recipe,.rbtn,.inv-cell,.bay,.fuel-row):not(.primary,.danger,.sel,.focus-kit,.good) {
+  background:linear-gradient(110deg,#1b577263,#0b243d66);border-color:#7adbf435;
+}
+#ui :is(#modal,#inspector) button:not(:disabled):is(:active,:focus-visible) {outline:1px solid #7de9ff;outline-offset:-2px}
+#ui .machine-hud {padding:0 12px 11px;max-height:inherit;overscroll-behavior:contain;scroll-padding-top:45px}
+#ui .machine-hud .ins-head {position:sticky;top:0;z-index:2;margin:0 -12px 7px;background:#072437ed}
+#ui .machine-hud .ins-row {line-height:1.6;font-size:12px;flex-wrap:wrap;gap:2px 8px}
+#ui .machine-hud .ins-row.sub {font-size:11px;color:#b9d9e8}
+#ui .machine-hud .recipes {max-height:clamp(90px,31dvh,230px);overflow:auto}
+#ui .machine-hud .buffers {flex-wrap:wrap}
+@media(min-width:551px) {
+  #ui #inspector.dock-left:has(.machine-hud,.power-hud) {
+    left:calc(var(--sal) + clamp(18px,3vw,28px) + clamp(88px,25vh,124px) + 8px);right:auto;
+    width:clamp(266px,calc(50vw - 132px),352px);
+    top:calc(var(--sat) + 48px);
+  }
+  #ui:has(.dock-left :is(.machine-hud,.power-hud)) #speed {max-width:110px}
+}
+#ui .machine-hud .ins-actions {margin:8px 0 0}
+#ui .ins-card .diagnosis:not(:empty) {color:#ffdb94;border-left:2px solid;padding:3px 6px;margin:5px 0;background:#5a391b47}
+#ui #inspector .selection-strip {background:var(--holo-trim),var(--holo-glass);border-color:var(--holo-line)}
+#ui .power-hud {text-shadow:0 1px 3px #00101d}
+#ui .power-detail {background:#010e1a3b}
+
+/* Dual work areas stay on opposite edges, leaving a sightline between them. */
+#ui #modal :is(.bag-sheet,.character-sheet),#ui #inspector .stock-hud {
+  --pane:min(39%,412px);
+  display:grid;grid-template-columns:var(--pane) var(--pane);justify-content:space-between;
+  width:100%;height:min(534px,var(--hud-height));max-width:none;max-height:none;
+  margin:auto;padding:0;border:0;box-shadow:none;background:none;clip-path:none;overflow:visible;
+}
+#ui .hud-pane {display:flex;min-height:0;min-width:0;flex-direction:column;overflow:hidden}
+#ui #modal .bag-sheet .workline {
+  display:flex;flex:none;gap:8px;padding:6px 0;margin:0 10px;background:none;
+  color:#a0dcea;border-bottom:1px solid #6bd7ff33;font-size:11px;
+}
+#ui .remaining {padding-right:8px;color:#91effa;font:12px monospace}
+#ui .bag-sheet .bag-left,#ui .bag-recipes {
+  overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;
+  border:none;padding:6px 10px 12px;scrollbar-width:thin;min-height:0;
+}
+#ui .bag-recipes .recipe {flex:none;min-height:45px;text-align:left;padding:5px 7px}
+#ui .recipe .rc-main b {font-size:12px;line-height:1.5;color:#e1f3ff}
+#ui .recipe .rc-in {font-size:11px;color:#b2d0e6;white-space:normal;line-height:1.4}
+#ui .recipe .rc-plus {color:#87ebfc}
+#ui .recipe:disabled {opacity:.58}
+#ui .bag-left .slots,#ui .stock-pair .slots {
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(34px,1fr));gap:3px;
+}
+#ui :is(#modal,#inspector) .slot {
+  background:linear-gradient(145deg,#33739488,#091e3299);
+  border:1px solid #71d3ec50;border-radius:1px;
+}
+#ui :is(#modal,#inspector) .slot:empty {background:#0014244d;border-color:#80e3ed26}
+#ui .bag-craft-head,#ui #inspector .stock-pair .bay {color:#a1eefd;font-weight:500;font-size:12px;letter-spacing:.04em}
+#ui .slot b {color:#ffe8bc;font-size:11px;text-shadow:0 1px 2px #010b19,0 0 4px #010b19}
+#ui .jobs .slot {flex-basis:35px}
+#ui .jobs button:first-child {border-color:#70edc6}
+#ui #inspector:has(.stock-hud) {
+  padding:12px 14px;inset:var(--sat) var(--sar) var(--sab) var(--sal);display:flex;align-items:center;
+}
+#ui #inspector .stock-hud {
+  grid-template-rows:44px minmax(0,1fr);pointer-events:none;
+}
+#ui .stock-hud :is(.ins-head,.ins-actions,.stock-pair section,.split-tools) {
+  pointer-events:auto;border:1px solid var(--holo-line);background:var(--holo-grid),var(--holo-glass);
+}
+#ui #inspector .stock-hud :is(.ins-head,.ins-actions) {
+  background:var(--holo-trim),var(--holo-glass);margin:0;display:flex;align-items:center;
+  gap:5px;overflow-x:auto;flex-wrap:nowrap;white-space:nowrap;scrollbar-width:thin;
+}
+#ui .stock-hud .ins-actions {padding-inline:8px}
+#ui .stock-hud .ins-actions>* {flex:none}
+#ui #inspector .stock-hud [data-dyn=bins] {grid-column:1/-1;display:flex;min-height:0}
+#ui .stock-hud .stock-pair {grid-template-columns:var(--pane) var(--pane);gap:0;justify-content:space-between}
+#ui .stock-pair section {
+  min-width:0;overscroll-behavior:contain;border-top:0;padding:0 9px 14px;
+  clip-path:polygon(0 0,100% 0,100% 100%,11px 100%,0 calc(100% - 11px));
+}
+#ui #inspector .stock-pair .bay {
+  position:sticky;top:0;z-index:1;padding:7px 1px;margin:0 0 5px;border:0;border-bottom:1px solid #77e7ff38;
+  background:linear-gradient(180deg,#092435ed,#082333c9);
+}
+#ui .stock-pair [data-layer] {margin-bottom:5px}
+#ui .stock-hud .split-tools:not([hidden]) {
+  order:1;align-self:center;width:min(540px,100%);margin-top:5px;padding:4px 10px;
+  background:var(--holo-trim),#052031df;gap:6px;
+}
+#ui .stock-hud .split-tools .btn {min-height:36px;min-width:36px}
+#ui #inspector .stock-hud .stock-pair :is(.chosen,.drop) {outline:2px solid #72f4e1;outline-offset:-2px;background-color:#196a72a8}
+#ui #inspector .stock-hud .drag-stock {background:#123951ed;border-color:#aff8ff}
+
+/* Data-heavy views retain their own pan/zoom and scrolling controls. */
+#ui #modal .lab-tree {width:min(1100px,100%);max-height:var(--hud-height);height:min(710px,var(--hud-height));margin:auto}
+#ui .lab-view aside,#ui .lab-tools {background:#03132677;border-color:var(--holo-line)}
+#ui .lab-view aside {padding:10px}
+#ui .tech-node:not([data-state=busy]) {background:linear-gradient(110deg,#143448ef,#0a1d2de0)}
+#ui .lab-details {color:#c1d7e4}
+#ui .traffic .hangar {grid-template-columns:repeat(auto-fit,minmax(min(100%,194px),1fr))}
+#ui .traffic .hangar>div,.mech-slot,.mech-portrait {background-color:#06253aa8;border-color:#73e2ff44}
+#ui .traffic .bay {border-left-color:#ffce84}
+#ui .rate {grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr));gap:3px;font-size:12px}
+#ui .rate span {padding-inline:2px;overflow-wrap:anywhere}
+#ui .rate svg {flex:none}
+#ui .save-slot-label select {width:100%}
+#ui .sheet-body .music-control {flex-wrap:wrap;gap:6px}
+#ui #modal .character-sheet {
+  --cell:clamp(44px,min(9vw,16dvh),72px);
+  height:auto;max-height:var(--hud-height);align-items:center;
+}
+#ui .character-sheet .hud-pane {max-height:var(--hud-height)}
+#ui .mech-layout {display:block;padding:12px;position:relative;font-size:13px}
+#ui .mech-portrait {position:absolute;right:8px;top:6px;width:22%;height:60px;border:none;background:none}
+#ui .mech-profile h3 {margin:10px 0 24px;font-size:17px}
+#ui .mech-profile dl {margin:6px 0}
+#ui .mech-bays {padding:14px;align-self:stretch;overflow:auto;font-size:13px}
+#ui .mech-slots {justify-content:space-between;gap:8px}
+#ui .mech-bays header {display:flex;justify-content:space-between;align-items:baseline;gap:4px}
+#ui .mech-bays small {font-size:11px;color:#bedae8}
+#ui .mech-boost {gap:14px}
+#ui .mech-bays .mech-picker {padding:8px 12px}
+#ui .mech-slot {background:linear-gradient(135deg,#26627d72,#07192aca)}
+#ui .mech-slot.occupied {border-color:#f9c17591}
+#ui .mech-picker {background:#061d2cf5;border-color:var(--holo-line)}
+#ui .victory {position:relative;inset:auto;margin:auto;max-height:var(--hud-height);overflow:auto;justify-content:safe center}
+body #updater::backdrop {background:#0209112e}
+#ui .world-setup .survey-info,#ui .start-slots .save-slot-card:not([aria-pressed=true]) {
+  background:var(--holo-grid),var(--holo-glass);border-color:var(--holo-line);
+}
+#ui .world-setup :is(input,select),#ui .start-slots .save-slot-card[aria-pressed=true] {background:#092f43cc;border-color:#79cde088}
+@media(max-width:740px) {
+  #ui #modal :is(.bag-sheet,.character-sheet),#ui #inspector .stock-hud {--pane:41%}
+  #ui .stock-hud .ins-pos {display:none}
+  #ui .mech-layout {gap:8px;padding:8px;font-size:12px}
+  #ui .stock-pair .slots,#ui .bag-left .slots {grid-template-columns:repeat(auto-fill,minmax(34px,1fr))}
+}
+@media(max-height:360px) {
+  #ui .mech-profile dl div {padding:.16em 0}
+  #ui .mech-profile small {font-size:11px}
+  #ui .mech-layout {padding:6px}
+  #ui .mech-profile h3 {font-size:15px;margin:6px 0 16px}
+  #ui .mech-portrait {height:44px}
+  #ui .mech-bays {padding:8px}
+}
+@media(max-width:550px) {
+  #ui #modal :is(.bag-sheet,.character-sheet) {grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:10px;height:min(710px,var(--hud-height))}
+  #ui .character-sheet .hud-pane {max-height:100%}
+  #ui #inspector .stock-hud {--pane:49%;height:min(620px,83dvh)}
+  #ui .stock-hud .ins-head {padding-left:4px}
+  #ui .stock-hud .ins-ic {display:none}
+  #ui .stock-hud .ins-name {font-size:11px}
+  #ui .stock-pair section {padding-inline:4px}
+  #ui .stock-pair .bay,#ui .stock-pair small {font-size:10px}
+  #ui #modal .character-sheet {--cell:min(18vw,7dvh,60px)}
+}

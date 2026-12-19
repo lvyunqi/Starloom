@@ -54,6 +54,7 @@ export interface UIInfo {
   buildMode: BuildingId | null;
   beltDir: number;
   selected: { x: number; y: number; layer?:number; storey?:number; details?:boolean } | null;
+  inspectLeft?: boolean;
   hoverTile: { x: number; y: number } | null;
   ghostOk: boolean;
   guide: string;
@@ -752,8 +753,13 @@ export class UI {
     const turn=t.type==='belt'?'':'<button class="btn" data-action="turn" title="旋转">↻</button>';
     html=html.replace('<div class="ins-actions">','<div class="ins-actions">'+turn+links);
     const power=b.category==='power';
-    const head = '<div class="ins-card"><div class="ins-head">' + name + '<span class="ins-pos">' + t.x + ',' + t.y + '</span><button class="btn ghost ins-close" data-action="close-inspector" aria-label="关闭">✕</button></div>';
+    const head = '<div class="ins-card '+(t.type==='storage'?'stock-hud':'machine-hud')+'"><div class="ins-head">' + name + '<span class="ins-pos">' + t.x + ',' + t.y + '</span><button class="btn ghost ins-close" data-action="close-inspector" aria-label="关闭">✕</button></div>';
     if (this.inspectorKey !== key || !this.inspectorWrap.querySelector('.ins-card')) {
+      // Dock once on open. Don't move controls under a finger during camera movement.
+      if(this.inspectorWrap.dataset.site!==pos || !this.inspectorWrap.querySelector('.machine-hud,.power-hud')){
+        this.inspectorWrap.dataset.site=pos;
+        this.inspectorWrap.classList.toggle('dock-left',!!info.inspectLeft);
+      }
       this.inspectorKey = key;
       const content='<div class="ins-row sub" data-dyn="ports"></div><div class="diagnosis" data-dyn="hint"></div>'+html;
       this.inspectorWrap.innerHTML = power
@@ -929,14 +935,24 @@ export class UI {
   }
   private bagHtml(state: GameState, info: UIInfo): string {
     const catalog=[...Object.entries(equipment).map(([id,d])=>({id,name:d.name,in:d.cost,time:kitSeconds(id as Kit)})),...HAND_RECIPES.filter(r=>!Object.hasOwn(INDUSTRY_RECIPE_TIER,r.id))];
-    const recipes=catalog.map(r=>{
+    const known=unlocked(state).buildings;
+    const recipes=catalog.map(r=>({
+      r,ok:isKit(r.id)?r.id==='sorter'||known.has(r.id):!!handcraftInfo(state,r.id as ItemId)?.unlocked
+    })).sort((a,b)=>Number(b.ok)-Number(a.ok)).map(({r,ok})=>{
       const id=r.id;
-      const ok=isKit(id)?id==='sorter'||unlocked(state).buildings.has(id):handcraftInfo(state,id as ItemId)?.unlocked;
       return '<button class="recipe" data-action="handcraft" data-id="'+id+'" '+(ok?'':'disabled')+'><span class="rc-ic">'+glyph(id)+'</span><span class="rc-main"><b>'+r.name+' · '+r.time+'s</b><span class="rc-in">'+(ok?Object.entries(r.in).map(([k,n])=>ITEMS[k as ItemId].name+' '+n).join(' · '):'科技未解锁')+'</span></span><span class="rc-plus">＋</span></button>';
     }).join('');
-    return '<div class="sheet bag-sheet"><div class="sheet-head"><h2>工程背包</h2><button class="x" data-action="close-panel">✕</button></div>'+
-      '<div class="workline"><b>制造队列</b><div class="jobs"></div><span class="remaining"></span></div>'+
-      '<div class="bag-cols"><div class="bag-left"></div><div class="bag-right"><div class="bag-craft-head">随身制造</div><div class="bag-recipes">'+recipes+'</div></div></div></div>';
+    return `<div class="sheet bag-sheet">
+      <section class="hud-pane">
+        <div class="sheet-head"><h2>工程背包</h2><span class="remaining"></span></div>
+        <div class="workline"><b>制造队列</b><div class="jobs"></div></div>
+        <div class="bag-left"></div>
+      </section>
+      <section class="hud-pane">
+        <div class="sheet-head"><h2>随身制造</h2><button class="x" data-action="close-panel" aria-label="关闭">✕</button></div>
+        <div class="bag-recipes">${recipes}</div>
+      </section>
+    </div>`;
   }
 
   private patchBag(s: GameState) {
