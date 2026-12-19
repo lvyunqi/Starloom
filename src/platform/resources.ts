@@ -1,7 +1,7 @@
 import catalog from '../../resources/catalog.json';
 import { ITEMS, RECIPES, MACHINE_IN_CAP, MACHINE_OUT_CAP } from '../game/data';
 
-export const site='https://lvyunqi.github.io/Starloom/';
+export const site='https://starloom.mryunqi.com/';
 const textureNames=['planet_albedo','clouds'] as const;
 type Texture=typeof textureNames[number];
 const urls:Partial<Record<Texture,string>>={};

@@ -81,14 +81,14 @@ it('keeps each elevated lane isolated from single-cell bridges',()=>{
   const path=[{x:2,y:20,dir:1 as const},{x:3,y:20,dir:1 as const,level:1}];
   expect(preview(s,{type:'belt',origin:path[0],dir:1,count:2,path}).reason).toContain('高度');
 });
-it('snaps beside belts and preserves one service lane on both row axes',()=>{
+it('snaps beside belts and packs adjacent buildings on both row axes',()=>{
   const s=game();
   s.tiles['5,40']={type:'belt',dir:1,x:5,y:40,items:[]};
   expect(snap(s,{x:5,y:41},'storage')).toEqual({x:5,y:42});
   const row=[{x:5,y:42,dir:1 as const}];
   extendRow(row,{x:5,y:46},1,s,2);
   extendRow(row,{x:9,y:46},1,s,2);
-  expect(row.map(p=>[p.x,p.y])).toEqual([[5,42],[5,46],[9,46]]);
+  expect(row.map(p=>[p.x,p.y])).toEqual([[5,42],[5,44],[5,46],[7,46],[9,46]]);
 });
 it('moves a complete line atomically and keeps internal sorters',()=>{
   const s=game();s.kits={assembler:1,sorter:1,belt:1};s.done.push('assembly');
@@ -101,6 +101,6 @@ it('moves a complete line atomically and keeps internal sorters',()=>{
   const original=JSON.stringify(s);
   expect(relocate(s,group,16,6,true)).toBeTruthy();
   expect(JSON.stringify(s)).toBe(original);
-  expect(relocate(s,group,4,0,true)).toBe('');
-  expect(s.sorters).toEqual([{from:'12,60',to:'15,60'}]);
+  expect(relocate(s,group,4,6,true)).toBe('');
+  expect(s.sorters).toEqual([{from:'12,66',to:'15,66'}]);
 });

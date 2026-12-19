@@ -1,5 +1,6 @@
 import { SETTINGS_KEY, type StorageAdapter } from '../platform/storage';
 import { Score, barSeconds, fadeCurve, type Scene, type Track } from './score';
+import { Footsteps } from './footsteps';
 import dawn from './dawn.ogg?url';
 import loom from './loom.ogg?url';
 import sails from './sails.ogg?url';
@@ -29,6 +30,7 @@ export class Music {
   private channels: Channel[] = [];
   private resuming = false;
   private master?: GainNode;
+  private steps?: Footsteps;
   private current?: Voice;
   private outgoing?: Voice;
   private request?: AbortController;
@@ -78,7 +80,7 @@ export class Music {
     if (!this.context) {
       let ctx: AudioContext | undefined;
       try {
-        ctx = new AudioContext({ latencyHint: 'playback' });
+        ctx = new AudioContext({ latencyHint: 'interactive' });
         const mixer = ctx;
         this.master = ctx.createGain();
         this.master.gain.value = 0;
@@ -95,6 +97,8 @@ export class Music {
           audio.pause();
           return {audio, gain};
         });
+        this.steps = new Footsteps(ctx, this.master);
+        void this.steps.prepare();
         this.context = ctx;
         this.level();
       } catch {
@@ -124,6 +128,7 @@ export class Music {
     this.wake();
     this.level();
     if (this.silent) {
+      this.steps?.clear();
       this.request?.abort();
       window.setTimeout(() => {
         if (this.silent) this.suspend();
@@ -139,6 +144,7 @@ export class Music {
   }
 
   private suspend() {
+    this.steps?.clear();
     this.current?.audio.pause();
     this.outgoing?.audio.pause();
     if (this.context) void this.context.suspend().catch(() => {});
@@ -157,7 +163,14 @@ export class Music {
     this.visibility();
   }
 
+  gait(phase?: number, rate = 0) {
+    if (phase === undefined || this.silent || !this.active || this.context?.state !== 'running') {
+      this.steps?.clear();
+    } else this.steps?.update(phase, rate);
+  }
+
   reset() {
+    this.steps?.clear();
     this.score = new Score();
     this.resumeAt = {};
     this.encore = false;

@@ -39,6 +39,7 @@ try {
   assert.equal(await p.locator('#demolish span').innerText(),'已选 5 格');
   await shot('whole');
   await tap('cancel-remove');
+  await tap('box-select');
   const b=await pos();
   await p.mouse.move(b.px,b.py);await p.mouse.down();
   await p.waitForSelector('#marquee:visible');await p.mouse.up();

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { offset,wrap, socket as port,socketAt,storagePad,STORAGE_SLOTS,storageBeltCell,address,mounting as socket,STOREY_HEIGHT } from '../game/layout';
+import { offset,wrap,tripleFace,portPad,STORAGE_SLOTS,address,mounting as socket,STOREY_HEIGHT } from '../game/layout';
 import { buildDeck,elevation } from './beltKit';
 import { sorterTile,sorterHeight,downstream, adjacent, entries, track, connections } from '../game/logistics';
 import type { BeltTile, Tile, PortRef } from '../game/types';
@@ -7,23 +7,18 @@ import { TILE_ALT } from './geoKit';
 import {pitch} from '../game/rings';
 import { MAP_W, DIRS, type Direction, type GameState } from '../game';
 import { harvest } from '../game/mining';
-import { tilePoint, beltQuat, SPHERE_RADIUS } from '../geo/sphere';
+import { tilePoint, beltQuat } from '../geo/sphere';
 import { MAP_H } from '../game/data';
 type Cell={x:number;y:number};
 const point=(a:Cell,h:number)=>new THREE.Vector3(...tilePoint(MAP_W-1-a.x,a.y,h));
 const turn=(a:Cell,d:Direction)=>new THREE.Quaternion(...beltQuat(MAP_W-1-a.x,a.y,(4-d)%4));
-export const assemblerScale=3.45;
-export function mount(t:Cell & Partial<Pick<Tile,'type'|'wide'|'facing'>>,toward:Cell,choice?:PortRef) {
-  if(t.type!=='assembler'||!t.wide) return socket(t,toward,choice);
-  const {side,slot}=choice??port(t,toward);
-  const [dx,dy]=DIRS[side];
-  // World units at the casing, independent of the 4x4 construction footprint.
-  const pitch=Math.PI*(SPHERE_RADIUS+TILE_ALT)/MAP_H;
-  const width=pitch*Math.sin(Math.PI*(t.y+.5)/MAP_H);
-  const vent=slot===0 && side%2!==(t.facing??1)%2;
-  const depth=(vent?4.82:4.1)*assemblerScale;
-  return {x:wrap(t.x+(dx*depth+Math.abs(dy)*slot*10)/width),
-    y:t.y+(dy*depth+Math.abs(dx)*slot*10)/pitch};
+export const assemblerScale=2;
+export const mount=socket;
+// Longitude is shorter at high latitudes. Match both the model and its
+// projected ports to the width of this ring, including 90 degree rotations.
+export function cellScale(y:number,step:number,facing:number,type?:string):readonly [number,number,number] {
+  const width=tripleFace(type)?Math.sin(Math.PI*(y+.5)/MAP_H)*step:1;
+  return facing%2?[1,1,width] as const:[width,1,1] as const;
 }
 const steel=new THREE.MeshStandardMaterial({color:0x39485e,metalness:0.56,roughness:0.32});
 const trim=new THREE.MeshStandardMaterial({color:0xe3c69a});
@@ -51,7 +46,7 @@ const flow=new THREE.ShaderMaterial({
       #include <colorspace_fragment>
     }`
 });
-const square=new THREE.PlaneGeometry(3.8,3.8).rotateX(-Math.PI/2);
+const square=new THREE.PlaneGeometry(3.15,3.15).rotateX(-Math.PI/2);
 const plate=new THREE.MeshBasicMaterial({transparent:true,depthTest:false,depthWrite:false,toneMapped:false,side:THREE.DoubleSide,opacity:.86});
 
 export interface Dock { t:Tile;storey:number;port:PortRef }
@@ -85,7 +80,7 @@ export class PortHints {
       const p=project(e.pad.x,e.pad.y,2.6+STOREY_HEIGHT*e.storey);
       if(!p.visible) continue;
       const d=Math.hypot(px-p.px,py-p.py);
-      const score=e===this.currentFocus?d-2:d;
+      const score=e===this.currentFocus?d-1.3:d;
       if(d<14 && score<best) {nearest=e;best=score;}
     }
     return nearest;
@@ -107,17 +102,13 @@ export class PortHints {
         if(t.type==='belt'||t.type==='wind'||t.type==='solar'||Math.abs(offset(x,t.x))>18*(t.pitch??1)||Math.abs(y-t.y)>14) continue;
         const fixed=t.type==='well'||t.type==='miner'||t.type==='pump';
         if(type==='sorter'&&fixed) continue;
-        const lanes=t.type==='storage'?STORAGE_SLOTS:t.wide&&!fixed&&t.type!=='smelter'?[-1,0,1]:[0];
+        const lanes=t.type==='storage'?STORAGE_SLOTS:t.wide&&!fixed?[-1,0,1]:[0];
         const top=t.type==='storage'?t.stacked??0:0;
         for(let storey=0;storey<=top;storey++) for(const [side,[dx,dy]] of DIRS.entries()) {
           if(fixed&&side!==(t.facing??1)) continue;
           for(const slot of lanes) {
             if(this.entries.length>=this.pads.instanceMatrix.count) break;
-            const p=socketAt(t,side,slot);
-            const pad=t.type==='storage'?storagePad(t,side,slot):{
-              x:t.x+offset(t.x,p.x)*(t.type==='smelter'?.79:1)+dx*(t.wide?.3:.61)*(t.pitch??1),
-              y:t.y+(p.y-t.y)*(t.type==='smelter'?.79:1)+dy*(t.wide?.3:.61)
-            };
+            const pad=portPad(t,side,slot);
             const dock={t,storey,port:{side,slot}};
             marker.position.copy(point(pad,2.6+STOREY_HEIGHT*storey));
             marker.quaternion.copy(turn(t,0));marker.updateMatrix();
@@ -203,7 +194,7 @@ export class RemovalPreview {
         const body=mesh(this.group,bodies[t.type],this.red);
         body.position.copy(point(t,TILE_ALT));
         body.quaternion.copy(turn(t,t.facing??1));
-        body.scale.setScalar(t.type==='wind'?1:scale(t.type));
+        body.scale.set(...cellScale(t.y,pitch(t.y,s.geology?.rings),t.facing??1,t.type)).multiplyScalar(t.type==='wind'?1:scale(t.type));
         if(stacking && t.type==='storage') {
           body.position.copy(point(t,TILE_ALT+STOREY_HEIGHT*((t.stacked??0)+1)));
         } else if(t.type==='storage') for(let i=1;i<=(t.stacked??0);i++){
@@ -353,6 +344,7 @@ export class Blueprint {
         mesh(base,triangle,this.edge).position.y=h+1;
         continue;
       }
+      base.scale.set(...cellScale(a.y,pitch(a.y,s.geology?.rings),a.dir,type));
       if(geo) mesh(base,geo,i===focus && ok?this.accent:this.mat).scale.setScalar(scale);
       mesh(base,rim,this.edge);
       if(i===focus) mesh(base,rim,this.gold).scale.setScalar(1.18);
@@ -371,17 +363,18 @@ export class Blueprint {
         outlet.position.set(0,2,5);outlet.scale.set(4,.5,.65);
       } else if(type!=='wind' && type!=='solar') {
         if(type==='smelter'||type==='assembler'||type==='storage') {
-          const half=type==='assembler'?20:10;
+          const half=type==='assembler'?8*Math.PI:4*Math.PI;
           for(const [x,z] of DIRS) {
             const border=mesh(base,block,this.edge);
             border.position.set(x*half,.1,z*half);
             border.scale.set(x?.26:half*2,.15,z?.26:half*2);
           }
         }
-        for(const [x,z] of DIRS) for(const lane of type==='storage'?[-.45,.45]:type==='smelter'?[0]:[-1,0,1]) {
+        for(const [x,z] of DIRS) for(const lane of [-1,0,1]) {
           const slot=mesh(base,block,this.edge);
-          const w=type==='smelter'||type==='storage'?8:type==='assembler'?17:10;
-          slot.position.set(w*x+9*lane*z,1,-w*z+9*lane*x);
+          const w=type==='smelter'||type==='storage'?9.5:type==='assembler'?21.7:10;
+          const step=type==='assembler'?4*Math.PI:tripleFace(type)?2*Math.PI:9;
+          slot.position.set(w*x+step*lane*z,2,-w*z+step*lane*x);
           slot.scale.set(x?1:3,1,z?1:3);
         }
       }

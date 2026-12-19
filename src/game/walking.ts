@@ -3,9 +3,9 @@ import {MAP_H} from './data';
 import {offset,wrap,type Point} from './layout';
 import type {GameState,Tile} from './types';
 
-const foot = .29;
+const foot = .23;
 const halfWidth = (t:Tile) => t.type==='miner' ? .46 :
-  t.size===4 ? 1.73 : t.wide ? (t.type==='storage'||t.type==='smelter' ? .81 : .99) : .42;
+  t.size===4 ? 1.67 : t.wide ? (t.type==='storage'||t.type==='smelter' ? .74 : .99) : .42;
 
 // Resolve a circular foot against the nearby bases. The picking area includes
 // empty grid edges and is intentionally independent of this test.

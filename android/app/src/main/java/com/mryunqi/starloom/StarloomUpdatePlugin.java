@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 @CapacitorPlugin(name="StarloomUpdate")
 public class StarloomUpdatePlugin extends Plugin {
-    private static final String APK = "https://lvyunqi.github.io/Starloom/starloom.apk";
+    private static final String APK = "https://starloom.mryunqi.com/starloom.apk";
     private final AtomicBoolean busy = new AtomicBoolean();
     private volatile boolean cancelled;
     private volatile File verified;

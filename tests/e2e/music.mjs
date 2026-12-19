@@ -17,7 +17,7 @@ try {
   const errors = [], downloads = [];
   page.on('pageerror', e => { console.error(e); errors.push(e.message); });
   page.on('console', m => { if (m.type()==='error') errors.push(m.text()); });
-  page.on('request', r => { if (r.url().endsWith('.ogg')) downloads.push(r.url().split('/').pop()); });
+  page.on('request', r => { if (r.url().endsWith('.ogg') && !r.url().includes('/patrol-')) downloads.push(r.url().split('/').pop()); });
   // Observe the browser's real decoder, transport and output, without replacing playback.
   await page.addInitScript(() => {
     window.media = [];

@@ -1,3 +1,5 @@
+import {DOOR_RUN,normalRun,type BeltRun} from './tracks';
+export {DOOR_RUN,normalRun,track,doorTrack,junction} from './tracks';
 import {isTower,room,supplies,specs,bayFor,type Supply} from './freight';
 import {gridNeighbor} from './rings';
 import { address,beltOwner,wrap,socket,STORAGE_SLOTS,storageBeltCell,offset,storageLevel,socketAt,STOREY_HEIGHT,BELT_HEIGHT } from './layout';
@@ -129,11 +131,12 @@ export function lane(b: BeltTile, dir: number) {
 export function portBudget(t: Tile) {
   if (t.type === 'well'||t.type === 'pump'||t.type === 'miner') return { inputs: 0, outputs: 1 };
   if(isTower(t))return {inputs:7,outputs:5};
-  if (t.type === 'storage') return { inputs: 8*(1+(t.stacked??0)), outputs: 8*(1+(t.stacked??0)) };
+  if (t.type === 'storage') return { inputs: 12*(1+(t.stacked??0)), outputs: 12*(1+(t.stacked??0)) };
   if (t.type==='launchpad')return {inputs:2,outputs:0};
   if (t.type === 'ejector') return { inputs: 1, outputs: 0 };
   if(t.type==='thermal'||t.type==='nuclear'||t.type==='fusionPlant')return {inputs:3,outputs:3};
   if(t.type==='tank')return {inputs:4,outputs:4};
+  if(t.wide && (t.type==='smelter'||t.type==='assembler')) return {inputs:12,outputs:12};
   const r = 'recipe' in t && t.recipe && RECIPES[t.recipe];
   if (!r) return { inputs: 0, outputs: 0 };
   if(!('recipe' in t)||!t.recipe)return {inputs:0,outputs:0};
@@ -143,7 +146,7 @@ export function portBudget(t: Tile) {
 
 function directDock(b:Pick<BeltTile,"level"|"rise"|"dir"|"feed"|"elevated">,side:number,level:number) {
   if(b.elevated) return;
-  if((b.level??0)===level && (b.dir===side || (b.feed===side && b.dir%2!==side%2))) return 'out';
+  if((b.level??0)===level && (b.feed??b.dir)===side && b.dir!==(side+2)%4) return 'out';
   if((b.rise??b.level??0)===level && b.dir===(side+2)%4) return 'in';
 }
 
@@ -186,7 +189,7 @@ export function sorterError(s:GameState,from:string,to:string,fromStorey=0,toSto
   const pb=toPort?socketAt(b,toPort.side,toPort.slot):socket(b,a);
   const dx=offset(pa.x,pb.x)/Math.min(a.pitch??1,b.pitch??1),dy=pa.y-pb.y;
   const dz=Math.abs(sorterHeight(a,fromStorey)-sorterHeight(b,toStorey));
-  if(dx*dx+dy*dy>4 || dz>STOREY_HEIGHT+1e-6) return '分拣距离最多两格、跨一层';
+  if(dx*dx+dy*dy>4.00001 || dz>STOREY_HEIGHT+1e-6) return '分拣距离最多两格、跨一层';
   for(const [t,key,p,storey] of [[a,from,pa,fromStorey],[b,to,pb,toStorey]] as const) {
     if(!t.wide) continue;
     if(t.type==='storage') {
@@ -245,8 +248,6 @@ export function detachSorter(s:GameState,index:number) {
 }
 
 export interface Link { sorter?:Sorter; source: Tile; target: Tile; entry: Direction; sourceStorey?:number; targetStorey?:number }
-interface Door {side:number; shift:number; short:boolean; height:number}
-interface BeltRun {start:number;length:number;input?:Door;output?:Door}
 interface Network {
   placed: number; removed: number;
   incoming: Map<Tile, Link[]>; outgoing: Map<Tile, Link[]>;
@@ -271,10 +272,10 @@ export function connections(s: GameState): Network {
       const range:BeltRun=ranges.get(belt)??{start:0,length:1};
       const dx=offset(box.x,belt.x)/(box.pitch??1),dy=belt.y-box.y;
       const side=source.type==='storage'?(link.entry+2)%4:link.entry;
-      const slot=(side%2?dy:dx)<0?0:1;
+      const lane=side%2?dy:dx;
       const short=Math.max(Math.abs(dx),Math.abs(dy))===1;
       const floor=source.type==='storage'?link.sourceStorey:link.targetStorey;
-      const door={side,shift:(slot-.5)*.8-(side%2?dy:dx),short,height:(floor??0)*STOREY_HEIGHT};
+      const door={side,shift:-lane*.5,short,height:(floor??0)*STOREY_HEIGHT};
       const extra=short?DOOR_RUN-1:DOOR_RUN;
       if(source.type==='storage') {
         range.input=door;
@@ -328,40 +329,21 @@ export function connections(s: GameState): Network {
   return network;
 }
 
-// From the grid edge to just inside the door. Short docks omit one cell.
-export const DOOR_RUN=.85;
-export const normalRun:BeltRun={start:0,length:1};
 export function beltRun(s:GameState,b:BeltTile) {
   return connections(s).ranges.get(b)??normalRun;
-}
-
-// Deck and cargo use the same centreline. Blend sideways only on the
-// approach to the door, leaving turns and side feeds on their original grid.
-export function doorTrack(b:BeltTile,from:Direction,p:number,run:BeltRun) {
-  const input=p<.5,door=input?run.input:run.output;
-  const base=junction(b,from,p);
-  if(!door || input && (door.side+2)%4!==from) return base;
-  const distance=input?1-p:p;
-  const begin=door.short ? .5 : 1;
-  const span=door.short ? DOOR_RUN-.5 : DOOR_RUN;
-  const u=Math.min(1,Math.max(0,(distance-begin)/span));
-  const shift=door.shift*u*u*(3-2*u);
-  const slope=door.shift*6*u*(1-u)/span*(input?-1:1);
-  if(door.side%2) {base.y+=shift;base.dy+=slope;}
-  else {base.x+=shift*(b.pitch??1);base.dx+=slope;}
-  const length=Math.hypot(base.dx,base.dy);
-  base.dx/=length;base.dy/=length;
-  return base;
 }
 
 // A machine without a direct connector leaves the last half-cell clear for the sorter.
 export function endsAtMachine(s:GameState,b:BeltTile,side:number) {
   if(b.level || b.rise || b.elevated) return false;
+  const links=connections(s);
+  // A direct door extension must never be clipped by a neighbouring casing.
+  if(side===b.dir ? links.ranges.get(b)?.output :
+     links.incoming.get(b)?.some(l=>!l.sorter && l.entry===side)) return false;
   const [dx,dy]=DIRS[side];
   const t=beltOwner(s,{x:wrap(b.x+dx*(b.pitch??1)),y:b.y+dy},b);
   if(!t || t.type==='belt') return false;
-  const net=connections(s);
-  const direct=side===b.dir?net.outgoing.get(b):net.incoming.get(b);
+  const direct=side===b.dir?links.outgoing.get(b):links.incoming.get(b);
   return !direct?.some(l=>!l.sorter && (l.source===t || l.target===t));
 }
 
@@ -380,23 +362,4 @@ export function beltStart(s:GameState,p:{x:number;y:number;level?:number}) {
   if(inputs.length!==1 || inputs[0]!== (b.dir+2)%4 || prev?.type!=='belt' ||
     !paths(prev).some(t=>t.dir===b.dir && downstream(t,cell)===b)) return;
   return {b,source:null,dir:b.dir};
-}
-
-export function junction(b:BeltTile,from:Direction,p:number) {
-  const [ax,ay]=DIRS[from], [bx,by]=DIRS[b.dir];
-  const t=p-0.5;
-  return {x:b.x+(b.pitch??1)*(t<0 ? -ax*t : bx*t),y:b.y+(t<0 ? -ay*t : by*t),dx:t<0?-ax:bx,dy:t<0?-ay:by};
-}
-
-// Grid-space path between shared edge midpoints. Quarter turns meet the straight sections tangentially.
-export function track(b: BeltTile, from: Direction, p: number) {
-  const [ax, ay] = DIRS[from], [bx, by] = DIRS[b.dir];
-  if(p<0 || p>1) return junction(b,from,p);
-  const straight = (from + 2) % 4 === b.dir;
-  const angle = p * Math.PI / 2;
-  const u = straight ? 1 - p : 1 - Math.sin(angle);
-  const v = straight ? p : 1 - Math.cos(angle);
-  const dx = straight ? bx : -ax * Math.cos(angle) + bx * Math.sin(angle);
-  const dy = straight ? by : -ay * Math.cos(angle) + by * Math.sin(angle);
-  return { x: b.x + (b.pitch??1)*(ax * u + bx * v) / 2, y: b.y + (ay * u + by * v) / 2, dx, dy };
 }

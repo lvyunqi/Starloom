@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const assets=['public/textures/planet_albedo.png','public/textures/clouds.png'];
-const site='https://lvyunqi.github.io/Starloom/';
+const site='https://starloom.mryunqi.com/';
 const catalogPath='resources/catalog.json';
 
 export function encode(catalog,images) {

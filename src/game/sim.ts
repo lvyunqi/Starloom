@@ -30,6 +30,8 @@ import {onShore} from './coast';
 import { validGeology } from './deposits';
 import { harvest, extract } from './mining';
 import { detachSorter, accepts, acceptsAt, connections, invalidateLinks, lane } from './logistics.js';
+import { coversDeposit } from './clearance';
+import { span } from './layout';
 import { beltRun,downstream,paths,remainingLanes,sorterTile } from './logistics';
 import { BAG,bag,bins,canReturn,fits,receiving,work } from './inventory';
 import { machineStatus, record, startWindow } from './production.js';
@@ -336,6 +338,7 @@ export function canPlace(state: GameState, type: BuildingId, x: number, y: numbe
   if (!inBounds(x, y)) return { ok: false, reason: '超出星球边界' };
   if(x%pitch(y,state.geology?.rings)) return {ok:false,reason:'未对齐当前纬圈'};
   if (state.tiles[key(x, y)]) return { ok: false, reason: '这里已经有建筑了' };
+  if(state.gridWidth && coversDeposit(getMap(state),type,x,y,span(type))) return {ok:false,reason:'矿点占用'};
   const available = unlocked(state);
   if (!available.buildings.has(type)) return { ok: false, reason: `尚未解锁：${building.name}` };
   if(type==='pump' && !onShore(getMap(state),x,y,facing)) return {ok:false,reason:'机身放在岸上，旋转使背面吸水管朝水'};
@@ -1124,7 +1127,7 @@ export function loadFromJSON(text: string): LoadResult {
     }
     const tile=state.tiles[tileKey];
     const step=pitch(tile.y,state.geology?.rings);
-    if(tile.x%step) return {ok:false,reason:'存档建筑未对齐纬圈'};
+    if(state.gridWidth!==320 && tile.x%step) return {ok:false,reason:'存档建筑未对齐纬圈'};
     const layers=tile.type==='belt'?[tile,...tile.bridge?[tile.bridge]:[],...Array.isArray(tile.decks)?tile.decks:[]]:[tile];
     for(const layer of layers) {
       if(!isRecord(layer)) return {ok:false,reason:'存档建筑数据无效'};

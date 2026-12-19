@@ -1,7 +1,9 @@
 import {isTower,busy} from './freight';
 import {pitch} from './rings';
 import {onShore} from './coast';
-import {address,blocked,wrap} from './layout';
+import {getMap} from './sim';
+import {coversDeposit} from './clearance';
+import {address,blocked,wrap,span} from './layout';
 import {canReturn} from './inventory';
 import {harvest} from './mining';
 import {invalidateLinks,paths,remainingLanes,sorterTile} from './logistics';
@@ -30,6 +32,7 @@ export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=fal
     const p={x:wrap(t.x+dx),y:t.y+dy};
     const step=pitch(p.y,s.geology?.rings);
     if(p.x%step || (parts.length>1 && step!==(t.pitch??1))) return '选区与目标纬圈格距不符';
+    if(s.gridWidth && coversDeposit(getMap(s),t.type,p.x,p.y,span(t.type))) return '矿点占用';
     const dest=grid.tiles[address(p)];
     const stack=dest?.type==='belt' && t.type==='belt' && !dest.bridge && !t.bridge;
     if(!stack && blocked(grid,p,t.size??(t.wide?t.type==='smelter'?2:3:1),t.type,t.type==='belt'?t:undefined)) return '占地冲突';

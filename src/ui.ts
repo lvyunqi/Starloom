@@ -597,7 +597,7 @@ export class UI {
       };
       const known=new Set(Object.values(groups).flatMap(g=>g.ids));
       groups.logistics.ids.push(...tools.filter(id=>!known.has(id)));
-      const tabs='<div class="bb-categories">'+[...Object.entries(groups).map(([id,g])=>[id,g.name] as const),['all','全部']].map(([id,name])=>
+      const tabs='<div class="bb-categories"><button class="select-area" data-action="box-select"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 2H2v5m11-5h5v5M2 13v5h5m11-5v5h-5"/><path d="M6 6h8v8H6z" stroke-dasharray="2 2"/></svg>框选</button>'+[...Object.entries(groups).map(([id,g])=>[id,g.name] as const),['all','全部']].map(([id,name])=>
         '<button class="bb-cat" data-action="build-category" data-id="'+id+'">'+name+'</button>').join('')+'</div>';
       const scroll=Object.entries(groups).map(([key,g])=>'<div class="bb-group" data-group="'+key+'"><span class="bb-group-name">'+g.name+'</span><div class="bb-scroll">'+g.ids.map(id=>
         '<button class="bb" data-action="'+(id==='sorter'?'sorter':'build-button')+'" data-id="'+id+'" title="'+equipment[id].name+'"><span class="bb-ic">'+glyph(id)+'<i class="bb-count"></i></span><span class="bb-nm">'+equipment[id].short+'</span></button>'
@@ -973,13 +973,13 @@ export class UI {
   private musicControl(compact = false) {
     const {silent, volume, title} = this.music;
     return `<div class="music-control">
-      <button data-action="music-toggle" aria-pressed="${!silent}" aria-label="背景音乐">
+      <button data-action="music-toggle" aria-pressed="${!silent}" aria-label="音乐与音效">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="sound-on" d="M16 8q4 4 0 8m3-11q7 7 0 14"/><path class="sound-off" d="m16 10 5 5m0-5-5 5"/>
-        </svg>${compact ? '' : '音乐'}
+        </svg>${compact ? '' : '声音'}
       </button>
       ${compact ? '' : `<span>${title}</span>
-        <input id="music-volume" aria-label="音乐音量" type="range" min="0" max="100" value="${volume}">
+        <input id="music-volume" aria-label="游戏音量" type="range" min="0" max="100" value="${volume}">
         <output for="music-volume">${silent ? '静音' : volume + '%'}</output>`}
     </div>`;
   }
@@ -1039,7 +1039,7 @@ export class UI {
       '<p><b>背包与仓储</b><br>背包 F · 40 格　　储存箱 24 格 / 层<br>整组转移　拖放　　拆分　长按物品 → 调整数目</p>' +
       '<p><b>运输</b><br>行星内　运输机　　行星间　货运火箭<br>跨星系　星际物流塔 + 曲率芯</p>' +
       '<p><b>星茧工程</b><br>首层　太阳帆 ×100<br>外层　火箭 ×40 · 集光板 ×240</p>' +
-      '<p><b>背景音乐</b><br>在菜单里调整音量或静音。音乐会随建造、航行和发射自动变化。<br>钢琴采样　Alexander Holm · Salamander Grand Piano V2（CC BY 3.0）<br>管弦乐采样　Versilian Studios · VSCO 2 CE（CC0）<br>采样均经过调音、剪辑和混音。<a href="./music-credits.txt" target="_blank" rel="noopener">采样来源与许可</a></p>' +
+      '<p><b>音乐与音效</b><br>菜单音量同时控制音乐和机甲脚步声。音乐会随建造、航行和发射自动变化。<br>钢琴采样　Alexander Holm · Salamander Grand Piano V2（CC BY 3.0）<br>管弦乐采样　Versilian Studios · VSCO 2 CE（CC0）<br>采样均经过调音、剪辑和混音。<a href="./music-credits.txt" target="_blank" rel="noopener">采样来源与许可</a></p>' +
       '</div></div>';
   }
 

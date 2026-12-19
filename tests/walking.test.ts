@@ -19,7 +19,7 @@ it('walks through the one-square gap at both edges and across the longitude boun
 it('slides with the smaller input component and cannot walk through the base',()=>{
   const p=slide(corridor(),{x:5,y:71.1},{x:5.6,y:68});
   expect(p.x).toBeCloseTo(5.6);
-  expect(p.y).toBeCloseTo(71.1);
+  expect(p.y).toBeCloseTo(70.97);
 });
 it('finds free ground after building or moving a row at the player',()=>{
   const s=corridor();
@@ -38,6 +38,7 @@ it('can build in either order at a furnace edge and requires a sorter',()=>{
     expect(connections(s).outgoing.has(s.tiles['7,70'])).toBe(false);
     expect(installSorter(s,'7,70','8,70').ok).toBe(true);
     buildLine(s,{...belt,origin:{x:6,y:71}});
-    expect(sorterError(s,'8,70','6,71')).toBe('接口已占用');
+    expect(sorterError(s,'8,70','6,71')).toBe('');
+    expect(sorterError(s,'8,70','6,71',0,0,{side:3,slot:0})).toBe('接口已占用');
   }
 });

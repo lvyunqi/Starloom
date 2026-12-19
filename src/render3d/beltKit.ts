@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { tilePoint } from '../geo/sphere';
 import { MAP_W, DIRS } from '../game/data';
-import { beltRun,doorTrack,endsAtMachine, junction, entries, track, connections } from '../game/logistics';
+import {lanePoint} from '../game/tracks';
+import { beltRun,doorTrack,endsAtMachine, junction, entries, connections } from '../game/logistics';
 import type { GameState, BeltTile } from '../game/types';
 import { BELT_HEIGHT } from '../game/layout';
 import { TILE_ALT } from './geoKit';
@@ -88,10 +89,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     const run=beltRun(state,b);
     const inputs=entries(state,b);
     const lo=run.input?.short?run.start:0, hi=run.output?.short?run.start+run.length:1;
-    const sample=(from:typeof b.dir,p:number,straight=false)=>{
-      if(p<0 || p>1 || (p<.5?run.input:run.output)?.short) return doorTrack(b,from,p,run);
-      return straight?junction(b,from,p):track(b,from,p);
-    };
+    const sample=(from:typeof b.dir,p:number,straight=false)=>lanePoint(b,from,p,run,straight);
     const stop=endsAtMachine(state,b,b.dir);
     if(inputs.length>1 && !stop && !run.input?.short && !run.output?.short) {
       hub(b,[...inputs,b.dir].sort((a,b)=>a-b));

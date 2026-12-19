@@ -148,8 +148,8 @@ describe('powered flight',()=>{
   });
 
   it('decreases gravity with squared radius and slows down before landing',()=>{
-    expect(gravity(640)).toBeCloseTo(gravity(0)/4,10);
-    expect(escapeSpeed(640)).toBeCloseTo(escapeSpeed(0)/Math.SQRT2,10);
+    expect(gravity(768)).toBeCloseTo(gravity(0)/4,10);
+    expect(escapeSpeed(768)).toBeCloseTo(escapeSpeed(0)/Math.SQRT2,10);
     expect(descentSpeed(10,0,28,.1)).toBeLessThan(descentSpeed(600,0,28,.1));
     expect(descentSpeed(10,0,28,.1,true)).toBeCloseTo(-gravity(10)*.1,9);
     expect(descentSpeed(.5,-25,28,.1)).toBeGreaterThan(-6);

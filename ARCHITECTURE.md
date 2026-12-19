@@ -1,4 +1,4 @@
-# 星茧 Starloom · 架构说明（1.32）
+# 星茧 Starloom · 架构说明（1.33）
 
 > 玩法灵感来自《戴森球计划》，非官方项目。代码主要由 AI 生成，仅供学习参考。
 
@@ -6,7 +6,7 @@
 
 一套 TypeScript 源码，两个发布外壳：
 
-- **Web**：Vite 构建的 PWA，部署在 GitHub Pages（`https://lvyunqi.github.io/Starloom/`），可安装、可离线。
+- **Web**：Vite 构建的 PWA，部署在 GitHub Pages 自定义域名（`https://starloom.mryunqi.com/`），可安装、可离线。
 - **Android**：同一份 `dist/web` 由 Capacitor 6 包进原生 WebView，由 GitHub Actions 构建、签名并发布。
 
 3D 世界是一颗真实的球体；模拟层仍跑在逻辑经纬网格上，与渲染解耦。`src/game/` 和 `src/geo/` 不引入 Three.js，也不碰 DOM，可以在 Node 里直接测试；`src/render3d/` 只读游戏状态并绘制。
@@ -28,8 +28,8 @@
 
 ### 2.1 球面网格
 
-- 球心在原点，Y 轴朝北极，半径 `SPHERE_RADIUS = 640`。
-- 逻辑地图固定 `MAP_W = 320`、`MAP_H = 160`，覆盖整颗星球（`LAT_SPAN_DEG = 180`），每格约 1.125° × 1.125°。
+- 球心在原点，Y 轴朝北极，半径 `SPHERE_RADIUS = 768`。
+- 逻辑地图固定 `MAP_W = 384`、`MAP_H = 192`，覆盖整颗星球（`LAT_SPAN_DEG = 180`），每格约 0.9375° × 0.9375°。
 - 经度方向首尾相接，`x = 319` 与 `x = 0` 相邻；`DIRS` 依次为北、东、南、西。
 - 两极使用分段收束的环形网格（`src/game/rings.ts`）：越靠极点，每圈可用列越少，`pitch(y)` 按行返回列距，最靠近极点处为 64（每 64 列取一列），向赤道逐级降到 1。南北各最多 38 圈（`polarRows`），旧存档通过 `initRings` 保留已占用的行。
 - 建筑占格不由网格环绕偏移计算，统一走 `src/game/layout.ts`：`owner`、`overlaps`、`blocked`、`footprint`、`snapColumn`。
@@ -37,7 +37,7 @@
 ### 2.2 几何与拾取
 
 - `src/geo/sphere.ts` 是纯函数：`tileDir` 把 (x, y) 转成单位方向；`tileBasis` 给出 `up/east/south/north` 局地坐标；`tileQuat` 生成格子的朝向四元数；`tilePoint` 带高度偏移。
-- 拾取不做逐格 raycast：相机射线与半径 640 的球面解析求交（`raySpherePick`），再转回经纬度格。
+- 拾取不做逐格 raycast：相机射线与半径 768 的球面解析求交（`raySpherePick`），再转回经纬度格。
 - 渲染层把 x 镜像（`stage.ts` 的 `SX`），让「东」显示在屏幕右侧；数学函数本身不镜像。
 
 ## 3. 模拟层 `src/game/`
@@ -62,9 +62,12 @@
 ### 3.1 关键常量（1.24）
 
 - 物品 81 种、自动配方 75 条、建筑 22 种、科技 48 项、随身配方 12 条；工业配方分属化工、精密、聚变、曲率、轨道五个阶段，并受 I / II / III 级设备限制。
-- 地图 320×160；星茧目标 `SAIL_GOAL = 100` 枚太阳帆，外层 40 枚火箭、每枚 6 块集光板（共 240 块）。
+- 地图 384×192；星茧目标 `SAIL_GOAL = 100` 枚太阳帆，外层 40 枚火箭、每枚 6 块集光板（共 240 块）。
 - 传送带 1.5 格/秒，格内最小间距 0.28 格；机器输入缓冲 24、输出缓冲 16；弹射器容量 40。
-- 小型储存箱每层四面各两个独立接口。分拣器按端点记录层号、朝向和通道。箱体每层高 10.3，带层间隔 6，按最近带层接驳，门前短段平滑过渡到箱口。原中心线保留为 2 号通道。采集口与箱体紧邻时，地面带可共用门前交点。熔炉仍需分拣器。
+- 小型储存箱每层四面各三个独立接口。分拣器按端点记录层号、朝向和通道。箱体每层高 10.3，带层间隔 6，按最近带层接驳，门前短段平滑过渡到箱口。原中心线保留为 2 号通道。采集口与箱体紧邻时，地面带可共用门前交点。熔炉与 4×4 装配站各有十二个分拣器接口。
+- `game/beltRouting.ts` 在靠近目标口时按网格交点搜索，先比较步数，再比较转向次数。远处手绘路径和坡道保留。`game/tracks.ts` 为带面、货物和拾取提供同一条曲线。
+- `game/clearance.ts` 负责矿点占地，采油井可压原油点。`game/worldUpgrade.ts` 迁移旧网格和矿量索引。新矿区留出一列或一排空地，已有 1.32 矿区沿用旧分布。
+- `render3d/parts.ts` 提供几何基元，`factoryModels.ts` 组装金属仓、装配站和三联接口。`cargo.ts` 复用背包图标生成一张图集，批量绘制成品顶标、原矿和配方投影。
 - 底层满后向上溢出，有独立出口的上层优先保留给该层出料。背包 40 格，每格 100 件，储存箱每层 24 格，最多 8 层。
 - `flight.ts` 计算三轴速度、基础功耗与推进附加功耗。`orbit.ts` 计算反平方引力、逃逸速度和同步圆轨道。`stage.ts` 处理起降辅助、自动入轨和主动加速脱离，`main.ts` 每帧按飞行功率扣除能量。
 - 飞行四档的巡航 / 加速上限依次为 22 / 28、24 / 34、32 / 56、46 / 84 m/s，储能依次为 120、150、200、280 MJ。步行速度 19 m/s，可研究到 28 m/s。
@@ -106,6 +109,8 @@
 
 `src/music/score.ts` 读取当前视图、飞行高度、自动入库增量和发射事件。短暂查看星图不会切歌，首层完成后多余的太阳帆也不会再触发庆典。切换存档会重置事件计时。
 
+`src/music/footsteps.ts` 复用音频上下文及总音量。巡行音效为 14 段等长切片，PWA 预缓存，首次交互后解码。腿部相位过零时左右交替落脚，音效提前播放机械预响。切后台、读档、离地与进入面板会取消待播脚步。构建后运行 `node tests/e2e/footsteps.mjs` 检查真实解码与行走、停步、静音、飞行。
+
 `src/music/player.ts` 在首次交互时创建两个可复用的音频通道，以 Web Audio 控制增益。新曲播放成功后，在旧曲的小节边界开始交叉渐变。音频文件由 Vite 生成带哈希的地址，PWA 按需缓存。音量与静音保存在 `starloom.settings`，独立于世界存档。构建后运行 `node tests/e2e/music.mjs` 可检查实际解码、换曲、前后台和离线播放。
 
 ## 6. 存档与平台
@@ -137,7 +142,7 @@
 | `npm run cap:sync` | 构建网页并同步到 Android 工程 |
 | `npm run android:apk` | 本地尝试打包 debug APK（本机需 JDK 21 与 Android SDK） |
 
-版本号维护在两处：`release-notes.txt` 与 `android/app/build.gradle` 的 `versionName`（当前 1.32）；`versionCode` 由工作流用 `GITHUB_RUN_NUMBER` 注入。
+版本号维护在两处：`release-notes.txt` 与 `android/app/build.gradle` 的 `versionName`（当前 1.33）；`versionCode` 由工作流用 `GITHUB_RUN_NUMBER` 注入。
 
 ### 7.1 GitHub Actions
 

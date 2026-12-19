@@ -83,3 +83,7 @@
  #ui .lab-tree .sheet-head h2 {font-size:16px}
 }
 @media(prefers-reduced-motion:reduce) {#ui .bb-drawer {animation:none}}
+
+#ui .select-area {display:flex;align-items:center;gap:4px;padding:0 9px;color:#99e1eb;background:#153044;border:1px solid #396070;font-size:12px;cursor:pointer}
+#ui .select-area:active {background:#245b68}
+@media(max-width:400px){#ui .bb-cat{min-width:36px;padding:0 5px}}

@@ -2,7 +2,8 @@ import {pitch,gridNeighbor} from './rings';
 import { blocked,overlaps,span,address,radius,MAX_BELT_LEVEL,hasDockLevel,storageBeltCell,STORAGE_SLOTS } from './layout';
 import { reservedDocks, beltStart, installSorter, invalidateLinks } from './logistics';
 import { BUILDINGS, ITEMS, RECIPES } from './data';
-import { canPlace, neighbor, place, unlocked } from './sim';
+import { coversDeposit } from './clearance';
+import { canPlace, getMap, neighbor, place, unlocked } from './sim';
 import type { BuildingId, Direction, GameState, ItemId, RecipeId } from './types';
 
 export type BuildMode = 'precise' | 'batch';
@@ -33,10 +34,11 @@ export function preview(s: GameState, plan: Plan) {
     const t = cells[i];
     if(t.x%pitch(t.y,s.geology?.rings)) reason='未对齐当前纬圈';
     if(type==='belt') {
+      if(s.gridWidth && coversDeposit(getMap(s),type,t.x,t.y,1)) reason='矿点占用 · '+address(t);
       if(reserved?.(t)) reason='接口已有分拣器';
-      if(i && s.geology?.rings) {
-        const prev=cells[i-1],next=gridNeighbor(prev.x,prev.y,prev.dir,s.geology.rings);
-        if(!next||next.x!==t.x||next.y!==t.y) reason='传送带未接上纬圈';
+      if(i) {
+        const prev=cells[i-1],next=gridNeighbor(prev.x,prev.y,prev.dir,s.geology?.rings);
+        if(!reason && (!next||next.x!==t.x||next.y!==t.y)) reason='传送带未接上纬圈';
       }
       const level=t.level??0,exit=t.rise??level,prev=cells[i-1];
       if(![level,exit].every(h=>Number.isInteger(h)&&h>=0&&h<=MAX_BELT_LEVEL)||Math.abs(exit-level)>1 ||

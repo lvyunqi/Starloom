@@ -27,7 +27,7 @@ try {
   });
   await p.waitForTimeout(500);
   const center={x:25,y:70};
-  const begin=await pos(21,70), mid=await pos(25,70), last=await pos(29,70);
+  const begin=await pos(23,70), mid=await pos(25,70), last=await pos(27,70);
   console.log('Projected',center,begin,mid,last);
   await p.mouse.move(begin.px,begin.py);
   await p.mouse.down();
@@ -37,9 +37,9 @@ try {
   assert.equal(await p.evaluate(()=>window.__starloom.ui.info.pathCount),3);
   const shift=await pos(26,70);
   await p.mouse.move(mid.px,mid.py); await p.mouse.down(); await p.mouse.move(shift.px,shift.py); await p.mouse.up();
-  assert.equal(await p.evaluate(()=>window.__starloom.ui.info.anchor.x),22);
+  assert.equal(await p.evaluate(()=>window.__starloom.ui.info.anchor.x),24);
   await p.mouse.down(); await p.mouse.move(mid.px,mid.py); await p.mouse.up();
-  assert.equal(await p.evaluate(()=>window.__starloom.ui.info.anchor.x),21);
+  assert.equal(await p.evaluate(()=>window.__starloom.ui.info.anchor.x),23);
   await tap('dir-button','2');
   await p.touchscreen.tap(mid.px,mid.py);
   assert.equal(await p.evaluate(()=>window.__starloom.ui.info.focus),1);
@@ -60,8 +60,9 @@ try {
   assert.equal(await p.evaluate(()=>window.__starloom.state.stats.placed),3);
   await tap('cancel-build');
   const group=async()=>{
+    await tap('box-select');
     // Placement can push the robot and its camera clear of the new row.
-    const begin=await pos(21,70),last=await pos(29,70);
+    const begin=await pos(23,70),last=await pos(27,70);
     await p.mouse.move(last.px+12,last.py-8);
     await p.mouse.down();
     await p.waitForSelector('#marquee:visible');
@@ -100,14 +101,14 @@ try {
   await tap('confirm-line');
   assert.deepEqual(await p.evaluate(()=>window.__starloom.state.sorters),[{from:'25,72',to:'25,70'}]);
   await p.evaluate(s=>window.__starloom.applyLoaded(s),beforeLink);
-  const select = offset => p.evaluate(([a,i]) => window.__starloom.select((a.x+4*i)%320,a.y),[anchor,offset]);
+  const select = offset => p.evaluate(([a,i]) => window.__starloom.select((a.x+2*i)%384,a.y),[anchor,offset]);
   await select(0);
   await tap('recipe','smelt_copper');
   await tap('copy-recipe');
   await select(1);
   await shot('paste');
   await tap('paste-recipe');
-  assert.equal(await p.evaluate(a=>window.__starloom.state.tiles[((a.x+4)%320)+','+a.y].recipe,anchor),'smelt_copper');
+  assert.equal(await p.evaluate(a=>window.__starloom.state.tiles[((a.x+2)%384)+','+a.y].recipe,anchor),'smelt_copper');
   await tap('close-inspector');
   const saved=await p.evaluate(()=>structuredClone(window.__starloom.state));
   await group();
@@ -121,8 +122,8 @@ try {
     s.tiles['1,1'] = {type:'wind',x:1,y:1};
     s.tiles['1,2'] = {type:'wind',x:1,y:2};
     s.tiles[a.x+','+a.y].outbuf = {copper_ingot:16};
-    s.tiles[((a.x+4)%320)+','+a.y].inbuf = {copper_ore:8};
-    s.tiles[((a.x+4)%320)+','+a.y].progress = 0.99;
+    s.tiles[((a.x+2)%384)+','+a.y].inbuf = {copper_ore:8};
+    s.tiles[((a.x+2)%384)+','+a.y].progress = 0.99;
     for (const [x,y,dir] of [[22,20,2],[22,21,1],[23,21,1],[24,21,1],[25,21,2],[25,22,2]]) {
       s.tiles[x+','+y]={type:'belt',x,y,dir,items:x===22?[{id:'copper_ingot',p:0.2}]:[]};
     }

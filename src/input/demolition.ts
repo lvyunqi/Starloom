@@ -10,6 +10,7 @@ export class Demolition {
   private confirm:HTMLButtonElement;
   private origin={x:0,y:0};
   private seed?:Tile;
+  private dragged=false;
   private previous:Tile[]=[];
   private points:{tile:Tile;px:number;py:number}[]=[];
   active=false;
@@ -32,6 +33,7 @@ export class Demolition {
     this.status();
   }
   start(state:GameState, stage:Stage,x:number,y:number) {
+    this.dragged=false;
     this.previous=this.tiles.slice();
     this.seed=stage.pickObject(state,x,y);
     this.select([]);
@@ -58,6 +60,7 @@ export class Demolition {
   }
   move(x:number,y:number) {
     if(!this.active) return;
+    if(Math.hypot(x-this.origin.x,y-this.origin.y)>7) this.dragged=true;
     const left=Math.min(x,this.origin.x)-5,top=Math.min(y,this.origin.y)-5;
     const width=Math.abs(x-this.origin.x)+10,height=Math.abs(y-this.origin.y)+10;
     Object.assign(this.box.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'});
@@ -74,7 +77,7 @@ export class Demolition {
     this.status();
   }
   private status() {
-    this.label.textContent='已选 '+this.tiles.length+' 格';
+    this.label.textContent=this.tiles.length?'已选 '+this.tiles.length+' 格':'拖动框选';
     this.bar.querySelector<HTMLButtonElement>('[data-action=select-segment]')!.hidden=
       !this.box.hidden || this.tiles.length!==1 || this.tiles[0].type!=='belt';
     this.confirm.disabled=!this.tiles.length || !this.box.hidden;
@@ -90,6 +93,10 @@ export class Demolition {
     this.box.hidden=true;
     this.points=[];
     if(cancel) this.tiles=this.previous;
+    else if(!this.dragged && this.previous.length) {
+      this.tiles=this.previous;
+      this.toggle(this.seed);
+    }
     this.previous=[];this.seed=undefined;
     if(!this.tiles.length) this.close();
     else this.status();

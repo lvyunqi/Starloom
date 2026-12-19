@@ -32,7 +32,7 @@ export class Gestures {
   private painting = false;
   private moveCandidate = false;
   private movingSelection = false;
-  private holding = 0;
+
   private boxing = false;
   private pinchDist = 0;
   private bound: Record<string, (e: any) => void> = {};
@@ -46,7 +46,7 @@ export class Gestures {
     this.bind('pointercancel', (e: PointerEvent) => this.cancel(e));
     this.bind('lostpointercapture', (e: PointerEvent) => this.cancel(e));
     window.addEventListener('blur', () => {
-      clearTimeout(this.holding);
+
       if (this.boxing) this.h.endBox(true);
       if (this.painting) this.h.onPaintEnd(true);
       if (this.movingSelection) this.h.onMoveEnd(true);
@@ -75,15 +75,10 @@ export class Gestures {
         // A held selection belongs to the move gesture, even on a slow frame.
         this.moveCandidate=this.h.isMoveTarget(p.x,p.y);
         if(this.moveCandidate) return;
-        this.holding=window.setTimeout(()=>{
-          if(this.pts.size===1 && this.moved<=7) {
-            this.boxing=this.h.startBox(p.x,p.y);
-            if(this.boxing) this.moveCandidate=false;
-          }
-        },460);
+        this.boxing=this.h.startBox(p.x,p.y);
       }
     } else if (this.pts.size === 2) {
-      clearTimeout(this.holding);
+
       if(this.boxing) { this.h.endBox(true); this.boxing=false; }
       this.moveCandidate=false;
       if(this.movingSelection) {this.movingSelection=false;this.h.onMoveEnd(true);}
@@ -114,7 +109,6 @@ export class Gestures {
     this.last = p;
     if(this.boxing) { this.h.moveBox(p.x,p.y); return; }
     if(this.start) this.moved=Math.max(this.moved,Math.hypot(p.x-this.start.x,p.y-this.start.y));
-    if(this.moved>7) clearTimeout(this.holding);
     this.tryMoveSelection();
     if(this.movingSelection) {this.h.onMove(p.x,p.y);return;}
     if (this.painting) {
@@ -142,7 +136,7 @@ export class Gestures {
   private finish(e: PointerEvent, cancelled: boolean) {
     const p = this.pts.get(e.pointerId);
     if (!p) return;
-    clearTimeout(this.holding);
+
     // A flick can reach pointerup without an intermediate pointermove.
     if(!cancelled && this.pts.size===1 && this.start) {
       const up=this.local(e);

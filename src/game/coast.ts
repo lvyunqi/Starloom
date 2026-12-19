@@ -31,7 +31,7 @@ export function landscape(seed:number,mode:EcologyMode, sites:GeneratedMap['patc
       return lerp(base,field(px*scale,(py+(y<MAP_H/2?256:512))*scale,w),blendPolar);
     };
     const n=noise(16)*.55+noise(32)*.25+noise(64)*.14+noise(128)*.06;
-    const dx=((x-24+480)%320)-160;
+    const dx=((x-24+MAP_W*1.5)%MAP_W)-MAP_W/2;
     const d=Math.hypot(dx,y-67);
     const lake=Math.hypot((dx+14)*.72,(y-77)*1.17);
     const local=Math.min(.13+(n-.5)*.32, (lake-5)*.05+(n-.5)*.2);

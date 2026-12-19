@@ -91,9 +91,9 @@ describe('sphere geometry', () => {
     expectVecClose(midpoint, sphericalLerp(b, a, 0.5));
   });
 
-  it('uses the full-sphere grid: 320 columns x 160 rows with a 180° latitude span', () => {
-    expect(MAP_H).toBe(160);
-    expect(MAP_W).toBe(320);
+  it('uses the full-sphere grid: 384 columns x 192 rows with a 180° latitude span', () => {
+    expect(MAP_H).toBe(192);
+    expect(MAP_W).toBe(384);
     expect(LAT_SPAN_DEG).toBe(180);
     // equirect map: middle row centre sits on the equator, top row centre is near the north pole
     const eq = tileDir(10, MAP_H/2); expect(Math.abs(eq[1])).toBeLessThan(0.035);   // middle row borders the equator

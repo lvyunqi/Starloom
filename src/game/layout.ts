@@ -1,4 +1,5 @@
-import {gridNeighbor,initRings,pitch,snapColumn,type Rings} from './rings';
+import {gridNeighbor,pitch,snapColumn,type Rings} from './rings';
+import {coversDeposit} from './clearance';
 import { DIRS, MAP_H, MAP_W } from './data';
 import type { BuildingId, Direction, GameState, Tile } from './types';
 export type Point={x:number;y:number};
@@ -35,22 +36,31 @@ export function footprint(p:Point,size:number) {
 }
 export function snap(s:GameState,p:Point,type:BuildingId) {
   const size=span(type);
-  if(size===1||!blocked(s,p,size,type)||owner(s,p)) return p;
-  for(const [x,y] of [[1,0],[-1,0],[0,1],[0,-1]]) {
-    const step=pitch(p.y,s.geology?.rings);
-    const q={x:snapColumn(p.x+x*step,p.y+y,s.geology?.rings),y:p.y+y};
-    const gap=Math.floor(size/2)+1;
-    const b=s.tiles[wrap(q.x-gap*x*step)+','+(q.y-gap*y)];
-    if(b?.type==='belt'&&!b.level&&!blocked(s,q,size)) return q;
+  if(size===1 || s.tiles[address(p)]) return p;
+  const rings=s.geology?.rings;
+  const open=(q:Point)=>!blocked(s,q,size,type) && !coversDeposit(s._map,type,q.x,q.y,size);
+  // Keep deliberate valid taps. Correct a blocked tap by one grid point,
+  // preferring a free position aligned with an existing lane or facing row.
+  if(open(p)) return p;
+  let best=p,score=-1;
+  for(const [x,y] of DIRS) {
+    const q={x:snapColumn(p.x+x*pitch(p.y,rings),p.y+y,rings),y:p.y+y};
+    if(!open(q)) continue;
+    let rank=0;
+    for(const [dx,dy] of DIRS) for(let n=Math.floor(size/2);n<=size/2+3;n++) {
+      const t=s.tiles[wrap(q.x+dx*n*pitch(q.y,rings))+','+(q.y+dy*n)];
+      if(t) rank=Math.max(rank,t.type==='belt'?3:t.wide?2:1);
+    }
+    if(rank>score) {score=rank;best=q;}
   }
-  return p;
+  return best;
 }
 
 // A belt follows grid lines. The perimeter of a 2x2 furnace is available.
 export function beltOwner(s:GameState,p:Point,approach?:Point) {
   const t=owner(s,p,approach);
   if(t?.wide && address(t)!==address(p) &&
-     (t.type==='smelter'||t.type==='storage' && isShortDock(s,t,p))) return;
+     (t.type==='smelter'||t.type==='assembler' && onEdge(t,p)||t.type==='storage' && isShortDock(s,t,p))) return;
   return t;
 }
 
@@ -64,6 +74,8 @@ export function blocked(s:GameState,p:Point,size:number,type?:BuildingId,belt?:{
     const t=s.tiles[wrap(snapColumn(p.x,p.y+j,s.geology?.rings)+i*step)+','+(p.y+j)];
     if((i||j) && ((type==='belt' && t?.type==='smelter' && t.wide) ||
       (type==='smelter' && t?.type==='belt'))) continue;
+    if((type==='belt' && t?.type==='assembler' && onEdge(t,p)) ||
+       (type==='assembler' && t?.type==='belt' && onEdge({...p,pitch:pitch(p.y,rings),size},t))) continue;
     if(type==='belt' && t?.type==='storage' && belt && hasDockLevel(t,belt.level??0) && !belt.rise &&
        isShortDock(s,t,p,belt.dir)) continue;
     if(t && overlaps(p,size,t,t.size??(t.wide?(t.type==='assembler'?3:span(t.type)):1),rings)) return true;
@@ -72,7 +84,10 @@ export function blocked(s:GameState,p:Point,size:number,type?:BuildingId,belt?:{
 }
 
 type PortOwner=Point & {wide?:boolean;size?:number;type?:string;pitch?:number};
-export const STORAGE_SLOTS=[0,1] as const;
+function onEdge(t:PortOwner,p:Point) {
+  return Math.max(Math.abs(offset(t.x,p.x))/(t.pitch??1),Math.abs(t.y-p.y))===(t.size??4)/2;
+}
+export const STORAGE_SLOTS=[0,1,2] as const;
 export const MAX_BELT_LEVEL=12;
 // Storage floors are 10.3 world units apart, while belt risers are 6 units tall.
 // A belt can therefore meet each stacked floor without changing the legacy riser scale.
@@ -87,7 +102,7 @@ export function socketAt(a:PortOwner,side:number,slot=0) {
   const step=a.pitch??1;
   const [dx,dy]=DIRS[side];
   const edge=a.type==='storage'?1:a.size===4?2:a.wide?1:0;
-  const transverse=a.type==='storage'?slot-.5:slot;
+  const transverse=a.type==='storage'?slot-1:slot;
   return {
     x:wrap(a.x+step*(dx*edge+Math.abs(dy)*transverse)),
     y:a.y+dy*edge+Math.abs(dx)*transverse,
@@ -95,7 +110,7 @@ export function socketAt(a:PortOwner,side:number,slot=0) {
   };
 }
 
-// Keep the original centre line and add a parallel lane one grid step away.
+// Three parallel lanes share the centre line and the intersections to either side.
 // A facing building on the normal landing cell leaves just the threshold free.
 export function storageBeltCell(a:PortOwner,side:number,slot:number,s:GameState) {
   const rings=s.geology?.rings;
@@ -104,11 +119,15 @@ export function storageBeltCell(a:PortOwner,side:number,slot:number,s:GameState)
   const outer=gridNeighbor(edge.x,edge.y,side,rings);
   if(a.wide && outer) {
     const installed=s.tiles[address(edge)];
-    if(installed?.type==='belt' && !installed.level && !installed.rise && installed.dir%2===side%2) return edge;
+    if(installed?.type==='belt' && [installed,...installed.decks??[]].some(b=>b.rise===undefined && b.dir%2===side%2)) return edge;
     const other=s.tiles[address(outer)];
     if(other?.type==='miner'||other?.type==='well'||other?.type==='pump') {
       if((other.facing??1)===(side+2)%4) return edge;
-    } else if(other?.type==='smelter'||other?.type==='storage') return edge;
+    } else if(other?.type==='smelter'||other?.type==='storage'||other?.type==='assembler') return edge;
+    if(!other) {
+      const facing=owner(s,outer,edge);
+      if(facing && facing!==a && (facing.type==='storage'||facing.type==='assembler'&&!onEdge(facing,outer))) return edge;
+    }
   }
   return outer;
 }
@@ -119,7 +138,7 @@ function isShortDock(s:GameState,a:PortOwner,p:Point,dir?:number) {
     if(dir!==undefined && side%2!==dir%2) continue;
     const [x,y]=DIRS[side];
     const cross=x?dy:dx;
-    if(dx*x+dy*y!==1 || (cross!==-1 && cross!==0)) continue;
+    if(dx*x+dy*y!==1 || (Math.abs(cross)>1)) continue;
     const dock=storageBeltCell(a,side,cross+1,s);
     if(dock && address(dock)===address(p)) return true;
   }
@@ -129,32 +148,41 @@ function isShortDock(s:GameState,a:PortOwner,p:Point,dir?:number) {
 // Choose the face by its normal before resolving the channel, including at the seam.
 export function socket(a:PortOwner,b:Point & {dir?:number}) {
   const dx=offset(a.x,b.x)/(a.pitch??1),dy=b.y-a.y;
-  const corner=a.type==='storage' && Math.abs(dx)===1 && Math.abs(dy)===1 && b.dir!==undefined;
+  const corner=(a.type==='storage'||a.type==='smelter') && Math.abs(dx)===1 && Math.abs(dy)===1 && b.dir!==undefined;
   const east=corner?b.dir!%2===1:Math.abs(dx)>=Math.abs(dy);
   const side=east?(dx>0?1:3):(dy>0?2:0);
   const cross=east?dy:dx;
-  const slot=a.type==='storage'?(cross<0?0:1):
-    a.wide&&a.type!=='smelter'?Math.max(-1,Math.min(1,cross)):0;
+  const slot=a.type==='storage'?Math.min(2,Math.max(0,Math.round(cross)+1)):
+    a.wide?Math.max(-1,Math.min(1,cross)):0;
   return socketAt(a,side,slot);
 }
-export function storagePad(a:PortOwner,side:number,slot:number) {
-  const p=socketAt(a,side,slot),[dx,dy]=DIRS[side];
-  return {x:wrap(a.x+offset(a.x,p.x)*.79+dx*.3*(a.pitch??1)),y:a.y+(p.y-a.y)*.79+dy*.3};
-}
-export function mounting(a:Point & {wide?:boolean;type?:string},b:Point,choice?:{side:number;slot:number}) {
+export const tripleFace=(type?:string)=>type==='storage'||type==='smelter'||type==='assembler';
+export function mounting(a:PortOwner,b:Point,choice?:{side:number;slot:number}) {
   const p=choice?socketAt(a,choice.side,choice.slot):socket(a,b);
-  if(!a.wide) return p;
-  const w=(a.type==='smelter'||a.type==='storage')?.79:1;
-  return {x:wrap(a.x+offset(a.x,p.x)*w),y:a.y+(p.y-a.y)*w};
+  if(!a.wide || !tripleFace(a.type)) return p;
+  const [dx,dy]=DIRS[p.side];
+  const reach=a.type==='assembler'?1.72:.74;
+  const lane=a.type==='assembler'?p.slot:(p.slot-Number(a.type==='storage'))*.5;
+  return {x:wrap(a.x+(a.pitch??1)*(dx*reach+Math.abs(dy)*lane)),y:a.y+dy*reach+Math.abs(dx)*lane};
+}
+export function portPad(a:PortOwner,side:number,slot:number) {
+  const p=mounting(a,a,{side,slot}),[dx,dy]=DIRS[side];
+  const lip=a.wide?(tripleFace(a.type)?.09:.18):.56;
+  return {x:wrap(p.x+dx*lip*(a.pitch??1)),y:p.y+dy*lip};
 }
 export function portName(a:Point & {wide?:boolean;type?:string},b:Point) {
   const p=socket(a,b);
-  return ['北','东','南','西'][p.side]+(a.type==='storage'?String(p.slot+1):a.wide&&a.type!=='smelter'?String(p.slot+2):'')+'口';
+  return ['北','东','南','西'][p.side]+(a.type==='storage'?String(p.slot+1):a.wide?String(p.slot+2):'')+'口';
 }
 
 export function beltLanding(s:GameState,t:Tile,p:ReturnType<typeof socket>) {
   if(t.type==='storage') return storageBeltCell(t,p.side,p.slot,s);
   if(t.type==='smelter' && t.wide) return {x:p.x,y:p.y};
+  if(t.type==='assembler' && t.wide) {
+    const next=gridNeighbor(p.x,p.y,p.side,s.geology?.rings);
+    const other=next && owner(s,next,p);
+    if(other && other!==t && other.type!=='belt') return {x:p.x,y:p.y};
+  }
   return gridNeighbor(p.x,p.y,p.side,s.geology?.rings);
 }
 
@@ -182,33 +210,4 @@ export function beltOrigin(s:GameState,cell:Point) {
   return sorter??storage;
 }
 
-// Move the original landing region to temperate latitudes once, retaining compact legacy buildings.
-export const LAT_SHIFT=48;
-export function expandWorld(s:GameState,view?:{bx?:number;by?:number},fresh=false) {
-  if(s.gridWidth===MAP_W) return;
-  const tiles:GameState['tiles']={};
-  const remap=new Map<string,string>();
-  const used=new Set(Object.values(s.tiles).map(t=>t.x));
-  if(used.has(127) && used.has(0)) {
-    for(let x=126;x>0;x--) {
-      if(!used.has(x) && !used.has(x-1)) { s.expandedAt=x; break; }
-    }
-  }
-  const moveX=(x:number)=>s.expandedAt && x>=s.expandedAt?x+MAP_W-128:x;
-  if(view?.bx!=null) view.bx=moveX(view.bx);
-  for(const [old,t] of Object.entries(s.tiles)) {
-    t.x=moveX(t.x);
-    if(t.type==='belt' && t.bridge) t.bridge.x=t.x;
-    t.y+=LAT_SHIFT;
-    if(t.type==='belt' && t.bridge) t.bridge.y=t.y;
-    if(fresh && t.type==='storage'){t.wide=true;t.size=2;}
-    tiles[address(t)]=t;
-    remap.set(old,address(t));
-  }
-  s.tiles=tiles;
-  for(const f of s.sorters??[]) { f.from=remap.get(f.from)!; f.to=remap.get(f.to)!; }
-  if(view?.by!=null) view.by+=LAT_SHIFT;
-  delete s._map;
-  s.gridWidth=MAP_W;
-  if(fresh) initRings(s);
-}
+export {expandWorld,LAT_SHIFT} from './worldUpgrade';
