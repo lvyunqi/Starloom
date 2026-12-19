@@ -6,7 +6,7 @@
 
 一套 TypeScript 源码，两个发布外壳：
 
-- **Web**：Vite 构建的 PWA，部署在 GitHub Pages（`https://lvyunqi.github.io/Starloom/`），可安装、可离线。
+- **Web**：Vite 构建的 PWA，部署在 GitHub Pages 自定义域名（`https://starloom.mryunqi.com/`），可安装、可离线。
 - **Android**：同一份 `dist/web` 由 Capacitor 6 包进原生 WebView，由 GitHub Actions 构建、签名并发布。
 
 3D 世界是一颗真实的球体；模拟层仍跑在逻辑经纬网格上，与渲染解耦。`src/game/` 和 `src/geo/` 不引入 Three.js，也不碰 DOM，可以在 Node 里直接测试；`src/render3d/` 只读游戏状态并绘制。

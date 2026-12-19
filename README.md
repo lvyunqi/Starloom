@@ -4,8 +4,8 @@
 
 玩法灵感来自《戴森球计划》，非官方项目。
 
-- 在线试玩：<https://lvyunqi.github.io/Starloom/>（手机请横屏）
-- Android 安装包：<https://lvyunqi.github.io/Starloom/starloom.apk>
+- 在线试玩：<https://starloom.mryunqi.com/>（手机请横屏）
+- Android 安装包：<https://starloom.mryunqi.com/starloom.apk>
 - 当前版本：1.33
 - 架构说明：[ARCHITECTURE.md](ARCHITECTURE.md)
 
