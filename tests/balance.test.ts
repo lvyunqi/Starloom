@@ -21,6 +21,7 @@ it('runs every allowed process and rejects every under-tier process at 30 Hz',()
       if(!rate.allowed)continue;
       m.inbuf={...r.in};
       if(id==='discharge'){
+        s.tiles['9,62']={type:'pole',x:9,y:62};
         for(let x=1;x<=10;x++)s.tiles[x+',60']=newMachine('launchpad',x,60);
       }
       const steps=Math.ceil(rate.seconds/STEP-1e-9);

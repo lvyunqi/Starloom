@@ -282,6 +282,9 @@ const buildings: Record<BuildingId, string> = {
     line('#13648E', 'M5 19C6 26 26 14 27 8', 4),
     line(ice, 'M5 19C6 26 26 14 27 8', 2.5),
   ),
+  pole: wrap(path(silver,'M12 29L15 6H17L20 29Z'),line(steel,'M5 10H27',3),line(amber,'M7 6V10M25 6V10',3),circle(ice,16,5,2)),
+  pylon: wrap(line(silver,'M9 29L16 4L23 29M12 19L21 25H11L20 19M4 10H28M7 16H25',2),line(ice,'M5 10V6M27 10V6M8 16V13M24 16V13',3),circle(light,16,4,2)),
+  spaceRelay: wrap(path(steel,'M5 29L11 19L14 7H18L21 19L27 29Z'),line(gold,'M4 21Q16 26 28 21M3 12Q16 19 29 12L26 8Q16 4 6 8Z',2),circle(ice,16,9,4),circle(light,16,8,2)),
   wind: wrap(
     path(slate, 'M8 29L12 26H20L24 29Q16 31 8 29Z'),
     path(silver, 'M13 28L15 14H17L19 28Z'),

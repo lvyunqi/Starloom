@@ -41,7 +41,7 @@ export function workshop(s:GameState) {
     s.hand=null;
   }
 }
-export const kitSeconds=(id:Kit)=>(id==='belt'||id==='sorter') ? .45 : 1.5;
+export const kitSeconds=(id:Kit)=>(id==='belt'||id==='sorter') ? .45 : id==='pylon'?3:id==='spaceRelay'?8:1.5;
 function formula(id:Kit|ItemId) {
   if(isKit(id)) {
     const tech=TECHS.find(t=>id!=='sorter' && t.unlocks.buildings?.includes(id));

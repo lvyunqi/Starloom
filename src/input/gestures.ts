@@ -1,5 +1,6 @@
 // Pointer Event gesture recognizer for the canvas: tap, one-finger orbit drag, pinch zoom, paint drag, wheel, hover.
 export interface GestureHandlers {
+  onLongPress?(x:number,y:number):boolean;
   onTap(x: number, y: number): void;
   onOrbit(dx: number, dy: number): void;
   onPinch(factor: number): void;
@@ -33,6 +34,9 @@ export class Gestures {
   private moveCandidate = false;
   private movingSelection = false;
 
+  private holdTimer?:number;
+  private held=false;
+  private clearHold(){window.clearTimeout(this.holdTimer);this.holdTimer=undefined;}
   private boxing = false;
   private pinchDist = 0;
   private bound: Record<string, (e: any) => void> = {};
@@ -45,20 +49,22 @@ export class Gestures {
     this.bind('pointerup', (e: PointerEvent) => this.up(e));
     this.bind('pointercancel', (e: PointerEvent) => this.cancel(e));
     this.bind('lostpointercapture', (e: PointerEvent) => this.cancel(e));
-    window.addEventListener('blur', () => {
+    window.addEventListener('blur', this.blur);
+    this.bind('wheel', (e: WheelEvent) => { e.preventDefault(); this.h.onWheel(e.deltaY); }, { passive: false });
+    this.bind('pointerleave', () => { if (this.pts.size === 0) this.h.onHoverEnd(); });
+    this.bind('contextmenu', (e: Event) => e.preventDefault());
+  }
+  private blur=()=>{
+      this.clearHold();
 
       if (this.boxing) this.h.endBox(true);
       if (this.painting) this.h.onPaintEnd(true);
       if (this.movingSelection) this.h.onMoveEnd(true);
       this.painting=this.boxing=this.movingSelection=this.moveCandidate=false;
       this.pts.clear();
-    });
-    this.bind('wheel', (e: WheelEvent) => { e.preventDefault(); this.h.onWheel(e.deltaY); }, { passive: false } as any);
-    this.bind('pointerleave', () => { if (this.pts.size === 0) this.h.onHoverEnd(); });
-    this.bind('contextmenu', (e: Event) => e.preventDefault());
-  }
+  };
   private bind(type: string, fn: (e: any) => void, opts?: any) { this.bound[type] = fn; this.el.addEventListener(type, fn, opts); }
-  destroy() { for (const k in this.bound) this.el.removeEventListener(k, this.bound[k]); }
+  destroy() { this.clearHold();window.removeEventListener('blur',this.blur);for (const k in this.bound) this.el.removeEventListener(k, this.bound[k]); }
 
   private local(e: PointerEvent): Pt { const r = this.el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
 
@@ -69,16 +75,22 @@ export class Gestures {
     this.pts.set(e.pointerId, p);
     this.last = p;
     if (this.pts.size === 1) {
-      this.start = p; this.startTime = performance.now(); this.moved = 0;
+      this.held=false; this.start = p; this.startTime = e.timeStamp; this.moved = 0;
       if (this.h.isPaintMode()) { this.painting = true; this.h.onPaintStart(p.x, p.y); }
       else {
         // A held selection belongs to the move gesture, even on a slow frame.
         this.moveCandidate=this.h.isMoveTarget(p.x,p.y);
         if(this.moveCandidate) return;
         this.boxing=this.h.startBox(p.x,p.y);
+        if(!this.boxing&&this.h.onLongPress)this.holdTimer=window.setTimeout(()=>{
+          if(this.pts.size!==1||this.moved>7)return;
+          this.held=this.h.onLongPress!(p.x,p.y);
+          this.moveCandidate=this.held;
+        },430);
       }
     } else if (this.pts.size === 2) {
 
+      this.clearHold();
       if(this.boxing) { this.h.endBox(true); this.boxing=false; }
       this.moveCandidate=false;
       if(this.movingSelection) {this.movingSelection=false;this.h.onMoveEnd(true);}
@@ -109,6 +121,7 @@ export class Gestures {
     this.last = p;
     if(this.boxing) { this.h.moveBox(p.x,p.y); return; }
     if(this.start) this.moved=Math.max(this.moved,Math.hypot(p.x-this.start.x,p.y-this.start.y));
+    if(this.moved>7)this.clearHold();
     this.tryMoveSelection();
     if(this.movingSelection) {this.h.onMove(p.x,p.y);return;}
     if (this.painting) {
@@ -137,6 +150,7 @@ export class Gestures {
     const p = this.pts.get(e.pointerId);
     if (!p) return;
 
+    this.clearHold();
     // A flick can reach pointerup without an intermediate pointermove.
     if(!cancelled && this.pts.size===1 && this.start) {
       const up=this.local(e);
@@ -156,8 +170,8 @@ export class Gestures {
       if(this.movingSelection) {this.movingSelection=false;this.h.onMoveEnd(cancelled);this.last=null;this.start=null;this.pinchDist=0;return;}
       if(this.boxing) {this.boxing=false; this.h.endBox(cancelled); return;}
       if (this.painting) { this.painting = false; this.h.onPaintEnd(cancelled,
-        !cancelled && this.start && this.moved<=7 && performance.now()-this.startTime<460?this.start:undefined); return; }
-      if (!cancelled && this.start && performance.now() - this.startTime < 460 && this.moved <= 7) this.h.onTap(this.start.x, this.start.y);
+        !cancelled && this.start && this.moved<=7 && e.timeStamp-this.startTime<460?this.start:undefined); return; }
+      if (!this.held && !cancelled && this.start && e.timeStamp - this.startTime < 460 && this.moved <= 7) this.h.onTap(this.start.x, this.start.y);
       this.last = null; this.start = null; this.pinchDist = 0;
     } else if (this.pts.size === 1) {
       // one finger lifted from a pinch: re-anchor the remaining pointer

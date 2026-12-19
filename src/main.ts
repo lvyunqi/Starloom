@@ -1,3 +1,4 @@
+import {fieldAt,portless} from './game/powerGrid';
 import {dockRoute} from './game/beltRouting';
 import {pitch,snapColumn} from './game/rings';
 import {STEP} from './game/rates';
@@ -35,7 +36,7 @@ import { buildLine, preview, type BuildMode, type Plan } from './game/constructi
 import { neighbor, changeBridge, type Direction } from './game/index';
 import {
   newGame, getMap, tick, place, canPlace, remove, setRecipe, collectOutputs, setBeltDir, rotateBelt, loadEjector,
-  unlocked, powerStats, canResearch, startResearch, drainEvents, techById,
+  unlocked, canResearch, startResearch, drainEvents, techById,
   RECIPES, RECIPE_BY_BUILDING, BUILDINGS, ITEMS, TECHS, DIR_NAMES, SAIL_GOAL, MAP_W, MAP_H, START_X, START_Y, generateGalaxy,
 } from './game/index';
 import type { GameState, BuildingId, RecipeId, ItemId, Tile } from './game/index';
@@ -263,7 +264,7 @@ async function boot() {
       const first=path[0],prev=neighbor(first.x,first.y,(first.dir+2)%4,state.geology?.rings);
       const supplier=prev && owner(state,prev,first);
       const a=fromMachine ? (sourceDock?dockLabel(sourceDock):portName(fromMachine,first))+'出料' :
-        supplier && !first.level && !['belt','wind','solar','storage','well','miner','pump','tank'].includes(supplier.type)
+        supplier && !first.level && !portless(supplier.type) && !['belt','storage','well','miner','pump','tank'].includes(supplier.type)
           ? BUILDINGS[supplier.type].short+'需分拣器' : '';
       const last=path[path.length-1];
       const b=toMachine && (socket(toMachine,last).side+2)%4===last.dir
@@ -426,7 +427,7 @@ async function boot() {
         if(head) {
           fromMachine=head.source;
           beltDir=head.dir;
-        } else if(belt && (!height||hit?.type==='storage') && hit && hit.type!=='belt' && hit.type!=='solar' && hit.type!=='wind') {
+        } else if(belt && (!height||hit?.type==='storage') && hit && hit.type!=='belt' && !portless(hit.type)) {
           if(!pad && coord(hit)===coord(t) && !['miner','well','pump'].includes(hit.type)) pendingFace=hit;
           machineStart(hit,t,pad?socketAt(hit,pad.port.side,pad.port.slot):hit.type==='storage'?pickedStoragePort(hit,px,py,hitStorey):undefined,hitStorey);
           strokeDirty=true;
@@ -457,7 +458,7 @@ async function boot() {
           delete first.feed;
         }
         if((hit.type==='well'||hit.type==='miner'||hit.type==='pump')) {stopped='采集设备仅出料';strokeDirty=true;return;}
-        if(hit.type==='wind'||hit.type==='solar'||height&&(hit.type!=='storage'||storageLevel(hitStorey)!==height)) {stopped=hit.type==='wind'||hit.type==='solar'?'无物流口':'高度不匹配 · 调整传送带高度';strokeDirty=true;return;}
+        if(portless(hit.type)||height&&(hit.type!=='storage'||storageLevel(hitStorey)!==height)) {stopped=portless(hit.type)?'无物流口':'高度不匹配 · 调整传送带高度';strokeDirty=true;return;}
         const dockLevel=hit.type==='storage'?storageLevel(hitStorey):0;
         if((tail.rise??tail.level??0)!==dockLevel) {stopped='高度不匹配 · 调整传送带高度';strokeDirty=true;return;}
         // Keep the approach face when a finger overshoots the row and
@@ -496,7 +497,7 @@ async function boot() {
     strokeDirty=true;
   }
 
-  function onTap(px: number, py: number) {
+  function onTap(px: number, py: number,details=true) {
     if (stage.mode === 'dyson') return;
     const t = tileAt(px, py);
     if(demolition.active) { demolition.toggle(stage.pickObject(state,px,py)); return; }
@@ -510,13 +511,14 @@ async function boot() {
     const hit=detail?.tile;
     if (hit && detail) {
       const cell=state.tiles[coord(hit)];
-      const details=inspected()===hit && (hit.type!=='storage'||selected?.storey===detail.storey);
       selected={x:hit.x,y:hit.y,details,...(hit.type==='storage'?{storey:detail.storey}:{})};
       if(cell.type==='belt' && hit.type==='belt') selected.layer=paths(cell).indexOf(hit);
       refreshUI();
     }
     else {
       if(t) {
+        const node=fieldAt(state,t);
+        if(node){selected={x:node.x,y:node.y,details:true};refreshUI();return;}
         const map=getMap(state),index=t.y*MAP_W+t.x,id=map.res[index];
         if(id) ui.toast(ITEMS[id].name+' · '+coord(t)+' · 剩余 '+map.amounts![index].toLocaleString()+' 份');
       }
@@ -535,6 +537,12 @@ async function boot() {
   let moveSelection:UIInfo["selected"]|undefined;
   const gestures = new Gestures(canvas, {
     onTap,
+    onLongPress:(x,y)=>{
+      if(stage.mode!=='planet'||ui.panel||demolition.active||anchor||sorting||stack||bridging||!stage.pickObject(state,x,y))return false;
+      onTap(x,y,false);
+      ui.haptic();
+      return true;
+    },
     startBox:(x,y)=>{
       if(!demolition.active||stage.mode!=='planet'||ui.panel||buildMode||sorting) return false;
       selected=null; refreshUI(); ui.haptic();
@@ -555,14 +563,14 @@ async function boot() {
     onPaintMove: (x,y)=>{ if(painting) draw(x,y); },
     onPaintEnd: (cancelled,tap)=>{
       if(tap&&!sorting&&!moving.length&&!beforeStroke?.anchor&&stage.pickObject(state,tap.x,tap.y)) {
-        pendingFace=null;onTap(tap.x,tap.y);return;
+        pendingFace=null;beforeStroke=null;painting=false;onTap(tap.x,tap.y);return;
       }
       if(cancelled && beforeStroke) ({delta,anchor,end,fromMachine,toMachine,path,focus,beltDir,height,sorterFromStorey,sorterToStorey,sourceDock,targetDock,stopped}=beforeStroke);
       pendingFace=null; beforeStroke=null;
       painting=false;
       refreshUI();
     },
-    isMoveTarget:(x,y)=>!!selected&&stage.mode==='planet'&&!ui.panel&&!demolition.active&&!buildMode&&!sorting
+    isMoveTarget:(x,y)=>!!selected&&!selected.details&&stage.mode==='planet'&&!ui.panel&&!demolition.active&&!buildMode&&!sorting
       &&stage.pickObject(state,x,y)===inspected(),
     onMoveStart:(x,y)=>{
       const target=inspected();
@@ -748,7 +756,7 @@ async function boot() {
         const t = id && state.tiles[id];
         if (!t) break;
         ui.closePanel(); exitTool();
-        selected = { x: t.x, y: t.y };
+        selected = { x: t.x, y: t.y, details:true };
         refreshUI(); break;
       }
       case 'height': {
@@ -1116,7 +1124,7 @@ async function boot() {
         stage.spawnLaunch(ev.x, ev.y);
         try { if (navigator.vibrate) navigator.vibrate(4); } catch { /* */ }
       } else if (ev.kind === 'power') {
-        if (state.time - lastPowerToast > 12) { lastPowerToast = state.time; ui.toast('⚡ 电力不足：增加风机或光伏', 'warn'); }
+        if (state.time - lastPowerToast > 12) { lastPowerToast = state.time; ui.toast('⚡ 区域缺电 · 接入电线杆或增设发电机', 'warn'); }
       } else if (ev.kind === 'victory') {
         music.victory();
         if (!victoryShown || state.project?.panels===goal.panels) { victoryShown = true; ui.openPanel('victory'); }
@@ -1209,7 +1217,7 @@ async function boot() {
     if (stage.mode === 'dyson') {
       stellar ??= new StellarScene();
       stellar.render(stage.renderer, canvas, undefined, now, state.dyson.sails,undefined,1,state.project);
-    } else if(ui.panel!=='station'&&ui.panel!=='industry') stage.render(state, dtReal, { stacking:!!stack,edit:stack?[stack]:moving.length?moving:selected?[inspected()!].filter(Boolean):[],delta:moving.length?delta:{x:0,y:0},valid:!moving.length||!ui.info?.reason, links:[],removing:demolition.tiles,focus,facing:beltDir as Direction, sorting, end,sourceDock,targetDock,startStorey:sorterFromStorey,endStorey:sorterToStorey, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !stack && !moving.length && !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
+    } else if(ui.panel!=='station'&&ui.panel!=='industry') stage.render(state, dtReal, { stacking:!!stack,edit:stack?[stack]:moving.length?moving:selected&&!selected.details?[inspected()!].filter(Boolean):[],delta:moving.length?delta:{x:0,y:0},valid:!moving.length||!ui.info?.reason, links:[],removing:demolition.tiles,focus,facing:beltDir as Direction, sorting, end,sourceDock,targetDock,startStorey:sorterFromStorey,endStorey:sorterToStorey, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !stack && !moving.length && !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
 
     uiAcc += dtReal;
     if (uiAcc >= 0.2) { uiAcc = 0; refreshUI(); }

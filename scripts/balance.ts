@@ -7,7 +7,7 @@ import {planetDistanceAU} from '../src/game/astronomy';
 import {specs,fleetRate,launchMJ,systemSpeed,droneSpeed} from '../src/game/freight';
 import {campaign,shell,planLine,researchOrder,addOrder} from '../src/game/balance';
 import {cargoLimit,tripSeconds,warpAUPerSecond,fuelMJ,requirements,distanceAU,goal} from '../src/game/expedition';
-import {PAD_TIME,ROCKET_AU_PER_SECOND,recipeRate,logisticsRates,tiers,machinePower,MINER_TIME,EJECTOR_TIME,STEP} from '../src/game/rates';
+import {PAD_TIME,ROCKET_AU_PER_SECOND,recipeRate,logisticsRates,tiers,sorterPower,machinePower,MINER_TIME,EJECTOR_TIME,STEP} from '../src/game/rates';
 import {equipment,kitSeconds} from '../src/game/inventory';
 import type {Range,Kit,ItemId,Inventory,RecipeId,TechId} from '../src/game/types';
 
@@ -125,11 +125,11 @@ p('## 设备、背包和能源');
 p('II 级每件追加 '+names(INDUSTRY_UPGRADE_COST[2])+'，III 级再追加 '+names(INDUSTRY_UPGRADE_COST[3])+'。带和分拣器走高速物流、相位物流，其余可升级设备走高效工艺、奇点制造。制造队列的秒数为标称值，每件按模拟帧提交。');
 table('建造件|研究|制造秒|成本|I / II / III kW', (Object.keys(equipment) as Kit[]).map(id=>{
   const b=equipment[id],name=TECHS.find(t=>id!=='sorter'&&t.unlocks.buildings?.includes(id))?.name??'开局';
-  const kw=id==='sorter'?'0':id==='tower'||id==='relay'?'≤'+BUILDINGS[id].power:BUILDINGS[id].power<=0?BUILDINGS[id].power:tiers.map(t=>fmt(machinePower(id,t))).join(' / ');
+  const kw=id==='sorter'?tiers.map(t=>fmt(sorterPower(t))).join(' / '):id==='spaceRelay'?BUILDINGS[id].power:id==='tower'||id==='relay'?'≤'+BUILDINGS[id].power:BUILDINGS[id].power<=0?BUILDINGS[id].power:tiers.map(t=>fmt(machinePower(id,t))).join(' / ');
   return [b.name,name,kitSeconds(id),names(b.cost),kw];
 }));
 table('手工制品|研究|秒|投入|产出',HAND_RECIPES.map(r=>[r.name,r.need?.map(tech).join('、')??'开局',r.time,names(r.in),r.out]));
-p('交换站额定功率随速度线性增长。每次充电取电 333.333 MJ，存入 300 MJ，效率 90%。放电仅补缺口，低负载时延长放电时间。按当前电网，全场缺电时加工速度乘以供需比。物流塔储能单独分配余量。风机、光伏为恒定等效功率。');
+p('交换站额定功率随速度线性增长。每次充电取电 333.333 MJ，存入 300 MJ，效率 90%。放电仅补缺口，低负载时延长放电时间。各区域独立结算，缺电时加工与分拣速度按本区供需比缩放。物流塔只分配本区余电。风机按风力、光伏按日照发电，表中为额定值。满载预算计入分拣器，空间电磁中继器另按每台 90 kW 计。');
 p('机甲燃料表示可利用的游戏能量，各材料处理效率不同。'+Object.entries(fuelMJ).map(([k,n])=>ITEMS[k as ItemId].name+' '+n+' MJ').join('，')+'。');
 p('基础飞行功耗为 20 + 40 × 当前速度 / 本档巡航速度（kW），达到巡航速度时为 '+CRUISE_MW*1000+' kW。匀速、减速及无推力下落只计基础功耗。推进提速时，额外功耗为剩余功率裕量乘以实际正加速度与本档峰值加速度之比，最高为额定功率。同步圆轨道是无推力自由环绕，定速巡航功耗为零，只有按住加速时才计基础与加速功耗。深空静止时功耗为零。下表按每步 50 ms 从地表垂直加速至大气层外（'+ATMOSPHERE_HEIGHT+' m）并达到当地逃逸速度，不计补能。脱离后可单独启动速率芯，每枚可用 '+ITEMS.boost_cell.boost!.duration+' 秒。');
 table('飞行模式|储能 MJ|巡航 m/s|加速 m/s|速率芯 m/s|峰值 MW|脱离用时 s|脱离耗能 MJ',FLIGHT_TIERS.map((f,i)=>{
@@ -150,7 +150,7 @@ table('科技|直接前置|研究秒|消耗|解锁',TECHS.map(t=>[t.name,TECH_RE
 p('## 工艺假设和后续扩展');
 p('油氢的基准路线设轻质油需求 L、氢需求 H。加氢批次 T = max(0, floor((L − 2H) / 5))，联产批次 R = ceil((L − 3T) / 2)，电解批次 E = max(0, H + T − R)。油料 2(R + T)，补氢耗水 2E。多出的轻质油或氢可暂存。早期裂解是解决余油积压的备选方案，启用后按每批次减少 2 份轻质油、增加 1 氢与 1 石墨重新配平。未启用裂解的总账将石墨全部按煤制计算。');
 p('游戏单位代表一批有效工质或组件。氘来自含氘原料的富集，3 份氢表示分离工作量与原料包，未模拟同位素实际丰度。炼油、硫回收、制酸、碳材料处理省略了空气、催化剂、尾气、循环用水和废料。铁矿制普通磁铁代表选矿与磁化。射电脉冲星周围岩星的特殊磁性晶体、蓝巨星系辉光晶矿以及曲率器件均为科幻设定。火箭使用压缩航时，不做真实轨道力学推演。');
-p('后续可把联产的轻质油和氢接入单介质液罐，把地区电网和昼夜光伏曲线接入储能调度。若引入气巨星轨道采集，需对比每 600 份外运氘消耗的一根聚变棒与本地电解、富集的水耗和电费。增加回收配方时需单独定义返料率与补料量，避免把循环物料递归算成原矿。');
+p('后续可把联产的轻质油和氢接入单介质液罐，按日照预测提前调度各区储能。若引入气巨星轨道采集，需对比每 600 份外运氘消耗的一根聚变棒与本地电解、富集的水耗和电费。增加回收配方时需单独定义返料率与补料量，避免把循环物料递归算成原矿。');
 p('参考工艺节点与用途，星茧的解锁成本、配比及速度独立设定。来源包括 [等离子萃取精炼](https://wiki.biligame.com/dsp/等离子萃取精炼)、[原油精炼厂](https://wiki.biligame.com/dsp/原油精炼厂)、[能量矩阵](https://wiki.biligame.com/dsp/能量矩阵)、[硫酸](https://dsp-wiki.com/Sulfuric_Acid)、[石墨烯](https://dsp-wiki.com/Graphene)、[碳纳米管](https://dsp-wiki.com/Carbon_Nanotube)、[氢气](https://dsp-wiki.com/Hydrogen)、[磁铁](https://dsp-wiki.com/Magnet)、[单极磁石](https://dsp-wiki.com/Unipolar_Magnet)与[分馏](https://dsp-wiki.com/Fractionator)。');
 const file='docs/industry-balance.md';
 const result=out.join('\n');

@@ -104,7 +104,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     const type = t.type as string;
     if (t.facing !== undefined && (typeof t.facing!=='number' || ![0,1,2,3].includes(t.facing))) return {ok:false,reason:'建筑朝向无效'};
     if(t.tier!==undefined&&(typeof t.tier!=='number'||![1,2,3].includes(t.tier as number))) return {ok:false,reason:'设备等级无效：'+k};
-    if (!['belt','miner','pump','well','exchange','launchpad','refinery','chemical','separator','smelter','assembler','lab','wind','solar','thermal','nuclear','fusionPlant','tank','tower','relay','storage','ejector'].includes(type)) return { ok: false, reason: '未知建筑类型：' + k };
+    if (!['belt','miner','pump','well','exchange','launchpad','refinery','chemical','separator','smelter','assembler','lab','wind','solar','pole','pylon','spaceRelay','thermal','nuclear','fusionPlant','tank','tower','relay','storage','ejector'].includes(type)) return { ok: false, reason: '未知建筑类型：' + k };
     if(['thermal','nuclear','fusionPlant','tank'].includes(type)){
       if(!isObj(t.stock)||!isObj(t.inbuf)||!isObj(t.outbuf)||[t.stock,t.inbuf,t.outbuf].some(buffer=>Object.entries(buffer).some(([id,n])=>!Object.hasOwn(ITEMS,id)||typeof n!=='number'||!Number.isSafeInteger(n)||n<0)))return {ok:false,reason:'能源或液罐缓冲数据无效'};
       if(type==='tank'&&Object.entries(t.stock).filter(([,n])=>Number(n)>0).length>1)return {ok:false,reason:'液罐只能储存一种流体'};

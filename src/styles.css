@@ -867,3 +867,12 @@ button.slot { background:linear-gradient(145deg,#244352,#142c36);opacity:1; }
 @media (min-width:680px) and (orientation:landscape) {
   #ui.planning #guide.placing {left:calc(var(--sal) + 10px);right:auto;transform:none;top:calc(var(--sat) + 48px)}
 }
+
+.ins-head .ins-close {margin-left:auto;min-height:36px;min-width:38px}
+.circuit {--signal:#ffda85;padding:9px 11px;margin:4px 0 7px;border:1px solid #66bfd238;background:linear-gradient(110deg,#103044,#0a1a2a);font-size:12px;font-variant-numeric:tabular-nums}
+.circuit.overload {--signal:#ff856d}
+.circuit>div {display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
+.circuit strong,.circuit [data-dyn=margin] {color:var(--signal)}
+.circuit .meter {margin:8px 0;background:#315066;height:4px}
+.circuit .meter i {width:var(--load);height:100%;background:var(--signal);box-shadow:0 0 7px var(--signal);transition:width .2s}
+.circuit small {display:block;margin-top:6px;color:#9cbaca;font-size:11px}

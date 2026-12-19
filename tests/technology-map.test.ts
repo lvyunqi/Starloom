@@ -76,7 +76,7 @@ describe('research branches and surface terminator',()=>{
     expect(setRecipe(s,20,20,'rocket').ok).toBe(true);
     expect(portBudget(m).inputs).toBe(4);
     s.galaxy!.systems[0].planets[0].windPercent=200;
-    for(let x=16;x<27;x++)s.tiles[x+',30']={type:'wind',x,y:30};
+    for(let x=16;x<27;x++)s.tiles[x+',24']={type:'wind',x,y:24};
     m.inbuf={...RECIPES.rocket.in};
     tick(s,4.5);
     expect(m.outbuf.rocket).toBe(1);

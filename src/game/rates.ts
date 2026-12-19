@@ -25,6 +25,7 @@ export function logisticsRates(tier:Tier) {
     cellSeconds:steps(1/speed)*STEP,spacing
   };
 }
+export const sorterPower=(tier:Tier)=>9*INDUSTRY_POWER[tier];
 export function machinePower(type:keyof typeof BUILDINGS,tier:Tier){
   return BUILDINGS[type].power*(type==='exchange'?INDUSTRY_RATE[tier]:INDUSTRY_POWER[tier]);
 }

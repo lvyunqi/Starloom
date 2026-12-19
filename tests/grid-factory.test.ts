@@ -49,6 +49,7 @@ it.each([2,3,4,5,6])('keeps three lanes connected across boxes %i columns apart'
 it.each(['smelter','assembler'] as const)('feeds three %s ports from adjacent lanes',type=>{
   const s=factory(),a=box(20,60),size=span(type);
   const t={...newMachine(type,22+size/2,60,type==='smelter'?'smelt_iron':'gear'),wide:true,size};
+  s.tiles['17,61']={type:'wind',x:17,y:61};
   s.tiles[address(a)]=a;s.tiles[address(t)]=t;
   for(const slot of [-1,0,1]) {
     const origin=storageBeltCell(a,1,slot+1,s)!;

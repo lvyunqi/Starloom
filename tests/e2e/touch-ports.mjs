@@ -69,13 +69,13 @@ try {
   assert.equal((await info()).anchor?.x,22);
   await action('confirm-line');await frame();
   await tap(pos(22,62,6));await frame();
+  assert.equal(await page.locator('[data-dyn=bins]').isVisible(),true);
+  await action('close-inspector');
+  await down(pos(22,62,6));await page.locator('.selection-strip').waitFor();await up();await frame();
   console.log('Selected',await info());await shot('selected');
   assert.equal(await page.locator('.selection-strip').count(),1);
   assert.equal((await info()).selected?.x,22);
   assert.equal(await page.evaluate(()=>window.__starloom.state.kits.storage),3);
-  await action('inspect-details');
-  assert.equal(await page.locator('[data-dyn=bins]').isVisible(),true);
-  await action('inspect-details');
   const origin=await pos(22,62,6),dest=await pos(25,62,6);
   await down(origin);
   await move(dest);
@@ -94,7 +94,7 @@ try {
   assert.equal(await page.evaluate(()=>window.__starloom.state.tiles['22,62']?.type),'storage');
   await action('confirm-line');await frame();
   assert.equal(await page.evaluate(()=>window.__starloom.state.tiles['25,62']?.type),'storage');
-  await tap(pos(25,62,6));await frame();await action('remove-building');
+  await down(pos(25,62,6));await page.locator('.selection-strip').waitFor();await up();await frame();await action('remove-building');
   assert.equal(await page.evaluate(()=>!!window.__starloom.state.tiles['25,62']),false);
   assert.equal(await page.evaluate(()=>window.__starloom.state.kits.storage),4);
   assert.deepEqual(errors,[]);

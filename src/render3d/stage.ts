@@ -105,7 +105,10 @@ export interface RenderHints {
   bot?: { x: number; y: number; moving: boolean; heading?: number } | null;
 }
 
+import {portless} from '../game/powerGrid';
+import {PowerOverlay} from './powerOverlay';
 export class Stage {
+  private fields=new PowerOverlay();
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera: THREE.PerspectiveCamera;
@@ -627,7 +630,7 @@ export class Stage {
     this.arms.clear();
     this.carriers.clear();
     this.merges.clear();this.stops.clear();this.starts.clear();
-    if(!this.arms.parent) this.scene.add(this.portHints.group,this.arms,this.preview.group,this.editing.group,this.removal.group,this.markers);
+    if(!this.arms.parent) this.scene.add(this.fields.group,this.portHints.group,this.arms,this.preview.group,this.editing.group,this.removal.group,this.markers);
     this.markers.rebuild(state);
     this.cargo.sync(Object.values(state.tiles));
     this.ports = [];
@@ -1337,7 +1340,11 @@ export class Stage {
         if(d<best) {best=d;nearest=b;}
       }
     }
-    return nearest?{tile:nearest,storey:0}:undefined;
+    if(nearest)return {tile:nearest,storey:0};
+    // A tap through an open mast still belongs to its foundation.
+    const cell=this.pickTile(px,py);
+    const node=cell&&s.tiles[cell.x+','+cell.y];
+    return node&&portless(node.type)?{tile:node,storey:0}:undefined;
   }
   pickObject(s:WalkMap,px:number,py:number):Tile|undefined {
     return this.pickObjectDetail(s,px,py)?.tile;
@@ -1407,7 +1414,9 @@ export class Stage {
       this.preview.update(state,cells,type,this.kit.bodies[type],machineScale(type),!!view.ghostOk,view.focus,view.links,view.end,view.startStorey,view.endStorey,view.sourceDock?.port,view.targetDock?.port);
       this.editing.update(state,view.edit,this.kit.bodies,machineScale,view.delta,view.valid,view.stacking);
       this.removal.update(state,view.removing,this.kit.bodies,machineScale);
-      this.setSelected(view.selected?view.edit[0]??null:null,view.selected?.storey??0);
+      const selected=view.selected?view.edit[0]??state.tiles[view.selected.x+','+view.selected.y]:undefined;
+      this.setSelected(selected??null,view.selected?.storey??0);
+      this.fields.update(state,this.time,type,cells,view.edit,view.delta,selected,view.edit.length?view.valid:!!view.ghostOk);
     }
     this.updateWeather(state, dt);
     if (this.mode === 'planet') {

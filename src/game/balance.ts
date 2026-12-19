@@ -1,7 +1,7 @@
 import {BUILDINGS,INDUSTRY_RATE,INDUSTRY_RECIPE_TIER,INDUSTRY_UPGRADE_COST,RECIPES,SAIL_GOAL,TECHS} from './data';
 import {goal,cargoLimit,requirements,tripFuel} from './expedition';
 import {equipment,kitSeconds} from './inventory';
-import {EJECTOR_TIME,MINER_TIME,PAD_TIME,logisticsRates,machinePower,recipeRate,type Tier} from './rates';
+import {EJECTOR_TIME,MINER_TIME,PAD_TIME,logisticsRates,sorterPower,machinePower,recipeRate,type Tier} from './rates';
 import type {Inventory,ItemId,Kit,RecipeId} from './types';
 
 export const shell:Inventory={solar_sail:SAIL_GOAL,rocket:goal.rockets,panel:goal.panels};
@@ -38,7 +38,8 @@ export function planLine(order:Inventory,minutes:number,floor:Tier){
     craft+=n*kitSeconds(id);
     if(t>=2)addOrder(cost,INDUSTRY_UPGRADE_COST[2],n);
     if(t>=3)addOrder(cost,INDUSTRY_UPGRADE_COST[3],n);
-    if(id!=='sorter'&&BUILDINGS[id].power>0)power+=machinePower(id,t)*n;
+    if(id==='sorter')power+=sorterPower(t)*n;
+    else if(BUILDINGS[id].power>0)power+=machinePower(id,t)*n;
   }
   const ceil=(n:number)=>Math.ceil(n-1e-9);
   const rows=Object.entries(bill.batches).filter(([,n])=>n>0).map(([key,batches])=>{

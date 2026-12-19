@@ -1,4 +1,4 @@
-# 星茧 Starloom · 架构说明（1.33）
+# 星茧 Starloom · 架构说明（1.34）
 
 > 玩法灵感来自《戴森球计划》，非官方项目。代码主要由 AI 生成，仅供学习参考。
 
@@ -48,6 +48,7 @@
 | --- | --- |
 | `types.ts` | `GameState`、各类地块、物品/配方/科技定义、运输与工程状态 |
 | `data.ts` | 常量、建筑与科技定义、飞行档位、步行速度、随身配方；物品和自动配方从 `resources/catalog.json` 读入 |
+| `powerGrid.ts` | 按互联距离并网，分区结算用电、储能和物流塔余电。只在模拟步内消耗燃料 |
 | `sim.ts` | 新游戏、解锁、放置/拆除、配方切换、电力统计、研究、`tick(state, dt)` |
 | `rates.ts` | 固定步长 `STEP = 1/30`，设备产能、功耗与物流速率的换算 |
 | `galaxy.ts` / `astronomy.ts` | 按种子生成星系（5/8/12 个星系，多种恒星与行星类型）及行星轨道、自转、日照、风力 |
@@ -61,7 +62,7 @@
 
 ### 3.1 关键常量（1.24）
 
-- 物品 81 种、自动配方 75 条、建筑 22 种、科技 48 项、随身配方 12 条；工业配方分属化工、精密、聚变、曲率、轨道五个阶段，并受 I / II / III 级设备限制。
+- 物品 81 种、自动配方 75 条、建筑 25 种、科技 48 项、随身配方 12 条；工业配方分属化工、精密、聚变、曲率、轨道五个阶段，并受 I / II / III 级设备限制。
 - 地图 384×192；星茧目标 `SAIL_GOAL = 100` 枚太阳帆，外层 40 枚火箭、每枚 6 块集光板（共 240 块）。
 - 传送带 1.5 格/秒，格内最小间距 0.28 格；机器输入缓冲 24、输出缓冲 16；弹射器容量 40。
 - 小型储存箱每层四面各三个独立接口。分拣器按端点记录层号、朝向和通道。箱体每层高 10.3，带层间隔 6，按最近带层接驳，门前短段平滑过渡到箱口。原中心线保留为 2 号通道。采集口与箱体紧邻时，地面带可共用门前交点。熔炉与 4×4 装配站各有十二个分拣器接口。
@@ -81,6 +82,7 @@
 
 | 文件 | 内容 |
 | --- | --- |
+| `powerModels.ts` / `powerOverlay.ts` | 三种电杆模型、地表供电圈、互联预览与缺电标记 |
 | `stage.ts` | `Stage` 与 `BotCamera`：场景、相机、星球、云层、建筑与货物实例、机器人、后期；对外提供 `sync`、`setBot`、`updateBot`、`setFlying`、`setGhost`、`setSelected` 等 |
 | `geoKit.ts` / `animKit.ts` | 程序化建筑几何与动画部件，用 `mergeGeometries` 合并 |
 | `beltKit.ts` | 传送带甲板、护栏与流动箭头贴图 |
@@ -142,7 +144,7 @@
 | `npm run cap:sync` | 构建网页并同步到 Android 工程 |
 | `npm run android:apk` | 本地尝试打包 debug APK（本机需 JDK 21 与 Android SDK） |
 
-版本号维护在两处：`release-notes.txt` 与 `android/app/build.gradle` 的 `versionName`（当前 1.33）；`versionCode` 由工作流用 `GITHUB_RUN_NUMBER` 注入。
+版本号维护在两处：`release-notes.txt` 与 `android/app/build.gradle` 的 `versionName`（当前 1.34）；`versionCode` 由工作流用 `GITHUB_RUN_NUMBER` 注入。
 
 ### 7.1 GitHub Actions
 

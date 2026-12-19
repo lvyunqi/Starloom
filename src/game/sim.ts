@@ -1,3 +1,4 @@
+import {powerReport,isGenerator,type GridReport} from './powerGrid';
 import { validParcels } from './orbit';
 // Deterministic simulation logic. This module has no browser or rendering dependencies.
 import {
@@ -22,8 +23,8 @@ import {
   TECHS,
   TECH_REQUIRES,
 } from './data.js';
-import {MINER_TIME,EJECTOR_TIME,PAD_TIME,SORTER_TIME,PAYLOAD,machinePower,capacityMJ} from './rates';
-import {advanceFreight,isTower,bayFor,busy,specs,newTower,towerStock} from './freight';
+import {MINER_TIME,EJECTOR_TIME,PAD_TIME,SORTER_TIME,PAYLOAD} from './rates';
+import {advanceFreight,isTower,bayFor,busy,newTower,towerStock} from './freight';
 import { advanceRockets,flightSeconds,goal,reserved } from './expedition';
 import {pitch,initRings,gridNeighbor,type Rings} from './rings';
 import {onShore} from './coast';
@@ -37,12 +38,11 @@ import { BAG,bag,bins,canReturn,fits,receiving,work } from './inventory';
 import { machineStatus, record, startWindow } from './production.js';
 import { migrateGeology, generateMap } from './mapgen.js';
 import { generateGalaxy, upgradeGalaxy, type WorldSettings } from './galaxy.js';
-import { solarEfficiency, windEfficiency } from './astronomy.js';
+
 export { generateMap } from './mapgen.js';
 import type {
   BeltTile,
   BufferTile,
-  GeneratorTile,
   BuildingId,
   Direction,
   GameEvent,
@@ -66,7 +66,7 @@ export {MINER_TIME,EJECTOR_TIME};
 
 export interface Neighbor { x: number; y: number }
 export interface PlaceOptions { wide?:boolean; dir?: Direction; recipe?: RecipeId }
-export interface PowerStats { supply: number; demand: number; eff: number }
+
 export interface ResearchResult extends OperationResult {}
 export interface PlacementResult extends OperationResult { tile?: Tile }
 export interface RemovalResult extends OperationResult { refund?: Inventory }
@@ -215,121 +215,7 @@ function completeResearch(state: GameState): void {
   state.events.push({ kind: 'tech', id: active.id });
 }
 
-// Power
-export function powerStats(state:GameState):PowerStats {
-  return grid(state,0);
-}
-
-function homePlanet(state:GameState){
-  return state.galaxy?.systems.find(system=>system.id===state.galaxy?.homeSystemId)?.planets[0];
-}
-
-/** Current generated output of a renewable generator at a surface tile. */
-export function renewableOutputKW(state:GameState,tile:import('./types').PowerTile){
-  const rated=-BUILDINGS[tile.type].power;
-  const planet=homePlanet(state);
-  if(tile.type==='wind') return rated*windEfficiency(planet);
-  // Match the tile-centre normal used by geo/sphere.ts and the mirrored
-  // longitude used by the 3D surface. This keeps the power simulation aligned
-  // with the visible day/night terminator.
-  const longitude=((MAP_W-.5-tile.x)/MAP_W)*Math.PI*2;
-  const latitude=Math.PI*.5-((tile.y+.5)/MAP_H)*Math.PI;
-  return rated*solarEfficiency(planet,state.time,longitude,latitude,
-    state.galaxy?.systems.find(system=>system.id===state.galaxy?.homeSystemId));
-}
-
-export function planetWindPercent(state:GameState){
-  return Math.round(windEfficiency(homePlanet(state))*100);
-}
-
-function isGenerator(tile:Tile):tile is GeneratorTile{
-  return tile.type==='thermal'||tile.type==='nuclear'||tile.type==='fusionPlant';
-}
-
-function generatorKW(state:GameState,tile:BufferTile,dt:number){
-  const rated=-BUILDINGS[tile.type].power;
-  if(dt===0){tile.outputKW=tile.fire?rated:0;return tile.outputKW;}
-  if(!tile.fire){
-    const id=(Object.keys(tile.inbuf) as ItemId[]).find(item=>ITEMS[item]?.fuel?.plant===tile.type&&(tile.inbuf[item]??0)>0);
-    if(id){
-      tile.inbuf[id]!--;
-      tile.fire={id,mj:ITEMS[id].fuel!.mj};
-      record(state,'used',id);
-    }
-  }
-  if(!tile.fire){tile.outputKW=0;return 0;}
-  let queued=Object.values(tile.outbuf).reduce((sum,n)=>sum+(n??0),0);
-  for(const id of Object.keys(tile.inbuf) as ItemId[]){
-    if(ITEMS[id]?.fuel?.plant!==tile.type||!tile.inbuf[id]||queued>=MACHINE_OUT_CAP)continue;
-    const moved=Math.min(tile.inbuf[id]!,MACHINE_OUT_CAP-queued);
-    tile.inbuf[id]!-=moved;tile.outbuf[id]=(tile.outbuf[id]??0)+moved;queued+=moved;
-  }
-  const output=dt>0?Math.min(rated,tile.fire.mj*1000/dt):rated;
-  if(dt>0){
-    tile.fire.mj=Math.max(0,tile.fire.mj-output*dt/1000);
-    if(tile.fire.mj<=1e-9)delete tile.fire;
-  }
-  tile.outputKW=output;
-  return output;
-}
-
-function grid(state:GameState,dt:number):PowerStats {
-  let supply = 0;
-  let demand = 0;
-  const charging:{tower:import('./types').TowerTile;kw:number}[]=[];
-  let towerKW=0;
-  const sources:MachineTile[]=[];
-  for (const tile of Object.values(state.tiles)) {
-    const building = BUILDINGS[tile.type];
-    if (!building) continue;
-    if(isTower(tile)){
-      const gap=specs[tile.type].mj-tile.energy;
-      if(gap>1e-9){
-        const kw=Math.min(building.power,dt?gap*1000/dt:Infinity);
-        charging.push({tower:tile,kw});towerKW+=kw;
-      }
-      continue;
-    }
-    if(tile.type==='exchange'){
-      if(tile.recipe==='discharge'){
-        if(dt>0)tile.working=false;
-        if((tile.progress>0||tile.inbuf.battery_charge)&&outbufCount(tile)<MACHINE_OUT_CAP)sources.push(tile);
-        continue;
-      }
-      if(tile.recipe!=='battery_charge'||!tile.inbuf.battery_pack||outbufCount(tile)>=MACHINE_OUT_CAP)continue;
-    }
-    if(isGenerator(tile)) supply+=generatorKW(state,tile,dt);
-    else if(tile.type==='wind'||tile.type==='solar') supply += renewableOutputKW(state,tile);
-    else if (building.power < 0) supply += -building.power;
-    else if (building.power > 0) demand += machinePower(tile.type,'tier' in tile?tile.tier??1:1);
-  }
-  for(const source of sources){
-    const rate=machinePower('exchange',source.tier??1);
-    const remaining=(1-source.progress)*capacityMJ*1000;
-    const kw=Math.min(rate,Math.max(0,demand-supply),dt?remaining/dt:Infinity);
-    supply+=kw;
-    if(dt>0){
-      source.working=kw>0;
-      if(!kw)continue;
-      if(!source.progress){
-        source.inbuf.battery_charge!--;
-        record(state,'used','battery_charge');
-      }
-      source.progress+=dt*kw/(capacityMJ*1000);
-      if(source.progress>=1-1e-9){
-        source.progress=0;
-        source.outbuf.battery_pack=(source.outbuf.battery_pack??0)+1;
-        record(state,'made','battery_pack');
-      }
-    }
-  }
-  // Towers share surplus proportionally. Their capacitors never drain grid batteries.
-  const draw=Math.min(towerKW,Math.max(0,supply-demand));
-  if(dt&&draw>0)for(const {tower,kw} of charging)
-    tower.energy=Math.min(specs[tower.type].mj,tower.energy+dt*kw*draw/towerKW/1000);
-  demand+=draw;
-  return { supply, demand, eff: demand <= 0 ? 1 : Math.min(1, supply / demand) };
-}
+export {powerStats,renewableOutputKW,planetWindPercent,type PowerStats} from './powerGrid';
 
 // Placement and inventory
 export function canPlace(state: GameState, type: BuildingId, x: number, y: number, facing: Direction = 1): OperationResult {
@@ -413,7 +299,7 @@ export function place(state: GameState, type: BuildingId, x: number, y: number, 
     tile=newTower(type,x,y);
   } else if (type === 'storage') {
     tile = { type: 'storage', x, y, slots: {}, capacity: 24, stacked: 0, pulse: 0 };
-  } else if (type === 'wind' || type === 'solar') {
+  } else if (type === 'wind' || type === 'solar' || type==='pole'||type==='pylon'||type==='spaceRelay') {
     tile = { type, x, y };
   } else if(type==='thermal'||type==='nuclear'||type==='fusionPlant'){
     tile={type,x,y,stock:{},inbuf:{},outbuf:{}};
@@ -428,7 +314,7 @@ export function place(state: GameState, type: BuildingId, x: number, y: number, 
   if(tile.type!=='belt') tile.facing=options.dir ?? 1;
   state.tiles[key(x, y)] = tile;
   state.stats.placed += 1;
-  if (BUILDINGS[type].power > 0 && powerStats(state).eff < 1) state.events.push({ kind: 'power' });
+  if (BUILDINGS[type].power > 0 && powerReport(state).byTile.get(tile)!.eff < 1) state.events.push({ kind: 'power' });
   return { ok: true, tile };
 }
 
@@ -644,13 +530,15 @@ function acceptItem(state: GameState, tile: Tile, id: ItemId,storey=0): boolean 
   return true;
 }
 
-function updateSorters(state:GameState,dt:number) {
+function updateSorters(state:GameState,dt:number, grid:GridReport) {
   for(const arm of state.sorters??[]) {
+    const eff=grid.bySorter.get(arm)?.eff??0;
+    if(!eff)continue;
     const cargo=arm.cargo;
     if(!cargo) continue;
     const dest=sorterTile(state,arm.to,arm.toStorey);
     if(!dest) continue;
-    const next=Math.min(1,cargo.progress+dt/SORTER_TIME*INDUSTRY_RATE[arm.tier??1]);
+    const next=Math.min(1,cargo.progress+dt*eff/SORTER_TIME*INDUSTRY_RATE[arm.tier??1]);
     if(next<.77) { cargo.progress=next; continue; }
     const run=dest.type==='belt'?beltRun(state,dest):null;
     const p=run?(.5-run.start)/run.length:0;
@@ -668,12 +556,12 @@ function updateSorters(state:GameState,dt:number) {
   }
 }
 
-function updateBelts(state: GameState, dt: number): void {
+function updateBelts(state: GameState, dt: number, grid:GridReport): void {
   const belts = Object.values(state.tiles).filter((tile): tile is BeltTile => tile.type === 'belt');
   for(const t of belts.slice()) belts.push(...paths(t).slice(1));
   for (const belt of belts) {
     for(const link of connections(state).outgoing.get(belt) ?? []) {
-      if(link.sorter?.cargo) continue;
+      if(link.sorter && (link.sorter.cargo||!grid.bySorter.get(link.sorter)?.eff)) continue;
       const run=beltRun(state,belt);
       const pick=belt.items.findIndex(it=>(link.sorter ? run.start+it.p*run.length>=.5 : it.p>=1) && acceptsAt(link.target,it.id,link.targetStorey??0));
       if(pick<0) continue;
@@ -723,14 +611,14 @@ function updateBelts(state: GameState, dt: number): void {
 
 const outputCursor = new WeakMap<object, number>();
 
-function pushStorage(state: GameState, tile: import('./types').StorageTile): void {
+function pushStorage(state: GameState, tile: import('./types').StorageTile, grid:GridReport): void {
   const links=connections(state).outgoing.get(tile); if(!links) return;
   const offset=outputCursor.get(tile)??0;
   const layers=bins(tile);
   for(let i=0;i<links.length;i++) {
     const index=(offset+i)%links.length;
     const {target,entry,sorter,sourceStorey=0,targetStorey=0}=links[index];
-    if(sorter?.cargo) continue;
+    if(sorter && (sorter.cargo||!grid.bySorter.get(sorter)?.eff)) continue;
     if(!sorter&&target.type!=='belt') continue;
     if(target.type==='belt'&&!sorter) {
       const {length}=beltRun(state,target);
@@ -751,10 +639,10 @@ function pushStorage(state: GameState, tile: import('./types').StorageTile): voi
   }
 }
 
-function pushTower(s:GameState,t:import('./types').TowerTile){
+function pushTower(s:GameState,t:import('./types').TowerTile, grid:GridReport){
   for(const link of connections(s).outgoing.get(t)??[]){
     const arm=link.sorter;
-    if(!arm||arm.cargo)continue;
+    if(!arm||arm.cargo||!grid.bySorter.get(arm)?.eff)continue;
     const bay=t.bays.find(b=>b.id===arm.filter&&b.stock>0);
     if(!bay||link.target.type!=='belt'&&!acceptsAt(link.target,bay.id,link.targetStorey??0))continue;
     bay.stock--;
@@ -762,13 +650,13 @@ function pushTower(s:GameState,t:import('./types').TowerTile){
   }
 }
 
-function pushGenerator(state:GameState,tile:BufferTile){
+function pushGenerator(state:GameState,tile:BufferTile, grid:GridReport){
   for(const item of Object.keys(tile.outbuf) as ItemId[]){
     if(!tile.outbuf[item])continue;
     for(const link of connections(state).outgoing.get(tile)??[]){
       const arm=link.sorter;
       if(arm){
-        if(arm.cargo||link.target.type!=='belt'&&!acceptsAt(link.target,item,link.targetStorey??0))continue;
+        if(!grid.bySorter.get(arm)?.eff||arm.cargo||link.target.type!=='belt'&&!acceptsAt(link.target,item,link.targetStorey??0))continue;
         arm.cargo={id:item,progress:0};
       }else if(link.target.type==='belt'){
         const run=beltRun(state,link.target),p=-run.start/run.length;
@@ -781,13 +669,13 @@ function pushGenerator(state:GameState,tile:BufferTile){
   }
 }
 
-function pushTank(state:GameState,tile:BufferTile){
+function pushTank(state:GameState,tile:BufferTile, grid:GridReport){
   for(const item of Object.keys(tile.stock) as ItemId[]){
     if(!tile.stock[item])continue;
     for(const link of connections(state).outgoing.get(tile)??[]){
       const arm=link.sorter;
       if(arm){
-        if(arm.cargo||link.target.type!=='belt'&&!acceptsAt(link.target,item,link.targetStorey??0))continue;
+        if(!grid.bySorter.get(arm)?.eff||arm.cargo||link.target.type!=='belt'&&!acceptsAt(link.target,item,link.targetStorey??0))continue;
         arm.cargo={id:item,progress:0};
       }else if(link.target.type==='belt'){
         const run=beltRun(state,link.target),p=-run.start/run.length;
@@ -801,7 +689,7 @@ function pushTank(state:GameState,tile:BufferTile){
   }
 }
 
-function pushOutputs(state: GameState, tile: MachineTile): void {
+function pushOutputs(state: GameState, tile: MachineTile, grid:GridReport): void {
   for (const item of Object.keys(tile.outbuf) as ItemId[]) {
     if (!tile.outbuf[item]) continue;
     const links = connections(state).outgoing.get(tile);
@@ -814,7 +702,7 @@ function pushOutputs(state: GameState, tile: MachineTile): void {
       // Keep co-products on dedicated sorters even when one belt backs up.
       if(ports.length===2&&ports[((sorter?.outlet??index)+Number(!!tile.swapOutputs))%2]!==item)continue;
       if(sorter) {
-        if(sorter.cargo || (target.type!=='belt' && !acceptsAt(target,item,sorter.toStorey??0))) continue;
+        if(!grid.bySorter.get(sorter)?.eff||sorter.cargo || (target.type!=='belt' && !acceptsAt(target,item,sorter.toStorey??0))) continue;
         sorter.cargo={id:item,progress:0};
       } else if (target.type === 'belt') {
         const run=beltRun(state,target);
@@ -830,15 +718,15 @@ function pushOutputs(state: GameState, tile: MachineTile): void {
   }
 }
 
-function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: number, map: GeneratedMap): void {
+function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: number, map: GeneratedMap, grid:GridReport): void {
   if(tile.type==='exchange'&&tile.recipe==='discharge'){
-    pushOutputs(state,tile);
+    pushOutputs(state,tile,grid);
     return;
   }
   const status = machineStatus(tile, map, eff);
   tile.working = status === 'running' || status === 'slow';
   if (!tile.working) {
-    if (tile.type !== 'ejector') pushOutputs(state, tile);
+    if (tile.type !== 'ejector') pushOutputs(state, tile,grid);
     return;
   }
   if(tile.type==='launchpad'){
@@ -861,7 +749,7 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
       record(state,'made','water');
     }
     tile.progress%=1;
-    pushOutputs(state,tile);
+    pushOutputs(state,tile,grid);
     return;
   }
   if (tile.type === 'miner'||tile.type==='well') {
@@ -876,7 +764,7 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
         record(state, 'made', ore);
       }
     }
-    pushOutputs(state, tile);
+    pushOutputs(state, tile,grid);
     return;
   }
 
@@ -903,7 +791,7 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
         }
       }
     }
-    pushOutputs(state, tile);
+    pushOutputs(state, tile,grid);
     return;
   }
 
@@ -954,21 +842,21 @@ export function tick(state: GameState, dt: number): void {
 
   advanceRockets(state,dt);
   const map = getMap(state);
-  const eff = grid(state,dt).eff;
+  const grid=powerReport(state,dt);
   advanceFreight(state,dt);
-  updateSorters(state,dt);
+  updateSorters(state,dt,grid);
   for(const tile of Object.values(state.tiles)){
-    if(isGenerator(tile))pushGenerator(state,tile);
-    else if(tile.type==='tank')pushTank(state,tile);
+    if(isGenerator(tile))pushGenerator(state,tile,grid);
+    else if(tile.type==='tank')pushTank(state,tile,grid);
   }
-  updateBelts(state, dt);
+  updateBelts(state, dt,grid);
   for (const tile of Object.values(state.tiles)) {
-    if(isTower(tile))pushTower(state,tile);
+    if(isTower(tile))pushTower(state,tile,grid);
     else if (tile.type === 'storage') {
       if (tile.pulse > 0) tile.pulse = Math.max(0, tile.pulse - dt * 3.5);
-      pushStorage(state,tile);
+      pushStorage(state,tile,grid);
     } else if ('recipe' in tile) {
-      tickMachine(state, tile, dt, eff, map);
+      tickMachine(state, tile, dt, grid.byTile.get(tile)?.eff??0, map,grid);
     }
   }
   if (state.active) {

@@ -1,3 +1,4 @@
+import {portless} from '../game/powerGrid';
 import * as THREE from 'three';
 import { offset,wrap,tripleFace,portPad,STORAGE_SLOTS,address,mounting as socket,STOREY_HEIGHT } from '../game/layout';
 import { buildDeck,elevation } from './beltKit';
@@ -99,7 +100,7 @@ export class PortHints {
       this.entries=[];
       const marker=new THREE.Object3D();
       for(const t of Object.values(s.tiles)) {
-        if(t.type==='belt'||t.type==='wind'||t.type==='solar'||Math.abs(offset(x,t.x))>18*(t.pitch??1)||Math.abs(y-t.y)>14) continue;
+        if(t.type==='belt'||portless(t.type)||Math.abs(offset(x,t.x))>18*(t.pitch??1)||Math.abs(y-t.y)>14) continue;
         const fixed=t.type==='well'||t.type==='miner'||t.type==='pump';
         if(type==='sorter'&&fixed) continue;
         const lanes=t.type==='storage'?STORAGE_SLOTS:t.wide&&!fixed?[-1,0,1]:[0];
@@ -361,7 +362,7 @@ export class Blueprint {
       } else if(type==='well'||type==='pump'){
         const outlet=mesh(base,block,this.edge);
         outlet.position.set(0,2,5);outlet.scale.set(4,.5,.65);
-      } else if(type!=='wind' && type!=='solar') {
+      } else if(!portless(type as Tile['type'])) {
         if(type==='smelter'||type==='assembler'||type==='storage') {
           const half=type==='assembler'?8*Math.PI:4*Math.PI;
           for(const [x,z] of DIRS) {
