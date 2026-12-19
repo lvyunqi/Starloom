@@ -2,7 +2,7 @@ import {describe,expect,it} from 'vitest';
 import {newGame} from '../src/game/sim';
 import {burn} from '../src/game/expedition';
 import {FLIGHT_TIERS} from '../src/game/data';
-import {ATMOSPHERE_HEIGHT, BURST_FACTOR, baseFlightPower, flightPower, orbitalFlightPower, clearsGravity, coastDirection, CRUISE_MW, descentSpeed, flightStep, stopped} from '../src/game/flight';
+import {ATMOSPHERE_HEIGHT, BURST_FACTOR, baseFlightPower, flightPower, orbitalFlightPower, clearsGravity, coastDirection, CRUISE_MW, descentSpeed, flightStep, skimVelocity, SKIM_HEIGHT, stopped} from '../src/game/flight';
 import {escapeSpeed, gravity, MAX_PARCELS, orbitalProfile, orbitPoint, parcelDistance, recoverParcel, releaseParcel} from '../src/game/orbit';
 import {makeEnvelope,parseEnvelope,validateEnvelope} from '../src/save/envelope';
 
@@ -64,6 +64,25 @@ describe('powered flight',()=>{
     expect(Math.abs(space.velocity.up)).toBeLessThan(.001);
     expect(space.power).toBeGreaterThan(0);
     expect(flightStep(stopped(),stopped(),0,.05,false,false,20000,true).power).toBe(0);
+  });
+
+  it('lands from the atmosphere in a short controlled descent and holds a low surf hover',()=>{
+    let alt=ATMOSPHERE_HEIGHT,up=0,elapsed=0;
+    while(alt>0&&elapsed<5){
+      up=descentSpeed(alt,up,FLIGHT_TIERS[0].speed,1/60);
+      alt=Math.max(0,alt+up/60);
+      elapsed+=1/60;
+    }
+    expect(alt).toBe(0);
+    expect(elapsed).toBeLessThan(2.8);
+    expect(Math.abs(up)).toBeLessThan(1.2);
+    let hover=0,hoverAlt=0;
+    for(let i=0;i<90;i++){
+      hover=skimVelocity(hoverAlt,hover,1/60);
+      hoverAlt+=hover/60;
+    }
+    expect(hoverAlt).toBeCloseTo(SKIM_HEIGHT,1);
+    expect(skimVelocity(SKIM_HEIGHT,0,1/60)).toBe(0);
   });
 
   it('charges more power for stronger acceleration and returns to base while moving steadily',()=>{

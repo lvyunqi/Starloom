@@ -202,6 +202,7 @@ export type GameEvent =
   | { kind: 'tech'; id: TechId }
   | { kind: 'power' }
   | { kind: 'launch'; x: number; y: number }
+  | { kind: 'rocket'; x: number; y: number }
   | { kind: 'victory' }
   | { kind: 'craft'; id: string };
 

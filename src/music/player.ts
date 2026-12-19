@@ -1,3 +1,4 @@
+import { Effects, type Cue } from './effects';
 import { SETTINGS_KEY, type StorageAdapter } from '../platform/storage';
 import { Score, barSeconds, fadeCurve, type Scene, type Track } from './score';
 import { Footsteps } from './footsteps';
@@ -30,6 +31,7 @@ export class Music {
   private channels: Channel[] = [];
   private resuming = false;
   private master?: GainNode;
+  private effects?:Effects;
   private steps?: Footsteps;
   private current?: Voice;
   private outgoing?: Voice;
@@ -97,6 +99,7 @@ export class Music {
           audio.pause();
           return {audio, gain};
         });
+        this.effects = new Effects(ctx,this.master);
         this.steps = new Footsteps(ctx, this.master);
         void this.steps.prepare();
         this.context = ctx;
@@ -129,6 +132,7 @@ export class Music {
     this.level();
     if (this.silent) {
       this.steps?.clear();
+      this.effects?.clear();
       this.request?.abort();
       window.setTimeout(() => {
         if (this.silent) this.suspend();
@@ -145,6 +149,7 @@ export class Music {
 
   private suspend() {
     this.steps?.clear();
+    this.effects?.clear(true);
     this.current?.audio.pause();
     this.outgoing?.audio.pause();
     if (this.context) void this.context.suspend().catch(() => {});
@@ -163,6 +168,14 @@ export class Music {
     this.visibility();
   }
 
+  sound(id:Cue) {
+    if(!this.silent && this.active && this.context?.state==='running') this.effects?.play(id);
+  }
+
+  thrust(load=0) {
+    if(!this.silent && this.active && this.context?.state==='running') this.effects?.drive(load);
+  }
+
   gait(phase?: number, rate = 0) {
     if (phase === undefined || this.silent || !this.active || this.context?.state !== 'running') {
       this.steps?.clear();
@@ -171,6 +184,7 @@ export class Music {
 
   reset() {
     this.steps?.clear();
+    this.effects?.clear();
     this.score = new Score();
     this.resumeAt = {};
     this.encore = false;

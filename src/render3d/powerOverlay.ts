@@ -12,7 +12,7 @@ import type {GameState,Tile,BuildingId,Sorter} from '../game/types';
 const ground=(p:Point,h=.66)=>tilePoint(MAP_W-1-p.x,p.y,h);
 const shortage=(r:PowerStats)=>r.demand>r.supply;
 const paleYellow=0xffeb99;
-const amber=0xffdf83,red=0xff453d,cyan=0x67edff;
+const red=0xff453d,cyan=0x67edff;
 
 // One vertex-coloured draw per layer, including long lines crossing the date seam.
 class Batch {
@@ -54,21 +54,20 @@ class Batch {
 
 export class PowerOverlay {
   group=new THREE.Group();
-  private rim=new Batch(.64,5);
-  private fill=new Batch(.085,4);
+  private fill=new Batch(.12,4);
   private wires=new PlasmaLinks();
   private previewWires=new Batch(.98,6);
   private alerts=new PowerAlerts();
   private network?:Map<Tile,PowerStats>;
-  private batches=[this.rim,this.fill,this.previewWires];
+  private batches=[this.fill,this.previewWires];
   private last='';
   private state?:GameState;
   visibleFields:Tile[]=[];
   constructor(){
-    this.group.add(this.fill.mesh,this.rim.mesh,this.wires.mesh,this.previewWires.mesh,this.alerts.mesh);
+    this.group.add(this.fill.mesh,this.wires.mesh,this.previewWires.mesh,this.alerts.mesh);
   }
-  private ring(s:GameState,n:Site,color:number,highlight:boolean){
-    this.rim.begin();this.fill.begin();
+  private ring(s:GameState,n:Site,color:number){
+    this.fill.begin();
     const r=field(n.type),count=Math.max(40,r*12);
     const point=(a:number,d:number)=>{
       const y=n.y+Math.sin(a)*d;
@@ -76,10 +75,9 @@ export class PowerOverlay {
     };
     for(let i=0;i<count;i++){
       const a=2*Math.PI*i/count,b=2*Math.PI*(i+1)/count;
-      this.rim.quad(point(a,r),point(b,r),point(b,r-(highlight?.105:.065)),point(a,r-(highlight?.105:.065)),color);
       for(let d=0;d<r;d+=2){
         const outer=Math.min(r,d+2);
-        this.fill.quad(point(a,d),point(b,d),point(b,outer),point(a,outer),color===paleYellow?paleYellow:0x4d9ed0);
+        this.fill.quad(point(a,d),point(b,d),point(b,outer),point(a,outer),color);
       }
     }
   }
@@ -120,7 +118,7 @@ export class PowerOverlay {
     this.network=grid.byTile;this.last=key;this.state=s;
     const palette=(n:Tile)=>{
       const r=grid.byTile.get(n)!;
-      return shortage(r)?paleYellow:focus===r?cyan:amber;
+      return shortage(r)?paleYellow:focus===r?cyan:0x4d9ed0;
     };
     const anchors:Vec3[]=[];
     for(const [t,r] of grid.byTile)if(shortage(r)&&!mask.has(t)){
@@ -131,10 +129,10 @@ export class PowerOverlay {
       if(centre)anchors.push(centre.toArray());
     }
     this.alerts.reset(anchors,view);
-    for(const n of existing)this.ring(s,n,palette(n),!!type||grid.byTile.get(n)===focus);
+    for(const n of existing)this.ring(s,n,palette(n));
     const prior:Site[]=[...existing];
     for(const n of ghosts){
-      this.ring(s,n,valid?cyan:red,true);
+      this.ring(s,n,valid?cyan:red);
       if(valid)for(const other of prior)if(linked(s,n,other))this.previewLink(n,other);
       prior.push(n);
     }

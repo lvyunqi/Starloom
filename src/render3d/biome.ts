@@ -5,56 +5,13 @@ import { type EcologyMode } from '../game/galaxy';
 import { randomAt } from '../game/deposits';
 import type { GeneratedMap } from '../game/types';
 import { SPHERE_RADIUS as R, tileDir, tileQuat } from '../geo/sphere';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {treeShape,canopyMaterial} from './homeTrees';
 
 const tau=Math.PI*2;
 const smooth=T.MathUtils.smoothstep;
 
 import {snapColumn} from '../game/rings';
 import {terrain} from '../game/coast';
-
-function treeShape(pine:boolean) {
-  const parts:T.BufferGeometry[]=[];
-  function branch(g:T.BufferGeometry,c:number,x:number,y:number,z:number) {
-    const geom=g.index?g.toNonIndexed():g;
-    geom.translate(x,y,z);
-    const colors=new Float32Array(geom.attributes.position.count*3);
-    const tint=new T.Color(c);
-    for(let i=0;i<colors.length;i+=3) {
-      const light=.68+.48*smooth(geom.attributes.position.getY(i/3),y-1,y+1);
-      tint.toArray(colors,i);
-      for(let c=0;c<3;c++) colors[i+c]*=light;
-    }
-    geom.setAttribute('color',new T.BufferAttribute(colors,3));
-    parts.push(geom);
-  }
-  branch(new T.CylinderGeometry(.14,.33,3,6),0x6b4730,0,1.4,0);
-  for(let j=0;j<5;j++) {
-    const a=j*2.4,g=new T.CylinderGeometry(.06,.16,1.45,5).rotateZ(.7).rotateY(a);
-    branch(g,0x514333,Math.cos(a)*.52,2+j*.3,Math.sin(a)*.52);
-  }
-  if(pine) {
-    for(let j=0;j<3;j++) branch(new T.ConeGeometry(1.7-j*.36,3,7),[0x16453c,0x277054,0x6f9d56][j],0,2.7+j*1.2,0);
-  } else {
-    for(let j=0;j<4;j++) branch(new T.IcosahedronGeometry(1.48,j===3?1:0).scale(1,.87,1),
-      [0x346947,0x577d38,0x688d44,0xa4af4f][j],j===3?0:Math.cos(j*2.1),3+j*.45,j===3?0:Math.sin(j*2.1));
-  }
-  // Offset sprays break up the canopy silhouette without extra draw calls.
-  for(let j=0;j<13;j++){
-    const angle=j*2.4, radius=(pine?1.12:1.69)*(1-j*.041);
-    const spray=new T.OctahedronGeometry(1).scale(.52,.67,.9)
-      .rotateX(pine?.88:-.47).rotateY(angle);
-    const foliage=pine?[0x235445,0x317458,0x639959]:[0x43743f,0x769644,0xabc858];
-    branch(spray,foliage[Math.floor(j/5)],Math.sin(angle)*radius,2.4+j*.23,Math.cos(angle)*radius);
-  }
-  const merged=mergeGeometries(parts)!;
-  // Life-world vegetation should read at the engineer's scale instead of
-  // looking like decorative shrubs. Keep the footprint unchanged for mobile
-  // batching and raise the canopy into the robot's sight line.
-  merged.scale(1.12,1.91,1.12);
-  parts.forEach(g=>g.dispose());
-  return merged;
-}
 
 function meadow() {
   const vertices:number[]=[],colors:number[]=[];
@@ -141,7 +98,7 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
   };
   const group=new T.Group();
   const rng=(i:number)=>randomAt(seed+17,i);
-  const plantMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.91,flatShading:true});
+  const plantMat=canopyMaterial(time);
   const shadeMat=new T.MeshBasicMaterial({transparent:true,opacity:.35,color:0x031317,depthWrite:false});
   const dummy=new T.Object3D();
   const sets:{mesh:T.InstancedMesh;shadow:T.InstancedMesh;points:{x:number;y:number;m:T.Matrix4}[];active:{x:number;y:number;m:T.Matrix4}[]}[]=[];
@@ -164,7 +121,7 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
       dummy.updateMatrix();
       points.push({x,y,m:dummy.matrix.clone()});
     }
-    const shape=type===2?meadow():treeShape(type===0);
+    const shape=type===2?meadow():treeShape(type===0,seed);
     const mesh=new T.InstancedMesh(shape,type===2?new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:1}):plantMat,points.length);
     const shadow=new T.InstancedMesh(new T.CircleGeometry(type===2?.7:2.4,10).rotateX(-Math.PI/2).translate(0,.09,0),shadeMat,points.length);
     group.add(mesh,shadow);
@@ -186,7 +143,7 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
     if(revision===view.revision) return;
     revision=view.revision;
     for(const set of sets) {
-      const radius=set===sets[2]?3:17;
+      const radius=set===sets[2]?3:20;
       let n=0;
       for(const {m} of set.active) {
         if(!view.sees(centre.setFromMatrixPosition(m),radius)) continue;
