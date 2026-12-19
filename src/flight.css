@@ -11,7 +11,9 @@
   height: clamp(118px, 40vh, 212px);
 }
 #ui #joy-base {
-  left: calc(50% - var(--ring) / 2);
+  /* Resting ring stays close to the left thumb. The active zone still spans
+     the whole left control area and re-centres the ring under a touch. */
+  left: clamp(18px, 3vw, 28px);
   top: calc(58% - var(--ring) / 2);
   --ring: clamp(88px, 25vh, 124px);
   width: var(--ring);

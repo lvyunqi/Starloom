@@ -27,6 +27,8 @@ try {
   await tap('[data-action=start-new-confirm]');
   await tap('[data-action=close-panel]');
   await shot('ground');
+  const restingJoy=await p.locator('#joy-base').boundingBox();
+  assert.ok(restingJoy && restingJoy.x < 120, 'resting joystick should stay near the left edge');
   assert.equal(await p.locator('.bb-cat').last().innerText(),'全部');
   const fall=await p.evaluate(()=>{
     const s=window.__starloom.stage;
