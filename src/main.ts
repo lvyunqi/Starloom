@@ -19,6 +19,7 @@ import { releaseParcel, recoverParcel } from './game/orbit';
 import { FlightControls } from './input/flight';
 import type { SaveView } from './save/envelope';
 import './mineralHUD.css';
+import './powerHud.css';
 import {createUpdater,prepareResources} from './platform/updates';
 import {removeSelection,upgradeIndustry} from './game/sim';
 import {beltSegment,paths} from './game/logistics';

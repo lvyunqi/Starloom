@@ -88,7 +88,7 @@ export class PowerOverlay {
     if(t.type==='wind')return 5.8;
     return 4.6;
   }
-  update(s:GameState,time:number,type:string,cells:Point[],edit:Tile[],delta:Point,selected:Tile|undefined,valid:boolean){
+  update(s:GameState,time:number,type:string,cells:Point[],edit:Tile[],delta:Point,selected:Tile|undefined,valid:boolean,grid=powerReport(s)){
     const moving=selected?[]:edit.filter(gridNode);
     const ghosts:Site[]=moving.map(t=>({...t,x:wrap(t.x+delta.x),y:t.y+delta.y}));
     if(type&&type!=='sorter'&&type!=='bridge'){
@@ -97,7 +97,6 @@ export class PowerOverlay {
         if(gridNode(n))ghosts.push(n);
       }
     }
-    const grid=powerReport(s);
     const focus=selected?grid.byTile.get(selected):undefined;
     const mask=new Set(moving);
     const previewing=ghosts.length>0;

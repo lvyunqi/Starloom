@@ -27,7 +27,7 @@ const trim=new THREE.MeshStandardMaterial({color:0xe3c69a});
 const film=new THREE.PlaneGeometry(1,1).rotateX(Math.PI/2);
 const flow=new THREE.ShaderMaterial({
   transparent:true,depthWrite:false,side:THREE.DoubleSide,
-  uniforms:{clock:{value:0}},
+  uniforms:{clock:{value:0},outage:{value:false}},
   vertexShader:`
     varying vec2 v;
     void main(){
@@ -36,6 +36,7 @@ const flow=new THREE.ShaderMaterial({
     }`,
   fragmentShader:`
     uniform float clock;
+    uniform bool outage;
     varying vec2 v;
     void main(){
       float side=abs(v.x*2.-1.);
@@ -43,10 +44,14 @@ const flow=new THREE.ShaderMaterial({
       float pulse=pow(phase,3.)*(1.-smoothstep(.9,1.,phase));
       float edge=1.-smoothstep(.72,1.,side);
       vec3 tint=mix(vec3(.015,.18,.23),vec3(.38,1.,.94),pulse);
+      if(outage)tint=vec3(1.,.012,.008)*(.76+.37*sin(clock*4.2));
       gl_FragColor=vec4(tint,.93*edge);
       #include <colorspace_fragment>
     }`
 });
+const warningFlow=flow.clone();
+warningFlow.uniforms.clock=flow.uniforms.clock;
+warningFlow.uniforms.outage.value=true;
 const square=new THREE.PlaneGeometry(3.15,3.15).rotateX(-Math.PI/2);
 const plate=new THREE.MeshBasicMaterial({transparent:true,depthTest:false,depthWrite:false,toneMapped:false,side:THREE.DoubleSide,opacity:.86});
 
@@ -261,7 +266,8 @@ export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material,start
   strip.scale.set(2.2,1,Math.max(length*.68,length-2.8));
   strip.position.y=beamDepth/2+.04;
   strip.renderOrder=14;
-  return {pivot,length,baseHeight,startHeight,endHeight};
+  const setOutage=(dark:boolean)=>{strip.material=dark?warningFlow:flow;};
+  return {pivot,length,baseHeight,startHeight,endHeight,setOutage};
 }
 
 export class Blueprint {

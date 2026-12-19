@@ -52,12 +52,14 @@ export function lineMast(tall:boolean){
     ]),
     merge([
       torus(2.4,.11,PAL.cyan,[0,1.13,0],horizontal,1.65,6,20),
+      ...[.32,.60,.89].map(f=>torus(tall?1.7:1.06,.105,PAL.cyan,[0,h*f,0],horizontal,1.9,5,16)),
+      ...sides.map(x=>box(2.5,.16,.16,PAL.cyan,[x*2.1,h+.48,.99],undefined,2)),
       box(1.18,.18,.12,PAL.cyan,[0,4.28,0],undefined,1.7),
       ...sides.flatMap(x=>sides.map(z=>[
         box(.14,.14,.14,PAL.cyan,[x*3.1,h+.76,z*.72],undefined,2.2),
         sph(.2,PAL.amber,[x*3.1,h+2.02,z*.72],8,6,2.1),
       ]).flat()),
-      sph(.35,PAL.cyan,[0,h+4.48,0],10,7,2.6),
+      sph(.55,PAL.cyan,[0,h+4.48,0],10,7,2.6),
     ])
   ];
 }
