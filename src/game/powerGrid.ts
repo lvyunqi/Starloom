@@ -1,5 +1,6 @@
 import {BUILDINGS,ITEMS,MACHINE_OUT_CAP,MAP_W,MAP_H} from './data';
-import {capacityMJ,machinePower,sorterPower} from './rates';
+import {capacityMJ,machinePower,sorterPower,STEP} from './rates';
+import {flightProfile} from './expedition';
 import {isTower,specs} from './freight';
 import {solarEfficiency,windEfficiency} from './astronomy';
 import {record} from './production';
@@ -26,7 +27,7 @@ export const reach=(type:BuildingId)=>type==='pylon'?30:type==='spaceRelay'||typ
 export const field=(type:BuildingId)=>type==='spaceRelay'?15:type==='wind'||isPole(type)?3:radius(type)+1;
 export function distance(s:GameState,a:Point,b:Point){
   const rings=s.geology?.rings;
-  return Math.hypot(offset(a.x,b.x)/Math.max(pitch(a.y,rings),pitch(b.y,rings)),a.y-b.y);
+  return Math.hypot(offset(a.x,b.x)/Math.max(pitch(Math.round(a.y),rings),pitch(Math.round(b.y),rings)),a.y-b.y);
 }
 export const linked=(s:GameState,a:Site,b:Site)=>distance(s,a,b)<=Math.max(reach(a.type),reach(b.type));
 export const loadRatio=(r:PowerStats)=>r.demand===0?0:r.demand/r.supply;
@@ -67,10 +68,10 @@ function topology(s:GameState,tiles:Tile[],arms:Sorter[]){
   const offline=empty();
   // A load can use one circuit only. A disconnected pole cannot steal an
   // overlapping load from a circuit that contains a generator.
-  function covering(points:Tile[]){
+  function covering(points:Point[]){
     let best=Infinity,result=offline;
     for(const point of points){
-      for(let y=point.y-15;y<=point.y+15;y++){
+      for(let y=Math.ceil(point.y-15);y<=point.y+15;y++){
         const row=rows.get(y);
         if(row)for(const n of row){
           const d=distance(s,n,point);
@@ -93,7 +94,7 @@ function topology(s:GameState,tiles:Tile[],arms:Sorter[]){
     group.sorters.push(arm);bySorter.set(arm,group);
   }
   const types=tiles.map(t=>t.type),stamps=tiles.map(stamp),ends=arms.map(endpoints);
-  return {tiles,arms:[...arms],types,stamps,ends,regions,offline,byTile,bySorter,nodes,edges,rings:s.geology?.rings};
+  return {tiles,arms:[...arms],types,stamps,ends,regions,offline,byTile,bySorter,nodes,edges,covering,rings:s.geology?.rings};
 }
 const stamp=(t:Tile)=>(t.y*MAP_W+t.x)*2+Number(t.type==='exchange'&&t.recipe==='discharge');
 const endpoints=(a:Sorter)=>a.from+'>'+a.to;
@@ -108,17 +109,37 @@ function network(s:GameState){
   return fresh;
 }
 
+// The moving load follows the pilot's view position without changing the
+// saved factory or invalidating the static network on every step.
+const receivers=new WeakMap<GameState,Point>();
+export const MECH_GRID_KW=600;
+export const MECH_GRID_HEIGHT=5;
+export function setMechPosition(s:GameState,x:number,y:number,alt:number){
+  if(alt<=MECH_GRID_HEIGHT)receivers.set(s,{x,y});
+  else receivers.delete(s);
+}
+
 // Only simulation ticks pass a positive dt. Read-only probes never burn fuel.
 export function powerReport(s:GameState,dt=0){
-  const {tiles,regions,offline,byTile,bySorter,nodes,edges}=network(s);
+  const {tiles,regions,offline,byTile,bySorter,nodes,edges,covering}=network(s);
+  const pilot=receivers.get(s);
+  const charge=s.charge??60,capacity=flightProfile(s).capacity;
+  const local=pilot&&charge<capacity?covering([pilot]):undefined;
   settle(s,offline,dt);
-  let supply=0,demand=offline.demand,served=0;
+  let supply=0,demand=offline.demand,served=0,mechKW=0;
   for(const r of regions){
     settle(s,r,dt);
+    // Take surplus after machines and freight. Never trigger battery
+    // discharge or turn the pilot into a cause of brownouts.
+    if(r===local&&r.supply>r.demand){
+      mechKW=Math.min(MECH_GRID_KW,r.supply-r.demand,(capacity-charge)*1000/(dt||STEP));
+      r.demand=Math.min(r.supply,r.demand+mechKW);
+      if(dt>0)s.charge=Math.min(capacity,charge+mechKW*dt/1000);
+    }
     supply+=r.supply;demand+=r.demand;served+=Math.min(r.supply,r.demand);
   }
   const total={supply,demand,eff:demand?served/demand:1};
-  return {tiles,regions,offline,byTile,bySorter,nodes,edges,total};
+  return {tiles,regions,offline,byTile,bySorter,nodes,edges,total,mechKW};
 }
 export type GridReport=ReturnType<typeof powerReport>;
 export const powerStats=(s:GameState)=>powerReport(s).total;

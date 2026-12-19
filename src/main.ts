@@ -1,4 +1,4 @@
-import {fieldAt,portless} from './game/powerGrid';
+import {fieldAt,portless,setMechPosition} from './game/powerGrid';
 import {dockRoute} from './game/beltRouting';
 import {pitch,snapColumn} from './game/rings';
 import {STEP} from './game/rates';
@@ -22,7 +22,7 @@ import './mineralHUD.css';
 import './powerHud.css';
 import './holographic.css';
 import {createUpdater,prepareResources} from './platform/updates';
-import {removeSelection,upgradeIndustry} from './game/sim';
+import {removeSelection,removeStorageLayer,upgradeIndustry} from './game/sim';
 import {beltSegment,paths} from './game/logistics';
 import type {StorageTile} from './game/types';
 import { workshop,enqueue,cancelLatest,transfer } from './game/inventory';
@@ -576,8 +576,11 @@ async function boot() {
       painting=false;
       refreshUI();
     },
-    isMoveTarget:(x,y)=>!!selected&&!selected.details&&stage.mode==='planet'&&!ui.panel&&!demolition.active&&!buildMode&&!sorting
-      &&stage.pickObject(state,x,y)===inspected(),
+    isMoveTarget:(x,y)=>{
+      if(!selected||selected.details||stage.mode!=='planet'||ui.panel||demolition.active||buildMode||sorting)return false;
+      const hit=stage.pickObjectDetail(state,x,y);
+      return !!hit&&hit.tile===inspected()&&hit.storey===(selected.storey??0);
+    },
     onMoveStart:(x,y)=>{
       const target=inspected();
       if(!target) return false;
@@ -925,11 +928,22 @@ async function boot() {
       case 'collect': if (selected) { const r = collectOutputs(state, selected.x, selected.y); if (r.ok) { ui.toast(r.collected ? '收取了 ' + r.collected + ' 件物品' : '没有可收取的物品'); save.markDirty(); refreshUI(); } } break;
       case 'load-sail': if (selected) { const r = loadEjector(state, selected.x, selected.y, 1); if (r.ok) { ui.toast('装填 1 枚太阳帆 → ' + ((state.tiles[selected.x + ',' + selected.y] as any)?.inbuf?.solar_sail ?? 0) + ' / 40', 'good'); save.markDirty(); refreshUI(); } else ui.toast(r.reason || '无法装填', 'warn'); } break;
       case 'load-sail-all': if (selected) { const r = loadEjector(state, selected.x, selected.y, 40); if (r.ok) { ui.toast('装填 ' + r.loaded + ' 枚太阳帆', 'good'); save.markDirty(); refreshUI(); } else ui.toast(r.reason || '无法装填', 'warn'); } break;
+      case 'select-floor': {
+        const target=inspected(),floor=Number(id);
+        if(!selected||target?.type!=='storage'||!Number.isInteger(floor)||floor<0||floor>(target.stacked??0))break;
+        selected.storey=floor;
+        ui.haptic();refreshUI();break;
+      }
       case 'remove-building': {
         const target=inspected();
         if(!target) break;
-        const r=removeSelection(state,[target]);
-        if(r.ok) { music.sound('recycle'); ui.toast('已回收设备和货物'); selected=null; save.markDirty(); refreshUI(); }
+        const floor=selected?.storey??0;
+        const single=target.type==='storage'&&!!target.stacked;
+        const r=single?removeStorageLayer(state,target,floor):removeSelection(state,[target]);
+        if(r.ok) {
+          music.sound('recycle'); ui.toast(single?'已回收第 '+(floor+1)+' 层及其货物':'已回收设备和货物');
+          selected=null; stage.signature='';save.markDirty(); refreshUI();
+        }
         else ui.toast(r.reason!,'warn');
         break;
       }
@@ -1190,6 +1204,7 @@ async function boot() {
     if (stellar && stage.mode === 'planet' && ui.panel!=='atlas') { stellar.dispose(); stellar = undefined; }
     if (!paused()) {
       acc += dtReal; let n = 0;
+      if(acc>=STEP)setMechPosition(state,stage.botFx,stage.botFy,stage.botAlt);
       while (acc >= STEP && n < 5) { tick(state, STEP); acc -= STEP; n++; }
       if (acc > STEP * 4) acc = 0;
     }

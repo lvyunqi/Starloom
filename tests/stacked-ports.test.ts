@@ -1,7 +1,7 @@
 import {expect,it} from 'vitest';
 import {newGame,tick,type BeltTile,type GameState,type StorageTile} from '../src/game';
 import {beltRun,connections,installSorter,sorterTile} from '../src/game/logistics';
-import {removeSelection} from '../src/game/sim';
+import {removeSelection,removeStorageLayer} from '../src/game/sim';
 import {relocate} from '../src/game/relocate';
 import {buildLine} from '../src/game/construction';
 import {storageLevel,STOREY_HEIGHT} from '../src/game/layout';
@@ -23,6 +23,49 @@ function pair(s:GameState,dir:0|1|3) {
   ground.decks=[deck];s.tiles['22,60']=ground;
   return {ground,deck};
 }
+
+it('refunds only the chosen floor, its sorter and in-flight cargo atomically',()=>{
+  const {s,box}=setup();pair(s,0);
+  const port={side:1,slot:1};
+  expect(installSorter(s,'20,60','22,60',0,0,port).ok).toBe(true);
+  expect(installSorter(s,'20,60','22,60',1,2,port).ok).toBe(true);
+  box.slots.coal=15;box.upper![0].iron_ore=100;
+  s.sorters![1].cargo={id:'iron_ore',progress:.4};
+  s.inv={coal:3600}; // Two kit stacks, one box, one ore stack, no room for the extra ore.
+  const before=JSON.stringify(s);
+  expect(removeStorageLayer(s,box,1).ok).toBe(false);
+  expect(JSON.stringify(s)).toBe(before);
+  s.inv={};
+  expect(removeStorageLayer(s,box,0).ok).toBe(false);
+  expect(removeStorageLayer(s,box,1).ok).toBe(true);
+  expect(s.inv).toEqual({iron_ore:101});
+  expect(s.kits).toMatchObject({storage:1,sorter:3});
+  expect(box).toMatchObject({slots:{coal:15},capacity:24,stacked:0,upper:[]});
+  expect(s.sorters).toHaveLength(1);
+  expect(validateEnvelope(makeEnvelope(s)).ok).toBe(true);
+});
+
+it('keeps elevated belts and cargo intact when their upper door is removed',()=>{
+  const {s,box}=setup(),{ground,deck}=pair(s,3);
+  deck.items.push({id:'coal',p:.5});
+  expect(removeStorageLayer(s,box,0).ok).toBe(false);
+  expect(removeStorageLayer(s,box,1).ok).toBe(true);
+  expect(connections(s).incoming.get(box)?.map(l=>l.source)).toEqual([ground]);
+  expect(beltRun(s,deck).output).toBeUndefined();
+  expect(deck.items).toEqual([{id:'coal',p:.5}]);
+  expect(validateEnvelope(makeEnvelope(s)).ok).toBe(true);
+});
+
+it('settles free layers after removing an interior bin and the bottom bin',()=>{
+  const {s,box}=setup(3);
+  box.slots.coal=4;box.upper=[{iron_ore:2},{coal:6}];
+  expect(removeStorageLayer(s,box,1).ok).toBe(true);
+  expect(box.upper).toEqual([{coal:6}]);
+  expect(removeStorageLayer(s,box,0).ok).toBe(true);
+  expect(box.slots).toEqual({coal:6});
+  expect(s.kits?.storage).toBe(2);
+  expect(validateEnvelope(makeEnvelope(s)).ok).toBe(true);
+});
 
 it('routes each belt into its own bin and holds cargo at a full upper door',()=>{
   const {s,box}=setup(),{ground,deck}=pair(s,3);

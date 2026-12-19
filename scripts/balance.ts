@@ -1,7 +1,7 @@
 // Regenerate with npm run balance. All counts come from the shipped simulation.
 import {readFileSync,writeFileSync} from 'node:fs';
 import {TECHS,TECH_REQUIRES,BUILDINGS,ITEMS,RECIPES,INDUSTRY_RATE,INDUSTRY_UPGRADE_COST,HAND_RECIPES,INDUSTRY_RECIPE_TIER,FLIGHT_TIERS,BELT_SPEED,BELT_GAP} from '../src/game/data';
-import {ATMOSPHERE_HEIGHT,clearsGravity,BURST_FACTOR,CRUISE_MW,flightStep,stopped} from '../src/game/flight';
+import {ATMOSPHERE_HEIGHT,clearsGravity,BURST_FACTOR,IDLE_MW,CRUISE_MW,flightStep,stopped} from '../src/game/flight';
 import {generateGalaxy} from '../src/game/galaxy';
 import {planetDistanceAU} from '../src/game/astronomy';
 import {specs,fleetRate,launchMJ,systemSpeed,droneSpeed} from '../src/game/freight';
@@ -131,7 +131,7 @@ table('建造件|研究|制造秒|成本|I / II / III kW', (Object.keys(equipmen
 table('手工制品|研究|秒|投入|产出',HAND_RECIPES.map(r=>[r.name,r.need?.map(tech).join('、')??'开局',r.time,names(r.in),r.out]));
 p('交换站额定功率随速度线性增长。每次充电取电 333.333 MJ，存入 300 MJ，效率 90%。放电仅补缺口，低负载时延长放电时间。各区域独立结算，缺电时加工与分拣速度按本区供需比缩放。物流塔只分配本区余电。风机按风力、光伏按日照发电，表中为额定值。满载预算计入分拣器，空间电磁中继器另按每台 90 kW 计。');
 p('机甲燃料表示可利用的游戏能量，各材料处理效率不同。'+Object.entries(fuelMJ).map(([k,n])=>ITEMS[k as ItemId].name+' '+n+' MJ').join('，')+'。');
-p('基础飞行功耗为 20 + 40 × 当前速度 / 本档巡航速度（kW），达到巡航速度时为 '+CRUISE_MW*1000+' kW。匀速、减速及无推力下落只计基础功耗。推进提速时，额外功耗为剩余功率裕量乘以实际正加速度与本档峰值加速度之比，最高为额定功率。同步圆轨道是无推力自由环绕，定速巡航功耗为零，只有按住加速时才计基础与加速功耗。深空静止时功耗为零。下表按每步 50 ms 从地表垂直加速至大气层外（'+ATMOSPHERE_HEIGHT+' m）并达到当地逃逸速度，不计补能。脱离后可单独启动速率芯，每枚可用 '+ITEMS.boost_cell.boost!.duration+' 秒。');
+p('基础飞行功耗为 '+IDLE_MW*1000+' + '+Math.round((CRUISE_MW-IDLE_MW)*1000)+' × 当前速度 / 本档巡航速度（kW），达到巡航速度时为 '+CRUISE_MW*1000+' kW。匀速、减速及无推力下落只计基础功耗。推进提速时，额外功耗为剩余功率裕量乘以实际正加速度与本档峰值加速度之比，最高为额定功率。同步圆轨道是无推力自由环绕，定速巡航功耗为零，只有按住加速时才计基础与加速功耗。深空静止时功耗为零。下表按每步 50 ms 从地表垂直加速至大气层外（'+ATMOSPHERE_HEIGHT+' m）并达到当地逃逸速度，不计补能。脱离后可单独启动速率芯，每枚可用 '+ITEMS.boost_cell.boost!.duration+' 秒。');
 table('飞行模式|储能 MJ|巡航 m/s|加速 m/s|速率芯 m/s|峰值 MW|脱离用时 s|脱离耗能 MJ',FLIGHT_TIERS.map((f,i)=>{
   let alt=0,time=0,mj=0,v=stopped();
   const dt=.05;

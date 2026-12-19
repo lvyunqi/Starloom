@@ -37,7 +37,7 @@ export function fuelPanel(s:GameState) {
         <h3>${label}</h3>
         <div class="mech-energy"><header>储能<b data-charge></b></header><div><i></i></div></div>
         <dl>${metrics.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+v+'</dd></div>').join('')}</dl>
-        <small data-core></small><small data-burst></small>
+        <small data-grid-charge></small><small data-core></small><small data-burst></small>
       </section>
       </div></section>
     <section class="hud-pane">
@@ -46,13 +46,14 @@ export function fuelPanel(s:GameState) {
     </section></div>`;
 }
 
-export function patchCharacter(root:HTMLElement,s:GameState) {
+export function patchCharacter(root:HTMLElement,s:GameState,mechKW=0) {
   const charge=s.charge??60,{capacity}=flightProfile(s);
   const update=(selector:string,value:string)=>{
     const el=root.querySelector(selector)!;
     if(el.textContent!==value)el.textContent=value;
   };
   update('[data-charge]',+charge.toFixed(1)+' / '+capacity+' MJ');
+  update('[data-grid-charge]',mechKW>0?'电网补能 +'+Math.round(mechKW)+' kW':'');
   root.querySelector<HTMLElement>('.mech-energy i')!.style.width=Math.min(100,charge/capacity*100)+'%';
   update('[data-core]',s.core?ITEMS[s.core.id].name+' · '+Math.ceil(s.core.mj)+' MJ':'燃烧室待机');
   update('[data-burst]',s.boostLeft?'速率芯余量 '+Math.ceil(s.boostLeft)+' 秒':'');

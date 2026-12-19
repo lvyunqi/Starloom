@@ -182,8 +182,8 @@ export class RemovalPreview {
     ctx.strokeStyle='#ff3646'; ctx.lineWidth=11; ctx.stroke();
     this.cross=new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),depthTest:false,depthWrite:false,transparent:true});
   }
-  update(s:GameState,tiles:Tile[],bodies:Record<string,THREE.BufferGeometry>,scale:(type:string)=>number,delta?:Cell,valid=true,stacking=false) {
-    const shift=JSON.stringify([delta,valid,stacking,tiles.map(t=>t.type==='storage'?t.stacked:t.type==='belt'?[t.dir,t.bridge?.dir]:t.facing)]);
+  update(s:GameState,tiles:Tile[],bodies:Record<string,THREE.BufferGeometry>,scale:(type:string)=>number,delta?:Cell,valid=true,stacking=false,storey?:number) {
+    const shift=JSON.stringify([delta,valid,stacking,storey,tiles.map(t=>t.type==='storage'?t.stacked:t.type==='belt'?[t.dir,t.bridge?.dir]:t.facing)]);
     if(shift===this.shift && tiles.length===this.previous.length && tiles.every((t,i)=>this.previous[i]===t)) return;
     this.shift=shift;
     this.red.color.setHex(delta&&valid?0x26ff9e:0xff152c);
@@ -201,8 +201,9 @@ export class RemovalPreview {
         body.position.copy(point(t,TILE_ALT));
         body.quaternion.copy(turn(t,t.facing??1));
         body.scale.set(...cellScale(t.y,pitch(t.y,s.geology?.rings),t.facing??1,t.type)).multiplyScalar(t.type==='wind'?1:scale(t.type));
-        if(stacking && t.type==='storage') {
-          body.position.copy(point(t,TILE_ALT+STOREY_HEIGHT*((t.stacked??0)+1)));
+        if(t.type==='storage' && (stacking||storey!==undefined)) {
+          const floor=stacking?(t.stacked??0)+1:storey!;
+          body.position.copy(point(t,TILE_ALT+STOREY_HEIGHT*floor));
         } else if(t.type==='storage') for(let i=1;i<=(t.stacked??0);i++){
           const layer=body.clone();
           layer.position.copy(point(t,TILE_ALT+STOREY_HEIGHT*i));

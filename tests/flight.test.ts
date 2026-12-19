@@ -96,8 +96,8 @@ describe('powered flight',()=>{
   it('draws speed-dependent base power and bills only positive drive acceleration',()=>{
     FLIGHT_TIERS.forEach(({cruise,peak,speed},tier)=>{
       const base=baseFlightPower(cruise,tier,true);
-      expect(base).toBeCloseTo(.06,10);
-      expect(baseFlightPower(0,tier,true)).toBeGreaterThan(0);
+      expect(base).toBeCloseTo(.072,10);
+      expect(baseFlightPower(0,tier,true)).toBeCloseTo(.024,10);
       expect(baseFlightPower(speed,tier,false)).toBeGreaterThan(base);
       expect(flightPower(cruise+1,cruise,.1,tier,true)).toBe(base);
       expect(flightPower(cruise,cruise,.1,tier,true)).toBe(base);

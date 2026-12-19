@@ -5,7 +5,8 @@ import { FLIGHT_TIERS } from './data';
 export const ATMOSPHERE_HEIGHT = 54;
 export const TAKEOFF_HEIGHT = 12;
 export const BURST_FACTOR = 3;
-export const CRUISE_MW = .06;
+export const IDLE_MW = .024;
+export const CRUISE_MW = .072;
 export type Velocity = { east: number; north: number; up: number };
 export const stopped = (): Velocity => ({ east: 0, north: 0, up: 0 });
 
@@ -16,7 +17,7 @@ const magnitude = (v: Velocity) => Math.hypot(v.east, v.north, v.up);
  * A truly stationary mech in deep space is the sole zero-power flight state. */
 export function baseFlightPower(speed:number,tier:number,gravityBound:boolean) {
   if (!gravityBound && speed === 0) return 0;
-  return .02 + (CRUISE_MW - .02) * speed / FLIGHT_TIERS[tier].cruise;
+  return IDLE_MW + (CRUISE_MW - IDLE_MW) * speed / FLIGHT_TIERS[tier].cruise;
 }
 
 export function flightPower(previous:number,current:number,dt:number,tier:number,bound:boolean) {
