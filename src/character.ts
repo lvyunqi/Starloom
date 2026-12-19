@@ -30,7 +30,7 @@ export function chamberPicker(s:GameState,index:number) {
 export function fuelPanel(s:GameState) {
   const {label,cruise,speed,peak}=flightProfile(s);
   const metrics=[['步行速度',walkSpeed(s.done)+' m/s'],['巡航速度',cruise+' m/s'],['最高速度',speed+' m/s'],['峰值功耗',peak+' MW'],['光伏上限',MECH_SOLAR_RECHARGE_MJ_PER_SECOND*1000+' kW']];
-  return `<div class="sheet character-sheet"><div class="sheet-head"><h2>工程机甲</h2><button class="x" data-action="close-panel" aria-label="关闭">×</button></div>
+  return `<div class="sheet character-sheet"><section class="hud-pane"><div class="sheet-head"><h2>工程机甲</h2></div>
     <div class="mech-layout">
       <div class="mech-portrait" aria-hidden="true"></div>
       <section class="mech-profile">
@@ -39,8 +39,11 @@ export function fuelPanel(s:GameState) {
         <dl>${metrics.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+v+'</dd></div>').join('')}</dl>
         <small data-core></small><small data-burst></small>
       </section>
+      </div></section>
+    <section class="hud-pane">
+      <div class="sheet-head"><h2>动力舱</h2><button class="x" data-action="close-panel" aria-label="关闭">×</button></div>
       <aside class="mech-bays"><section data-equipment>${equipment(s)}</section><section class="mech-picker" hidden></section></aside>
-    </div></div>`;
+    </section></div>`;
 }
 
 export function patchCharacter(root:HTMLElement,s:GameState) {

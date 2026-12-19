@@ -150,9 +150,5 @@
 }
 #ui .btn:disabled {opacity:.5;cursor:default}
 @media(orientation:portrait) and (max-width:640px) {
- #ui .bag-sheet {height:94dvh}
- #ui .bag-cols {grid-template-columns:1fr;grid-template-rows:minmax(0,43%) minmax(0,1fr)}
- #ui .bag-left {border-right:0;border-bottom:1px solid var(--line)}
- #ui .bag-right {padding-top:6px}
  #ui #actions {bottom:calc(var(--sab) + 86px)}
 }
