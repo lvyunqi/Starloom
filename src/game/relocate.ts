@@ -4,7 +4,7 @@ import {onShore} from './coast';
 import {address,blocked,wrap} from './layout';
 import {canReturn} from './inventory';
 import {harvest} from './mining';
-import {invalidateLinks,paths,remainingLanes} from './logistics';
+import {invalidateLinks,paths,remainingLanes,sorterTile} from './logistics';
 import type {GameState,Tile} from './types';
 
 export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=false) {
@@ -42,7 +42,7 @@ export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=fal
       if(copy.bridge) copy.bridge={...copy.bridge,...p,pitch:step};
       if(copy.decks) copy.decks=copy.decks.map(d=>({...d,...p,pitch:step}));
     }
-    if(chosen.has(s.tiles[address(t)])) moved.set(address(t),address(p));
+    moved.set(address(t),address(p));
     if(stack && copy.type==='belt') {
       const levels=new Set<number>();
       const lanes=[...paths(dest),...paths(copy)].map(({decks,...lane})=>lane);
@@ -55,14 +55,15 @@ export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=fal
       grid.tiles[address(p)]={...base,decks};
     } else grid.tiles[address(p)]=copy;
   }
-  const returned=s.sorters?.filter(f=>moved.has(f.from)!==moved.has(f.to))??[];
+  const destination=(k:string,h?:number)=>chosen.has(sorterTile(s,k,h)!)?moved.get(k):undefined;
+  const returned=s.sorters?.filter(f=>!!destination(f.from,f.fromStorey)!==!!destination(f.to,f.toStorey))??[];
   const refund:Record<string,number>={sorter:returned.length};
   for(const {cargo} of returned) if(cargo) refund[cargo.id]=(refund[cargo.id]??0)+1;
   if(returned.length && !canReturn(s,refund)) return '背包空间不足，无法回收分拣器和货物';
   if(!commit) return '';
   if(!dx&&!dy) return '位置未变';
   s.sorters=(s.sorters??[]).flatMap(f=>{
-    const a=moved.get(f.from),b=moved.get(f.to);
+    const a=destination(f.from,f.fromStorey),b=destination(f.to,f.toStorey);
     if(a&&b) return [{...f,from:a,to:b}];
     if(!a&&!b) return [f];
     if(s.kits) s.kits.sorter=(s.kits.sorter??0)+1;

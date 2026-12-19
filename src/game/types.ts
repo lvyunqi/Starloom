@@ -262,11 +262,17 @@ export interface GameState {
   _map?: GeneratedMap;
 }
 
+export interface PortRef { side:number; slot:number }
 export interface Sorter {
+  fromPort?:PortRef;
+  toPort?:PortRef;
+  // Storey is a zero-based bin on storage, or the transport level on a belt.
   filter?:ItemId;
   outlet?:0|1;
   from:string;
   to:string;
+  fromStorey?:number;
+  toStorey?:number;
   tier?: 1 | 2 | 3;
   cargo?: {id:ItemId; progress:number; pickup?:number; from?:Direction};
 }

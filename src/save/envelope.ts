@@ -1,3 +1,4 @@
+import { MAX_BELT_LEVEL } from '../game/layout';
 import {ATMOSPHERE_HEIGHT,BURST_FACTOR,type Velocity} from '../game/flight';
 import { validOrbit, validParcels, type Orbit } from '../game/orbit';
 import {flightTier,FLIGHT_TIERS} from '../game/data';
@@ -113,14 +114,14 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     if (type === 'belt') {
       if (typeof t.dir !== 'number' || ![0,1,2,3].includes(t.dir)) return { ok: false, reason: '传送带方向无效：' + k };
       if (!Array.isArray(t.items)) return { ok: false, reason: '传送带缺少物品列表：' + k };
-      if(t.decks!==undefined && (!Array.isArray(t.decks)||t.decks.length>3||t.bridge)) return {ok:false,reason:'带层无效'};
+      if(t.decks!==undefined && (!Array.isArray(t.decks)||t.decks.length>MAX_BELT_LEVEL||t.bridge)) return {ok:false,reason:'带层无效'};
       const decks=Array.isArray(t.decks)?t.decks:[];
       const heights=new Set<number>();
       for(const d of [t,...decks]) {
         if(!isObj(d)||d.type!=='belt'||d.x!==t.x||d.y!==t.y||!Array.isArray(d.items)||typeof d.dir!=='number'||![0,1,2,3].includes(d.dir)||(d.tier!==undefined&&![1,2,3].includes(d.tier as number))) return {ok:false,reason:'高架带无效'};
         if(d.feed!==undefined && (typeof d.feed!=='number'||![0,1,2,3].includes(d.feed))) return {ok:false,reason:'出口方向无效'};
         const h=d.level??0,exit=d.rise??h;
-        if(typeof h!=='number'||typeof exit!=='number'||![0,1,2,3].includes(h)||![0,1,2,3].includes(exit)||Math.abs(h-exit)>1||heights.has(h)||heights.has(exit)) return {ok:false,reason:'带层重叠'};
+        if(typeof h!=='number'||typeof exit!=='number'||![h,exit].every(v=>Number.isInteger(v)&&v>=0&&v<=MAX_BELT_LEVEL)||Math.abs(h-exit)>1||heights.has(h)||heights.has(exit)) return {ok:false,reason:'带层重叠'};
         heights.add(h);heights.add(exit);
       }
       const bridge = t.bridge;
@@ -152,6 +153,17 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     for (const f of g.sorters) {
       if (!isObj(f) || typeof f.from!=='string' || typeof f.to!=='string' || f.from===f.to ||
         !Object.hasOwn(g.tiles,f.from) || !Object.hasOwn(g.tiles,f.to)) return {ok:false,reason:'分拣器端点无效'};
+      for(const [key,storey,p] of [[f.from,f.fromStorey,f.fromPort],[f.to,f.toStorey,f.toPort]] as const) {
+        const tile=g.tiles[key];
+        if(!isObj(tile)) return {ok:false,reason:'分拣器端点无效'};
+        const h=storey??0;
+        if(typeof h!=='number'||!Number.isInteger(h)||h<0||(tile.type==='belt'?
+          ![tile,...Array.isArray(tile.decks)?tile.decks:[]].some(d=>(d.level??0)===h):
+          h>(tile.type==='storage'?Number(tile.stacked??0):0))) return {ok:false,reason:'分拣器层高无效'};
+        if(p!==undefined&&(!isObj(p)||typeof p.side!=='number'||![0,1,2,3].includes(p.side)||
+          typeof p.slot!=='number'||!(tile.type==='storage'?[0,1]:tile.wide&&tile.type!=='smelter'?[-1,0,1]:[0]).includes(p.slot)))
+          return {ok:false,reason:'分拣器通道无效'};
+      }
       if(f.tier!==undefined&&![1,2,3].includes(f.tier as number)) return {ok:false,reason:'分拣器等级无效'};
       if(f.filter!==undefined&&(typeof f.filter!=='string'||!Object.hasOwn(ITEMS,f.filter)))return {ok:false,reason:'分拣器筛选无效'};
       if(f.outlet!==undefined&&f.outlet!==0&&f.outlet!==1)return {ok:false,reason:'分拣器出口无效'};

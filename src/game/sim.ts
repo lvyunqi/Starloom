@@ -29,8 +29,8 @@ import {pitch,initRings,gridNeighbor,type Rings} from './rings';
 import {onShore} from './coast';
 import { validGeology } from './deposits';
 import { harvest, extract } from './mining';
-import { detachSorter, accepts, connections, invalidateLinks, lane } from './logistics.js';
-import { beltRun,downstream,paths,remainingLanes } from './logistics';
+import { detachSorter, accepts, acceptsAt, connections, invalidateLinks, lane } from './logistics.js';
+import { beltRun,downstream,paths,remainingLanes,sorterTile } from './logistics';
 import { BAG,bag,bins,canReturn,fits,receiving,work } from './inventory';
 import { machineStatus, record, startWindow } from './production.js';
 import { migrateGeology, generateMap } from './mapgen.js';
@@ -444,12 +444,13 @@ function beltReturns(belts:BeltTile[]) {
 export function canRemove(s:GameState,tiles:Tile[]) {
   if(tiles.some(t=>isTower(t)&&busy(s,key(t.x,t.y))))return false;
   if(!s.kits) return true;
-  const keys=new Set(tiles.filter(t=>s.tiles[key(t.x,t.y)]===t).map(t=>key(t.x,t.y)));
-  const load:Record<string,number>={sorter:s.sorters?.filter(f=>keys.has(f.from)||keys.has(f.to)).length??0};
+  const chosen=new Set(tiles);
+  const arms=s.sorters?.filter(f=>chosen.has(sorterTile(s,f.from,f.fromStorey)!)||chosen.has(sorterTile(s,f.to,f.toStorey)!))??[];
+  const load:Record<string,number>={sorter:arms.length};
   function add(items:Inventory|Record<string,number>) {
     for(const [id,n] of Object.entries(items)) load[id]=(load[id]??0)+(n??0);
   }
-  for(const f of s.sorters??[]) if(f.cargo && (keys.has(f.from)||keys.has(f.to))) add({[f.cargo.id]:1});
+  for(const f of arms) if(f.cargo) add({[f.cargo.id]:1});
   for(const t of tiles) {
     if(t.type==='belt') {add(beltReturns([t]));continue;}
     load[t.type]=(load[t.type]??0)+(t.type==='storage'?bins(t).length:1);
@@ -503,17 +504,15 @@ export function removeSelection(state:GameState,tiles:Tile[]):RemovalResult {
   }
   }
   refundItems(state, refund);
-  const removedKeys=new Set<string>();
+  for(let i=(state.sorters?.length ?? 0)-1;i>=0;i--) {
+    const f=state.sorters![i];
+    if(chosen.has(sorterTile(state,f.from,f.fromStorey)!)||chosen.has(sorterTile(state,f.to,f.toStorey)!)) detachSorter(state,i);
+  }
   for(const cell of cells) {
     const k=key(cell.x,cell.y);
-    if(chosen.has(cell)) removedKeys.add(k);
     const remaining=cell.type==='belt' && remainingLanes(cell,chosen);
     if(remaining) state.tiles[k]=remaining;
     else delete state.tiles[k];
-  }
-  for(let i=(state.sorters?.length ?? 0)-1;i>=0;i--) {
-    const f=state.sorters![i];
-    if(removedKeys.has(f.from)||removedKeys.has(f.to)) detachSorter(state,i);
   }
   state.stats.removed += chosen.size;
   return { ok: true, refund };
@@ -618,8 +617,8 @@ function outbufCount(tile: MachineTile): number {
 }
 
 /** Accept one item into a tile from a belt or another machine. */
-function acceptItem(state: GameState, tile: Tile, id: ItemId): boolean {
-  if (!accepts(tile, id)) return false;
+function acceptItem(state: GameState, tile: Tile, id: ItemId,storey=0): boolean {
+  if (!acceptsAt(tile, id,storey)) return false;
   if(isTower(tile)){
     const bay=bayFor(tile,id);
     if(bay)bay.stock++;
@@ -629,7 +628,7 @@ function acceptItem(state: GameState, tile: Tile, id: ItemId): boolean {
     return true;
   }
   if (tile.type === 'storage') {
-    const bin=receiving(tile,id);
+    const bin=storey>0?bins(tile)[storey]:receiving(tile,id);
     if(!bin) return false;
     bin[id]=(bin[id]??0)+1; tile.pulse=1; state.stats.delivered++; record(state,'stored',id); return true;
   }
@@ -646,7 +645,7 @@ function updateSorters(state:GameState,dt:number) {
   for(const arm of state.sorters??[]) {
     const cargo=arm.cargo;
     if(!cargo) continue;
-    const dest=state.tiles[arm.to];
+    const dest=sorterTile(state,arm.to,arm.toStorey);
     if(!dest) continue;
     const next=Math.min(1,cargo.progress+dt/SORTER_TIME*INDUSTRY_RATE[arm.tier??1]);
     if(next<.77) { cargo.progress=next; continue; }
@@ -654,14 +653,14 @@ function updateSorters(state:GameState,dt:number) {
     const p=run?(.5-run.start)/run.length:0;
     const blocked=dest.type==='belt'
       ? dest.items.some(it=>Math.abs(it.p-p)*run!.length<BELT_GAP)
-      : !accepts(dest,cargo.id);
+      : !acceptsAt(dest,cargo.id,arm.toStorey??0);
     // Hold the load above the delivery shoe until there is space below.
     cargo.progress=blocked?.77:next;
     if(cargo.progress<1) continue;
     if(dest.type==='belt') {
       dest.items.push({id:cargo.id,p});
       dest.items.sort((a,b)=>b.p-a.p);
-    } else if(!acceptItem(state,dest,cargo.id)) continue;
+    } else if(!acceptItem(state,dest,cargo.id,arm.toStorey??0)) continue;
     delete arm.cargo;
   }
 }
@@ -673,11 +672,11 @@ function updateBelts(state: GameState, dt: number): void {
     for(const link of connections(state).outgoing.get(belt) ?? []) {
       if(link.sorter?.cargo) continue;
       const run=beltRun(state,belt);
-      const pick=belt.items.findIndex(it=>(link.sorter ? run.start+it.p*run.length>=.5 : it.p>=1) && accepts(link.target,it.id));
+      const pick=belt.items.findIndex(it=>(link.sorter ? run.start+it.p*run.length>=.5 : it.p>=1) && acceptsAt(link.target,it.id,link.targetStorey??0));
       if(pick<0) continue;
       const {id,p,from}=belt.items[pick];
       if(link.sorter) link.sorter.cargo={id,progress:0,pickup:p,from};
-      else if(!acceptItem(state,link.target,id)) continue;
+      else if(!acceptItem(state,link.target,id,link.targetStorey??0)) continue;
       belt.items.splice(pick,1);
     }
     // Hand off items that reached the end of the belt.
@@ -727,14 +726,23 @@ function pushStorage(state: GameState, tile: import('./types').StorageTile): voi
   const layers=bins(tile);
   for(let i=0;i<links.length;i++) {
     const index=(offset+i)%links.length;
-    const {target,entry}=links[index];
-    if(target.type!=='belt') continue;
-    const {length}=beltRun(state,target);
-    if(target.items.some(it=>it.p*length<BELT_GAP)) continue;
-    const bin=layers.find(layer=>Object.values(layer).some(n=>n));
-    if(!bin) break;
-    const id=(Object.keys(bin) as ItemId[]).find(k=>bin[k])!;
-    target.items.push({id,p:0,from:entry});
+    const {target,entry,sorter,sourceStorey=0,targetStorey=0}=links[index];
+    if(sorter?.cargo) continue;
+    if(!sorter&&target.type!=='belt') continue;
+    if(target.type==='belt'&&!sorter) {
+      const {length}=beltRun(state,target);
+      if(target.items.some(it=>it.p*length<BELT_GAP)) continue;
+    }
+    // Keep the legacy bottom outlet's overflow drain, but never drain a
+    // floor with its own dedicated output through a competing ground belt.
+    const bin=sourceStorey>0?layers[sourceStorey]:layers.find((layer,i)=>
+      Object.values(layer).some(n=>n) && (!i || !links.some(l=>l.sourceStorey===i)));
+    if(!bin) continue;
+    const id=(Object.keys(bin) as ItemId[]).find(k=>bin[k]&&
+      (!sorter||target.type==='belt'||acceptsAt(target,k,targetStorey)));
+    if(!id) continue;
+    if(sorter) sorter.cargo={id,progress:0};
+    else (target as BeltTile).items.push({id,p:0,from:entry});
     bin[id]!--;
     outputCursor.set(tile,index+1);
   }
@@ -745,7 +753,7 @@ function pushTower(s:GameState,t:import('./types').TowerTile){
     const arm=link.sorter;
     if(!arm||arm.cargo)continue;
     const bay=t.bays.find(b=>b.id===arm.filter&&b.stock>0);
-    if(!bay||link.target.type!=='belt'&&!accepts(link.target,bay.id))continue;
+    if(!bay||link.target.type!=='belt'&&!acceptsAt(link.target,bay.id,link.targetStorey??0))continue;
     bay.stock--;
     arm.cargo={id:bay.id,progress:0};
   }
@@ -757,13 +765,13 @@ function pushGenerator(state:GameState,tile:BufferTile){
     for(const link of connections(state).outgoing.get(tile)??[]){
       const arm=link.sorter;
       if(arm){
-        if(arm.cargo||link.target.type!=='belt'&&!accepts(link.target,item))continue;
+        if(arm.cargo||link.target.type!=='belt'&&!acceptsAt(link.target,item,link.targetStorey??0))continue;
         arm.cargo={id:item,progress:0};
       }else if(link.target.type==='belt'){
         const run=beltRun(state,link.target),p=-run.start/run.length;
         if(link.target.items.some(it=>Math.abs(it.p-p)*run.length<BELT_GAP))continue;
         link.target.items.push({id:item,p,from:link.entry});
-      }else if(!acceptItem(state,link.target,item))continue;
+      }else if(!acceptItem(state,link.target,item,link.targetStorey??0))continue;
       tile.outbuf[item]!--;
       break;
     }
@@ -776,13 +784,13 @@ function pushTank(state:GameState,tile:BufferTile){
     for(const link of connections(state).outgoing.get(tile)??[]){
       const arm=link.sorter;
       if(arm){
-        if(arm.cargo||link.target.type!=='belt'&&!accepts(link.target,item))continue;
+        if(arm.cargo||link.target.type!=='belt'&&!acceptsAt(link.target,item,link.targetStorey??0))continue;
         arm.cargo={id:item,progress:0};
       }else if(link.target.type==='belt'){
         const run=beltRun(state,link.target),p=-run.start/run.length;
         if(link.target.items.some(it=>Math.abs(it.p-p)*run.length<BELT_GAP))continue;
         link.target.items.push({id:item,p,from:link.entry});
-      }else if(!acceptItem(state,link.target,item))continue;
+      }else if(!acceptItem(state,link.target,item,link.targetStorey??0))continue;
       tile.stock[item]!--;
       if(!tile.stock[item])delete tile.stock[item];
       break;
@@ -803,7 +811,7 @@ function pushOutputs(state: GameState, tile: MachineTile): void {
       // Keep co-products on dedicated sorters even when one belt backs up.
       if(ports.length===2&&ports[((sorter?.outlet??index)+Number(!!tile.swapOutputs))%2]!==item)continue;
       if(sorter) {
-        if(sorter.cargo || (target.type!=='belt' && !accepts(target,item))) continue;
+        if(sorter.cargo || (target.type!=='belt' && !acceptsAt(target,item,sorter.toStorey??0))) continue;
         sorter.cargo={id:item,progress:0};
       } else if (target.type === 'belt') {
         const run=beltRun(state,target);
@@ -811,7 +819,7 @@ function pushOutputs(state: GameState, tile: MachineTile): void {
         if (target.items.some(it => Math.abs(it.p-p)*run.length<BELT_GAP)) continue;
         target.items.push({ id: item, p, from: entry });
         target.items.sort((a,b)=>b.p-a.p);
-      } else if (!acceptItem(state, target, item)) continue;
+      } else if (!acceptItem(state, target, item,links[index].targetStorey)) continue;
       tile.outbuf[item]!--;
       outputCursor.set(tile, index + 1);
       break;

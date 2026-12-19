@@ -13,11 +13,11 @@ import {sunDirection,toPlanetFrame,spinAngle,axialTilt} from '../game/astronomy'
 import type {Galaxy} from '../game/galaxy';
 import {escapeBase,obstructed,slide} from '../game/walking';
 import type {GameState as WalkMap} from '../game/types';
-import { radius } from '../game/layout';
-import { mount as socketPoint,assemblerScale } from './planning';
+import { STOREY_HEIGHT,radius,socket as resolvePort } from '../game/layout';
+import { mount as socketPoint,assemblerScale,type Dock } from './planning';
 import { PortHints, Blueprint, RemovalPreview, arm, beamHeight, parcelSize, suspendedY } from './planning';
 import { OreMarkers } from './oreMarkers';
-import { doorTrack, beltRun, endsAtMachine, junction, accepts, connections, entries, outputs, track } from '../game/logistics';
+import { sorterTile,sorterHeight,doorTrack, beltRun, endsAtMachine, junction, accepts, connections, entries, outputs, track } from '../game/logistics';
 import { BELT_SPEED } from '../game/data';
 import type { BeltTile, Direction, Tile, Sorter } from '../game/types';
 import * as THREE from 'three';
@@ -93,10 +93,12 @@ export interface RenderHints {
   links:{from:string;to:string}[];
   stacking:boolean;edit:Tile[];delta:{x:number;y:number};valid:boolean;
   removing: Tile[]; focus: number|null;
-  line?: { x: number; y: number; dir:Direction }[];
+  line?: { x: number; y: number; dir:Direction; level?:number; rise?:number }[];
   facing:Direction; sorting:boolean; bridging:boolean; end: {x:number;y:number}|null;
+  sourceDock?:Dock;targetDock?:Dock;
+  startStorey?:number;endStorey?:number;
   hoverTile?: { x: number; y: number } | null; ghostOk?: boolean; showGhost?: boolean;
-  selected?: { x: number; y: number } | null;
+  selected?: { x: number; y: number; storey?:number } | null;
   ghostType?: string | null;
   bot?: { x: number; y: number; moving: boolean; heading?: number } | null;
 }
@@ -634,7 +636,7 @@ export class Stage {
     if (this.windBodyMesh) { this.scene.remove(this.windBodyMesh); this.windBodyMesh.dispose(); this.windBodyMesh = null; }
     if (this.windBladeMesh) { this.scene.remove(this.windBladeMesh); this.windBladeMesh.dispose(); this.windBladeMesh = null; }
     this.windTiles = [];
-    const groups: Record<string, { x: number; y: number }[]> = {};
+    const groups: Record<string, { x: number; y: number; alt?:number; storey?:number }[]> = {};
     this.covered = new Set(Object.keys(state.tiles));
     const cleared=new Set(this.covered);
     for(const t of Object.values(state.tiles) as Tile[]) {
@@ -650,13 +652,13 @@ export class Stage {
       if (t.type === 'belt') { belts.push(t); if (t.bridge) belts.push(t.bridge); if(t.decks) belts.push(...t.decks); }
       else if (t.type === 'wind') this.windTiles.push({ x: t.x, y: t.y });
       else if(t.type==='storage') {
-        for(let i=0;i<=(t.stacked??0);i++) (groups.storage??=[]).push({x:t.x,y:t.y,alt:i*10.3} as {x:number;y:number});
+        for(let i=0;i<=(t.stacked??0);i++) (groups.storage??=[]).push({x:t.x,y:t.y,alt:i*STOREY_HEIGHT,storey:i});
       }
       else (groups[t.type] = groups[t.type] || []).push({ x: t.x, y: t.y });
     }
     const dummy = new THREE.Object3D();
     const BSCALE = 1.18;
-    const addInstanced = (geo: THREE.BufferGeometry, tiles: { x: number; y: number;alt?:number }[], mat: THREE.Material, scale = BSCALE) => {
+    const addInstanced = (geo: THREE.BufferGeometry, tiles: { x: number; y: number;alt?:number;storey?:number }[], mat: THREE.Material, scale = BSCALE) => {
       const mesh = new THREE.InstancedMesh(geo, mat, tiles.length);
       mesh.userData.locations=tiles;
       mesh.frustumCulled = false;
@@ -691,29 +693,36 @@ export class Stage {
     }
 
 
-    const sockets: { t:Tile; origin:{x:number;y:number}; toward: THREE.Vector3 }[] = [];
-    for (const links of connections(state).outgoing.values()) for (const {source, target, entry, sorter} of links) {
-      if(sorter) this.carriers.set(sorter,arm(this.arms,socketPoint(source,target),socketPoint(target,source)));
-      const socket = (t:Tile, n:Tile, output:boolean) => {
+    const sockets: { t:Tile; origin:{x:number;y:number}; toward: THREE.Vector3;storey:number }[] = [];
+    for (const links of connections(state).outgoing.values()) for (const link of links) {
+      const {source,target,entry,sorter}=link;
+      if(sorter) {
+        this.carriers.set(sorter,arm(this.arms,socketPoint(source,target,sorter.fromPort),socketPoint(target,source,sorter.toPort),undefined,
+          sorterHeight(source,sorter.fromStorey),sorterHeight(target,sorter.toStorey)));
+      }
+      const socket = (t:Tile, n:Tile, output:boolean,link:typeof links[number]) => {
         if (t.type === 'belt') return;
+        const storey=t.type==='storage'?(output?link.sourceStorey??0:link.targetStorey??0):0;
         const offset = !sorter && n.type === 'belt' ? (output ? 0.5 : -0.5) : 0;
-        const [dx,dy] = DIRS[entry];
-        const origin=socketPoint(t,n);
+        const choice=sorter && (output?sorter.fromPort:sorter.toPort);
+        const side=sorter?(choice??resolvePort(t,n)).side:entry;
+        const [dx,dy] = DIRS[sorter&&output?(side+2)%4:side];
+        const origin=socketPoint(t,n,choice);
         const toward=t.type==='storage'
-          ? V(tilePoint(origin.x+dx*(output?-1:1)*(t.pitch??1),origin.y+dy*(output?-1:1),TILE_ALT))
+          ? V(tilePoint(origin.x+dx*(output?-1:1)*(t.pitch??1),origin.y+dy*(output?-1:1),TILE_ALT+STOREY_HEIGHT*storey))
           : V(tilePoint(n.x+dx*offset,n.y+dy*offset,TILE_ALT));
-        sockets.push({t,origin,toward});
+        sockets.push({t,origin,toward,storey});
         this.ports.push({source,target,output});
       };
-      if(source.type!=='miner' && source.type!=='pump'&&source.type!=='well') socket(source,target,true);
-      socket(target,source,false);
+      if(source.type!=='miner' && source.type!=='pump'&&source.type!=='well') socket(source,target,true,link);
+      socket(target,source,false,link);
     }
     if (sockets.length) {
       const mesh = new THREE.InstancedMesh(makePortGeometry(), new THREE.MeshBasicMaterial({ toneMapped: false, vertexColors: true }), sockets.length);
       mesh.frustumCulled = false;
       sockets.forEach((p, i) => {
         const { t, toward } = p;
-        dummy.position.fromArray(tilePoint(p.origin.x,p.origin.y,TILE_ALT));
+        dummy.position.fromArray(tilePoint(p.origin.x,p.origin.y,TILE_ALT+STOREY_HEIGHT*p.storey));
         dummy.up.copy(dummy.position).normalize();
         const distance = Math.min(dummy.position.distanceTo(toward)*0.89,4.65*machineScale(t.type));
         dummy.lookAt(toward);
@@ -831,24 +840,26 @@ export class Stage {
         return {path:route(t,from,p,run),route,from,p};
       };
       const smooth=(p:number)=>p<=0?0:p>=1?1:p*p*(3-2*p);
-      for(const [sorter,{pivot,length}] of this.carriers) {
+      for(const [sorter,{pivot,length,baseHeight,startHeight,endHeight}] of this.carriers) {
         if(!sorter.cargo || n>=800) continue;
         const {progress:p,id}=sorter.cargo;
         const lift=smooth(p/.23)-smooth((p-.77)/.23);
         const along=smooth((p-.23)/.54);
         const box=this.itemDummy;
-        box.position.set(0,lerp(ITEM_ALT-beamHeight,suspendedY,lift),length*(along-.5));
+        const dockHeight=lerp(startHeight,endHeight,along);
+        const restingHeight=ITEM_ALT-beamHeight+dockHeight-baseHeight;
+        box.position.set(0,lerp(restingHeight,suspendedY,lift),length*(along-.5));
         box.position.applyQuaternion(pivot.quaternion).add(pivot.position);
         // A short arm can overhang its belt. Lift from the actual waiting
         // parcel and lower to the receiving lane, even on a curved tile.
         if(lift<1) {
           const pickup=p<.5;
-          const belt=state.tiles[pickup?sorter.from:sorter.to];
+          const belt=sorterTile(state,pickup?sorter.from:sorter.to,pickup?sorter.fromStorey:sorter.toStorey);
           if(belt?.type==='belt') {
             const run=beltRun(state,belt);
             const distance=pickup && sorter.cargo.pickup!==undefined ? run.start+sorter.cargo.pickup*run.length : .5;
-            const {path}=pointOnBelt(belt,run,distance,pickup?sorter.cargo.from:undefined);
-            box.position.lerp(V(tilePoint(path.x,path.y,ITEM_ALT)),1-lift);
+            const {path,p:routeP}=pointOnBelt(belt,run,distance,pickup?sorter.cargo.from:undefined);
+            box.position.lerp(V(tilePoint(path.x,path.y,ITEM_ALT+elevation(belt,routeP,run))),1-lift);
           }
         }
         box.quaternion.copy(pivot.quaternion);
@@ -864,11 +875,11 @@ export class Stage {
           if (n >= 800) break;
           const distance=run.start+it.p*run.length;
           const {p,from,route,path}=pointOnBelt(t,run,distance,it.from);
-          const pos = tilePoint(path.x, path.y, ITEM_ALT + elevation(t,p));
+          const pos = tilePoint(path.x, path.y, ITEM_ALT + elevation(t,p,run));
           this.itemDummy.position.set(pos[0], pos[1], pos[2]);
           const next = route(t,from,p + 0.001,run);
           this.itemDummy.up.copy(this.itemDummy.position).normalize();
-          this.itemDummy.lookAt(...tilePoint(next.x,next.y,ITEM_ALT + elevation(t,p + 0.001)));
+          this.itemDummy.lookAt(...tilePoint(next.x,next.y,ITEM_ALT + elevation(t,p + 0.001,run)));
           this.itemDummy.scale.set(1, 1, 1); this.itemDummy.updateMatrix();
           this.itemsMesh.setMatrixAt(n, this.itemDummy.matrix);
           const c = (ITEMS as Record<string, { color: string }>)[it.id]?.color || '#ffffff';
@@ -922,9 +933,9 @@ export class Stage {
       (this.ghostModel.material as THREE.MeshBasicMaterial).color.setHex(col);
     } else this.ghostModel.visible = false;
   }
-  setSelected(tile: Tile | null) {
+  setSelected(tile: Tile | null,storey=0) {
     if (!tile) { this.selectRing.visible = false; return; }
-    const p = tilePoint(tile.x, tile.y, tile.type==='belt'?1.4+elevation(tile,.5):2.9); const q = tileQuat(tile.x, tile.y);
+    const p = tilePoint(tile.x, tile.y, tile.type==='belt'?1.4+elevation(tile,.5):2.9+(tile.type==='storage'?STOREY_HEIGHT*storey:0)); const q = tileQuat(tile.x, tile.y);
     this.selectRing.position.set(p[0], p[1], p[2]); this.selectRing.quaternion.set(q[0], q[1], q[2], q[3]); this.selectRing.visible = true;
   }
   // ===================================================================== bot + camera
@@ -1291,7 +1302,7 @@ export class Stage {
     // slow device → drop bloom + render at 1x pixel ratio; check twice so a one-off hitch does not count
     if (fps < 22 && this.fpsChecks >= 2) { this.setQuality('low'); this.renderer.setPixelRatio(1); this.resize(this.width, this.height); }
   }
-  pickObject(s:WalkMap,px:number,py:number):Tile|undefined {
+  pickObjectDetail(s:WalkMap,px:number,py:number):{tile:Tile;storey:number}|undefined {
     const ray=new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(px/this.width*2-1,1-py/this.height*2),this.camera);
     const ground=ray.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(),SPHERE_RADIUS),new THREE.Vector3());
@@ -1304,11 +1315,15 @@ export class Stage {
           const mid=(lo+hi)>>1;
           if(this.beltFaces[mid].start<=hit.faceIndex) lo=mid; else hi=mid;
         }
-        return this.beltFaces[lo]?.lane;
+        const tile=this.beltFaces[lo]?.lane;
+        return tile?{tile,storey:0}:undefined;
       }
       if(hit.instanceId!=null) {
-        const t=hit.object.userData.locations?.[hit.instanceId];
-        if(t) return s.tiles[t.x+','+t.y];
+        const location=hit.object.userData.locations?.[hit.instanceId];
+        if(location) {
+          const tile=s.tiles[location.x+','+location.y];
+          if(tile) return {tile,storey:location.storey??0};
+        }
       }
     }
     // Allow a small finger margin around narrow decks, including ramps.
@@ -1323,17 +1338,23 @@ export class Stage {
         if(d<best) {best=d;nearest=b;}
       }
     }
-    return nearest;
+    return nearest?{tile:nearest,storey:0}:undefined;
   }
-  pickTile(px: number, py: number): { x: number; y: number } | null {
+  pickObject(s:WalkMap,px:number,py:number):Tile|undefined {
+    return this.pickObjectDetail(s,px,py)?.tile;
+  }
+  pickPort(px:number,py:number) {
+    return this.portHints.pick(px,py,(x,y,h)=>this.projectDir(x,y,h));
+  }
+  pickTile(px: number, py: number,alt=0): { x: number; y: number } | null {
     const ndc = new THREE.Vector2((px / this.width) * 2 - 1, -(py / this.height) * 2 + 1);
     const rc = new THREE.Raycaster(); rc.setFromCamera(ndc, this.camera);
     const o = rc.ray.origin, d = rc.ray.direction;
-    const hit = raySpherePick([o.x, o.y, o.z], [d.x, d.y, d.z]);
+    const hit = raySpherePick([o.x, o.y, o.z], [d.x, d.y, d.z],SPHERE_RADIUS+alt);
     if(!hit) return null;
     const rings=this.deposits?.rings;
     if(pitch(hit.y,rings)===1) return {x:SX(hit.x),y:hit.y};
-    const pos=rc.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(),SPHERE_RADIUS),new THREE.Vector3());
+    const pos=rc.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(),SPHERE_RADIUS+alt),new THREE.Vector3());
     if(!pos) return null;
     const gridX=-Math.atan2(pos.z,pos.x)*MAP_W/(2*Math.PI)-.5;
     return {x:snapColumn(gridX,hit.y,rings),y:hit.y};
@@ -1382,11 +1403,12 @@ export class Stage {
     if(view) {
       const type=view.sorting?'sorter':view.bridging?'bridge':view.ghostType??'';
       const cells=view.showGhost && view.hoverTile ? view.line ?? [{...view.hoverTile,dir:view.facing}] : [];
-      this.portHints.update(state,type,this.botFx,this.botFy,cells[0],view.end??cells.at(-1),this.time);
-      this.preview.update(state,cells,type,this.kit.bodies[type],machineScale(type),!!view.ghostOk,view.focus,view.links,view.end);
+      this.portHints.update(state,type,this.botFx,this.botFy,cells[0],view.end??cells.at(-1),this.time,
+        view.sourceDock,view.targetDock);
+      this.preview.update(state,cells,type,this.kit.bodies[type],machineScale(type),!!view.ghostOk,view.focus,view.links,view.end,view.startStorey,view.endStorey,view.sourceDock?.port,view.targetDock?.port);
       this.editing.update(state,view.edit,this.kit.bodies,machineScale,view.delta,view.valid,view.stacking);
       this.removal.update(state,view.removing,this.kit.bodies,machineScale);
-      this.setSelected(view.selected?view.edit[0]??null:null);
+      this.setSelected(view.selected?view.edit[0]??null:null,view.selected?.storey??0);
     }
     this.updateWeather(state, dt);
     if (this.mode === 'planet') {

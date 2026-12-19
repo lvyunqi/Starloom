@@ -1,6 +1,6 @@
 import {pitch,gridNeighbor} from './rings';
-import { blocked,overlaps,span,address,radius } from './layout';
-import { beltStart, installSorter, invalidateLinks } from './logistics';
+import { blocked,overlaps,span,address,radius,MAX_BELT_LEVEL,hasDockLevel,storageBeltCell,STORAGE_SLOTS } from './layout';
+import { reservedDocks, beltStart, installSorter, invalidateLinks } from './logistics';
 import { BUILDINGS, ITEMS, RECIPES } from './data';
 import { canPlace, neighbor, place, unlocked } from './sim';
 import type { BuildingId, Direction, GameState, ItemId, RecipeId } from './types';
@@ -21,6 +21,7 @@ export interface Plan {
 export function preview(s: GameState, plan: Plan) {
   const { type, origin, dir, count, recipe } = plan;
   const cells:import('./stroke').Draft[] = [{...origin,dir}];
+  const reserved=type==='belt'&&s.sorters?.length?reservedDocks(s):undefined;
   const size=s.gridWidth?span(type):1;
   let reason = '';
   if (!Number.isInteger(count) || count < 1 || count > (plan.path ? 128 : 12)) return { cells, reason: '数量应为 1 至 12' };
@@ -32,17 +33,25 @@ export function preview(s: GameState, plan: Plan) {
     const t = cells[i];
     if(t.x%pitch(t.y,s.geology?.rings)) reason='未对齐当前纬圈';
     if(type==='belt') {
+      if(reserved?.(t)) reason='接口已有分拣器';
       if(i && s.geology?.rings) {
         const prev=cells[i-1],next=gridNeighbor(prev.x,prev.y,prev.dir,s.geology.rings);
         if(!next||next.x!==t.x||next.y!==t.y) reason='传送带未接上纬圈';
       }
       const level=t.level??0,exit=t.rise??level,prev=cells[i-1];
-      if(![level,exit].every(h=>Number.isInteger(h)&&h>=0&&h<=3)||Math.abs(exit-level)>1 ||
+      if(![level,exit].every(h=>Number.isInteger(h)&&h>=0&&h<=MAX_BELT_LEVEL)||Math.abs(exit-level)>1 ||
          (prev && (prev.rise??prev.level??0)!==level)) reason='坡道高度不连续';
       if(cells.slice(0,i).some(c=>address(c)===address(t))) reason='传送带蓝图重叠';
     }
     const existing=s.tiles[address(t)];
-    if(type==='belt' && t.feed!==undefined && (t.dir===(t.feed+2)%4 || t.level || t.rise)) reason='出口需接地面带，不能回头';
+    if(type==='belt' && t.feed!==undefined) {
+      if(t.dir===(t.feed+2)%4) reason='出口不能回头';
+      if(t.level && !Object.values(s.tiles).some(box=>box.type==='storage' && hasDockLevel(box,t.level!) &&
+        STORAGE_SLOTS.some(slot=>{
+          const dock=storageBeltCell(box,t.feed!,slot,s);
+          return dock && address(dock)===address(t);
+        }))) reason='该高度没有储存箱出口';
+    }
     if(i===0 && plan.reuse) {
       const head=beltStart(s,t);
       if(type!=='belt'||!head||!plan.path || (head.source ? head.dir : undefined)!==t.feed) reason='起点已变化';
@@ -51,7 +60,7 @@ export function preview(s: GameState, plan: Plan) {
       else if(count===1 && t.dir===head.b.dir) reason='从起点继续拖动';
       continue;
     }
-    if(type==='belt' && existing?.type==='belt' && s.kits && !existing.bridge) {
+    if(type==='belt' && existing?.type==='belt' && !existing.bridge) {
       const lo=Math.min(t.level??0,t.rise??t.level??0),hi=Math.max(t.level??0,t.rise??t.level??0);
       if([existing,...existing.decks??[]].some(b=>Math.min(b.level??0,b.rise??b.level??0)<=hi && Math.max(b.level??0,b.rise??b.level??0)>=lo)) reason='该高度已有传送带';
       if(!plan.path && i<count-1) {
@@ -103,13 +112,15 @@ export function buildLine(s: GameState, plan: Plan) {
       invalidateLinks(s);
       continue;
     }
-    if(s.kits && plan.type==='belt' && existing?.type==='belt') {
+    if(plan.type==='belt' && existing?.type==='belt' && !existing.bridge) {
       const layers=[existing,...existing.decks??[],{...t,pitch:pitch(t.y,s.geology?.rings),type:'belt' as const,items:[]}];
       delete existing.decks;
       layers.sort((a,b)=>(a.level??0)-(b.level??0));
       const base=layers.shift()!;
       s.tiles[address(t)]={...base,decks:layers};
-      s.kits.belt!--; s.stats.placed++;continue;
+      if(s.kits) s.kits.belt!--;
+      else for(const id of Object.keys(BUILDINGS.belt.cost) as ItemId[]) s.inv[id]=(s.inv[id]??0)-BUILDINGS.belt.cost[id]!;
+      s.stats.placed++;continue;
     }
     const placed=place(s, plan.type, t.x, t.y, { dir: t.dir, recipe: plan.recipe,wide:!!s.gridWidth && !!radius(plan.type) });
     if(placed.tile?.type==='belt') {placed.tile.feed=t.feed;placed.tile.level=t.level;placed.tile.rise=t.rise;}

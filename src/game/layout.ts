@@ -64,7 +64,7 @@ export function blocked(s:GameState,p:Point,size:number,type?:BuildingId,belt?:{
     const t=s.tiles[wrap(snapColumn(p.x,p.y+j,s.geology?.rings)+i*step)+','+(p.y+j)];
     if((i||j) && ((type==='belt' && t?.type==='smelter' && t.wide) ||
       (type==='smelter' && t?.type==='belt'))) continue;
-    if(type==='belt' && t?.type==='storage' && belt && !belt.level && !belt.rise &&
+    if(type==='belt' && t?.type==='storage' && belt && hasDockLevel(t,belt.level??0) && !belt.rise &&
        isShortDock(s,t,p,belt.dir)) continue;
     if(t && overlaps(p,size,t,t.size??(t.wide?(t.type==='assembler'?3:span(t.type)):1),rings)) return true;
   }
@@ -73,6 +73,15 @@ export function blocked(s:GameState,p:Point,size:number,type?:BuildingId,belt?:{
 
 type PortOwner=Point & {wide?:boolean;size?:number;type?:string;pitch?:number};
 export const STORAGE_SLOTS=[0,1] as const;
+export const MAX_BELT_LEVEL=12;
+// Storage floors are 10.3 world units apart, while belt risers are 6 units tall.
+// A belt can therefore meet each stacked floor without changing the legacy riser scale.
+export const STOREY_HEIGHT=10.3, BELT_HEIGHT=6;
+export const storageLevel=(storey:number)=>Math.round(storey*STOREY_HEIGHT/BELT_HEIGHT);
+export const hasDockLevel=(box:{stacked?:number},level:number)=>{
+  const floor=Math.round(level*BELT_HEIGHT/STOREY_HEIGHT);
+  return floor>=0 && floor<=(box.stacked??0) && storageLevel(floor)===level;
+};
 
 export function socketAt(a:PortOwner,side:number,slot=0) {
   const step=a.pitch??1;
@@ -132,8 +141,8 @@ export function storagePad(a:PortOwner,side:number,slot:number) {
   const p=socketAt(a,side,slot),[dx,dy]=DIRS[side];
   return {x:wrap(a.x+offset(a.x,p.x)*.79+dx*.3*(a.pitch??1)),y:a.y+(p.y-a.y)*.79+dy*.3};
 }
-export function mounting(a:Point & {wide?:boolean;type?:string},b:Point) {
-  const p=socket(a,b);
+export function mounting(a:Point & {wide?:boolean;type?:string},b:Point,choice?:{side:number;slot:number}) {
+  const p=choice?socketAt(a,choice.side,choice.slot):socket(a,b);
   if(!a.wide) return p;
   const w=(a.type==='smelter'||a.type==='storage')?.79:1;
   return {x:wrap(a.x+offset(a.x,p.x)*w),y:a.y+(p.y-a.y)*w};
