@@ -1,6 +1,6 @@
 import {it,expect} from 'vitest';
 import {newGame,newMachine,advance,unlocked} from '../src/game/sim';
-import {field,fieldAt,powerReport,loadRatio} from '../src/game/powerGrid';
+import {field,fieldAt,powerReport,loadRatio,reach} from '../src/game/powerGrid';
 import {MAP_W} from '../src/game/data';
 import {span} from '../src/game/layout';
 import {enqueue} from '../src/game/inventory';
@@ -33,6 +33,9 @@ it('connects across the seam at five cells, without merging overlapping fields',
   expect(powerReport(s).regions).toHaveLength(1);
   for(const type of ['wind','pole','pylon'] as const)expect(field(type)).toBe(3);
   expect(field('spaceRelay')).toBe(15);
+  expect(reach('pole')).toBe(15);
+  expect(reach('pylon')).toBe(reach('pole')*2);
+  expect(reach('spaceRelay')).toBe(15);
   expect(field('solar')).toBe(1);
   for(const type of ['thermal','nuclear','fusionPlant'] as const)expect(field(type)).toBe(2);
 });
@@ -40,14 +43,14 @@ it('connects across the seam at five cells, without merging overlapping fields',
 it('recalculates distant service when a passive relay moves or is removed',()=>{
   const s=newGame();
   s.tiles['10,70']={type:'wind',x:10,y:70};
-  const n=s.tiles['28,70']={type:'pylon',x:28,y:70};
-  const t=s.tiles['31,70']=newMachine('smelter',31,70,'smelt_iron');
+  const n=s.tiles['40,70']={type:'pylon',x:40,y:70};
+  const t=s.tiles['43,70']=newMachine('smelter',43,70,'smelt_iron');
   expect(powerReport(s).byTile.get(t)).toMatchObject({eff:1,demand:180});
   n.x++;
   expect(powerReport(s).byTile.get(t)?.eff).toBe(0);
   n.x--;
   expect(powerReport(s).byTile.get(t)?.eff).toBe(1);
-  delete s.tiles['28,70'];
+  delete s.tiles['40,70'];
   expect(powerReport(s).byTile.get(t)?.eff).toBe(0);
 });
 
