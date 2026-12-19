@@ -10,7 +10,7 @@ const errors=[];
 p.on('console',m=>{if(m.type()==='error'&&/Shader Error|VALIDATE_STATUS|GL_INVALID/.test(m.text()))errors.push(m.text())});
 p.on('pageerror',err=>{errors.push(err.message);console.log(err.message)});
 const tap=(a,id)=>p.locator('[data-action="'+a+'"]'+(id?'[data-id="'+id+'"]':'')).first().tap();
-const shot=name=>p.screenshot({path:'dist/check-'+name+'.png'});
+const shot=name=>p.screenshot({path:'dist/check-'+name+'.png',animations:'disabled'});
 const aim=async(x,y,h=6)=>{
   const v=await p.evaluate(([x,y,h])=>window.__starloom.stage.projectDir(x,y,h),[x,y,h]);
   await p.touchscreen.tap(v.px,v.py);
@@ -41,6 +41,10 @@ try {
   await p.waitForTimeout(350);
   await shot('inspector');
   assert.match(await p.locator('.circuit').innerText(),/2 节点/);
+  assert.equal(await p.locator('[data-dyn=power-status]').innerText(),'供电正常');
+  const hud=await p.locator('.power-hud').boundingBox();
+  const fly=await p.locator('#actions .act:visible').first().boundingBox();
+  assert.ok(hud.x+hud.width<=fly.x,'power HUD clears the flight controls');
   await tap('close-inspector');
   await aim(27,70);
   await p.locator('.recipes').waitFor();
@@ -91,6 +95,31 @@ try {
   await p.locator('.circuit.overload').waitFor();
   assert.match(await p.locator('.circuit').innerText(),/缺口/);
   await shot('shortage');
+  await tap('close-inspector');
+  await p.evaluate(()=>{
+    const g=window.__starloom,s=g.state;
+    const machine=x=>({...s.tiles['27,70'],x});
+    s.tiles={'17,70':machine(17),'25,70':machine(25),
+      '12,70':{type:'pole',x:12,y:70},'28,70':{type:'wind',x:28,y:70}};
+    s.stats.placed+=4;
+    g.stage.setBot(20,72);g.stage.cam.dist=190;
+    g.select(12,70);g.refreshUI();
+  });
+  await p.locator('.power-hud.blackout').waitFor();
+  assert.equal(await p.locator('[data-dyn=power-status]').innerText(),'无供电');
+  await shot('blackout');
+  await tap('close-inspector');
+  const mixed=()=>window.__starloom.stage.powerLights.groups.some(({mesh,tiles})=>
+    tiles[0]?.type==='smelter'&&mesh.instanceColor.getX(0)===1&&mesh.instanceColor.getX(1)===0);
+  await p.waitForFunction(mixed);
+  await shot('lamps');
+  await p.evaluate(()=>{
+    const g=window.__starloom,s=g.state;
+    s.tiles['15,70']={type:'wind',x:15,y:70};s.stats.placed++;g.refreshUI();
+  });
+  await p.waitForFunction(()=>window.__starloom.stage.powerLights.groups.some(({mesh,tiles})=>
+    tiles[0]?.type==='smelter'&&mesh.instanceColor.getX(0)===0&&mesh.instanceColor.getX(1)===0));
+  await shot('restored');
   assert.deepEqual(errors,[]);
   console.log('Touch, storage, long-press drag, connection range, overload and circuit inspection passed.');
 } catch(e){await shot('electrical-failure');throw e;}

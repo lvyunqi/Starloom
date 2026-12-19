@@ -105,7 +105,8 @@ export interface RenderHints {
   bot?: { x: number; y: number; moving: boolean; heading?: number } | null;
 }
 
-import {portless} from '../game/powerGrid';
+import {portless,powerReport,type GridReport} from '../game/powerGrid';
+import {PowerLights,unpowered} from './powerLights';
 import {PowerOverlay} from './powerOverlay';
 export class Stage {
   private fields=new PowerOverlay();
@@ -127,7 +128,7 @@ export class Stage {
   private alloy = new THREE.MeshStandardMaterial({vertexColors:true,metalness:.49,roughness:.33});
   private matBody = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.22, roughness: 0.48, envMapIntensity: 0.6 });
   private matEmissive = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-  private matGlow = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  private powerLights = new PowerLights();
   private matVertexOld = new THREE.MeshBasicMaterial({ vertexColors: true });
   private buildingMeshes: THREE.Object3D[] = [];
   private beltMesh: THREE.Mesh | null = null;
@@ -249,7 +250,6 @@ export class Stage {
     this.scene.add(this.sunLight);
     this.moon.position.set(-400,160,380);
 
-    this.matGlow.color.setScalar(0.62);
     this.buildStars();
     this.buildPlanet();
     this.buildAtmosphere();
@@ -628,6 +628,7 @@ export class Stage {
     const sig = state._map?.depleted + ':' + state.stats.placed + ':' + state.stats.removed + ':' + Object.keys(state.tiles).length + ':' + state.done.length;
     if (sig === this.signature) return;
     this.signature = sig;
+    this.powerLights.reset();
     for (const m of this.buildingMeshes) { this.scene.remove(m); (m as any).dispose?.(); }
     this.buildingMeshes = [];
     for (const r of this.rotors) { this.scene.remove(r.mesh); r.mesh.dispose(); }
@@ -691,7 +692,8 @@ export class Stage {
     for (const type in groups) {
       const body = this.kit.bodies[type]; if (!body) continue;
       addInstanced(body, groups[type], type==='storage'||type==='assembler'?this.alloy:this.matBody, machineScale(type));
-      const glow = this.kit.lights[type]; if (glow) addInstanced(glow, groups[type], this.matGlow, machineScale(type));
+      const glow = this.kit.lights[type];
+      if (glow) this.powerLights.bind(addInstanced(glow,groups[type],this.powerLights.material,machineScale(type)),groups[type],state);
     }
     // animated moving parts for every machine type (animKit): gears, fans, orbit rings, gantry swings...
     const animKit = getAnimKit();
@@ -699,7 +701,8 @@ export class Stage {
       const tiles = groups[type]; const parts = animKit[type as keyof typeof animKit];
       if (!tiles || !tiles.length || !parts) continue;
       for (const part of parts) {
-        const mesh = new THREE.InstancedMesh(part.geometry, part.glow ? this.matGlow : this.matBody, tiles.length);
+        const mesh = new THREE.InstancedMesh(part.geometry, part.glow ? this.powerLights.material : this.matBody, tiles.length);
+        if (part.glow) this.powerLights.bind(mesh,tiles,state);
         mesh.frustumCulled = false; mesh.count = 0;
         this.scene.add(mesh);
         this.rotors.push({ scale: machineScale(type), part, mesh, tiles: tiles.map((t, i) => ({ x: t.x, y: t.y, phase: (part.phase ?? 0) + i * 1.7 })), index: 0 });
@@ -765,15 +768,16 @@ export class Stage {
     }
     if (this.windTiles.length) {
       this.windBodyMesh = addInstanced(this.kit.bodies['wind'], this.windTiles, this.matBody);
-      addInstanced(this.kit.lights['wind'], this.windTiles, this.matGlow);
+      this.powerLights.bind(addInstanced(this.kit.lights['wind'],this.windTiles,this.powerLights.material),this.windTiles,state);
       const bm = new THREE.InstancedMesh(this.kit.blades, this.matBody, this.windTiles.length);
       bm.frustumCulled = false; bm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.windBladeMesh = bm; this.scene.add(bm);
     }
+    this.powerLights.mountHalos(this.scene);
   }
 
   private fleet?:FleetView;
-  private updateWeather(state: any, dt: number) {
+  private updateWeather(state: any, dt: number, grid: GridReport) {
     if(this.fleet||state.freight?.length||state.deploying||state.scouting)
       (this.fleet??=new FleetView(this.scene,tileDir)).update(state);
     this.clock += dt;
@@ -787,7 +791,8 @@ export class Stage {
         const ok = target.type === 'belt' || (source.type === 'belt'
           ? accepts(target, source.items[0]?.id)
           : outputs(state, source).some(id => accepts(target, id)));
-        ports.setColorAt(i, this.itemColor.setHex(!ok ? 0xff475b : output ? 0xffb347 : 0x4fe4ff));
+        const dark = unpowered(grid.byTile.get(output ? source : target));
+        ports.setColorAt(i, this.itemColor.setHex(dark ? 0xff2118 : !ok ? 0xff475b : output ? 0xffb347 : 0x4fe4ff));
       });
       if (ports.instanceColor) ports.instanceColor.needsUpdate = true;
     }
@@ -1415,6 +1420,10 @@ export class Stage {
     this.skyTime.value=this.time;
     if(this.biome) this.biome.time.value=this.time;
     this.sync(state);
+    const grid=powerReport(state);
+    if(this.powerLights.update(grid,this.time)){
+      for(const [sorter,carrier] of this.carriers)carrier.setOutage(unpowered(grid.bySorter.get(sorter)));
+    }
     if(view) {
       const type=view.sorting?'sorter':view.bridging?'bridge':view.ghostType??'';
       const cells=view.showGhost && view.hoverTile ? view.line ?? [{...view.hoverTile,dir:view.facing}] : [];
@@ -1425,9 +1434,9 @@ export class Stage {
       this.removal.update(state,view.removing,this.kit.bodies,machineScale);
       const selected=view.selected?view.edit[0]??state.tiles[view.selected.x+','+view.selected.y]:undefined;
       this.setSelected(selected??null,view.selected?.storey??0);
-      this.fields.update(state,this.time,type,cells,view.edit,view.delta,selected,view.edit.length?view.valid:!!view.ghostOk);
+      this.fields.update(state,this.time,type,cells,view.edit,view.delta,selected,view.edit.length?view.valid:!!view.ghostOk,grid);
     }
-    this.updateWeather(state, dt);
+    this.updateWeather(state, dt, grid);
     if (this.mode === 'planet') {
       this.adaptQuality(dt);
       this.cam.update(dt);

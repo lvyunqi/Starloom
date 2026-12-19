@@ -1,4 +1,5 @@
-import {powerReport,gridNode,isPole,reach,field,loadRatio,type GridReport} from './game/powerGrid';
+import {powerReport,isPole,type GridReport} from './game/powerGrid';
+import {circuitHud,powerHeader,updateCircuit} from './powerHud';
 import { ATMOSPHERE_HEIGHT } from './game/flight';
 import { type Orbit, gravity, escapeSpeed, orbitalProfile, parcelDistance } from './game/orbit';
 import {bindTower,patchTower} from './towerPanel';
@@ -750,30 +751,18 @@ export class UI {
       tierTools(f.tier,'upgrade-sorter',i)+'<button class="btn" data-action="detach" data-id="'+i+'">拆 '+(f.from===pos?'出 → '+f.to:'入 ← '+f.from)+'</button>' : '').join('');
     const turn=t.type==='belt'?'':'<button class="btn" data-action="turn" title="旋转">↻</button>';
     html=html.replace('<div class="ins-actions">','<div class="ins-actions">'+turn+links);
-    if(gridNode(t)){
-      const coverage=t.type==='wind'||isPole(t.type)?'直径 '+2*field(t.type)+' 格':'机身外 1 格';
-      html='<section class="circuit"><div><b data-dyn="network"></b><strong data-dyn="load"></strong></div>'+
-        '<div class="meter"><i></i></div><div><span data-dyn="output"></span><span data-dyn="demand"></span><b data-dyn="margin"></b></div>'+
-        '<small>供电 '+coverage+'　·　互联 '+reach(t.type)+' 格</small></section>'+html;
-    }
+    const power=b.category==='power';
     const head = '<div class="ins-card"><div class="ins-head">' + name + '<span class="ins-pos">' + t.x + ',' + t.y + '</span><button class="btn ghost ins-close" data-action="close-inspector" aria-label="关闭">✕</button></div>';
     if (this.inspectorKey !== key || !this.inspectorWrap.querySelector('.ins-card')) {
       this.inspectorKey = key;
-      this.inspectorWrap.innerHTML = head + '<div class="ins-row sub" data-dyn="ports"></div><div class="diagnosis" data-dyn="hint"></div>' + html + '</div>';
+      const content='<div class="ins-row sub" data-dyn="ports"></div><div class="diagnosis" data-dyn="hint"></div>'+html;
+      this.inspectorWrap.innerHTML = power
+        ? '<div class="ins-card power-hud">'+powerHeader(esc(b.name),t)+'<div class="power-scroll">'+circuitHud(t)+'<div class="power-detail">'+content+'</div></div></div>'
+        : head + content + '</div>';
     }
     // update dynamic text
     const set = (dyn: string, text: string) => { const el = this.inspectorWrap.querySelector('[data-dyn="' + dyn + '"]') as HTMLElement | null; if (el && el.textContent !== text) el.textContent = text; };
-    if(gridNode(t)){
-      const ratio=loadRatio(ps),margin=ps.supply-ps.demand;
-      set('network','区域电网 · '+ps.nodes.length+' 节点');
-      set('load',isFinite(ratio)?'负载 '+Math.round(100*ratio)+'%':'无供电');
-      set('output','发电 '+fmt(ps.supply)+' kW');
-      set('demand','需求 '+fmt(ps.demand)+' kW');
-      set('margin',(margin<0?'缺口 ':'余量 ')+fmt(Math.abs(margin))+' kW');
-      const card=this.inspectorWrap.querySelector<HTMLElement>('.circuit')!;
-      card.classList.toggle('overload',ratio>1);
-      card.style.setProperty('--load',Math.min(100,100*ratio)+'%');
-    }
+    if(power)updateCircuit(this.inspectorWrap,ps,ps!==grid.offline);
     if(t.type==='thermal'||t.type==='nuclear'||t.type==='fusionPlant'){
       const network=connections(state),queued=Object.values(t.outbuf).reduce((n,v)=>n+(v??0),0);
       set('gen',Math.round(t.outputKW??0)+' kW');
