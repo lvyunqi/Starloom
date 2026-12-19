@@ -90,6 +90,11 @@ try {
     g.refreshUI();
   });
   await p.waitForFunction(()=>window.__starloom.stage.fields.alerts.mesh.visible);
+  const flash=()=>window.__starloom.stage.fields.alerts.mesh.material.uniforms.pulse.value;
+  await p.waitForFunction(()=>window.__starloom.stage.fields.alerts.mesh.material.uniforms.pulse.value<.17);
+  const low=await p.evaluate(flash);
+  await p.waitForFunction(()=>window.__starloom.stage.fields.alerts.mesh.material.uniforms.pulse.value>.68);
+  assert.ok(await p.evaluate(flash)>low);
   await shot('overload');
   await p.evaluate(()=>{window.__starloom.select(24,70);});
   await p.locator('.circuit.overload').waitFor();
@@ -119,6 +124,7 @@ try {
   });
   await p.waitForFunction(()=>window.__starloom.stage.powerLights.groups.some(({mesh,tiles})=>
     tiles[0]?.type==='smelter'&&mesh.instanceColor.getX(0)===0&&mesh.instanceColor.getX(1)===0));
+  await p.waitForFunction(()=>!window.__starloom.stage.fields.alerts.mesh.visible);
   await shot('restored');
   assert.deepEqual(errors,[]);
   console.log('Touch, storage, long-press drag, connection range, overload and circuit inspection passed.');
