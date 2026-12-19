@@ -23,11 +23,10 @@ it('shows a pale yellow field strictly above local capacity, including total bla
   for(const supply of [179.99,80,0]){
     update(supply,supply===80);
     expect(overlay.visibleFields).toEqual([wind]);
-    for(const order of [4,5]){
-      const mesh=overlay.group.children.find(m=>m.renderOrder===order) as T.Mesh;
-      const rgb=mesh.geometry.getAttribute('color');
-      expect(new T.Color(rgb.getX(0),rgb.getY(0),rgb.getZ(0)).getHex()).toBe(0xffeb99);
-    }
+    expect(overlay.group.children.some(m=>m.renderOrder===5)).toBe(false);
+    const mesh=overlay.group.children.find(m=>m.renderOrder===4) as T.Mesh;
+    const rgb=mesh.geometry.getAttribute('color');
+    expect(new T.Color(rgb.getX(0),rgb.getY(0),rgb.getZ(0)).getHex()).toBe(0xffeb99);
   }
   update(180);
   expect(overlay.visibleFields).toEqual([]);

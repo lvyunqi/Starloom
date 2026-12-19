@@ -379,6 +379,7 @@ async function boot() {
       const choice=hit && hit.type!=='belt'?dock(hit,hitStorey,pad?.port??socket(hit,anchor??t)):undefined;
       if((start && (!anchor || end)) || (anchor && coord(p)===coord(anchor) && (!end||!!pad))) {
         anchor=p; end=null; sorterFromStorey=hitStorey;sorterToStorey=0;
+        if(start && hit && !portless(hit.type)) music.sound('anchor');
         sourceDock=choice;targetDock=undefined;
       } else if(anchor) {
         end=p;sorterToStorey=hitStorey;targetDock=choice;
@@ -492,7 +493,9 @@ async function boot() {
         return;
       }
       focus=null; toMachine=null;targetDock=undefined;
+      const previousLength=path.length;
       stopped=r?extendRow(path,t,beltDir as Direction,state,span(buildMode!)):extendStroke(path,t,belt,beltDir as Direction,state,height);
+      if(belt && path.length>previousLength) music.sound('rail');
       if(belt) {const tip=path[path.length-1];beltDir=tip.dir;height=tip.rise??tip.level??0;}
       if(stopped==='已接入') painting=false;
     }
@@ -797,6 +800,7 @@ async function boot() {
         const list=demolition.tiles;
         const r=removeSelection(state,list);
         if(!r.ok) {ui.toast(r.reason!,'warn');break;}
+        music.sound('recycle');
         demolition.close();
         save.markDirty(); ui.haptic(); refreshUI();
         ui.toast('已拆除 '+list.length+' 格，材料和货物已退回');
@@ -809,6 +813,7 @@ async function boot() {
         moving=[];height=0;clearPlan(); buildMode=null; selected=null; bridging=false; sorting=!sorting; refreshUI(); break;
       case 'detach':
         if(!detachSorter(state,Number(id))) {ui.toast('背包空间不足','warn');break;}
+        music.sound('recycle');
         stage.signature=''; save.markDirty(); refreshUI(); break;
       case 'turn': {
         const t=selected && tileAtPoint(selected.x,selected.y);
@@ -845,23 +850,26 @@ async function boot() {
           (stack.upper??=[]).push({});
           stack.stacked=stack.upper.length;
           stack.capacity+=24;
+          music.sound('place');
           selected={x:stack.x,y:stack.y,storey:stack.stacked};invalidateLinks(state);
           exitTool();stage.signature='';save.markDirty();ui.haptic();refreshUI();break;
         }
         if(moving.length) {
           const error=relocate(state,moving,delta.x,delta.y,true);
           if(error) ui.toast(error,'warn');
-          else {exitTool();stage.signature='';save.markDirty();refreshUI();}
+          else {music.sound('place');exitTool();stage.signature='';save.markDirty();refreshUI();}
           break;
         }
         if(sorting && anchor && end) {
           const r=installSorter(state,coord(anchor),coord(end),sorterFromStorey,sorterToStorey,sourceDock?.port,targetDock?.port);
           if(!r.ok) {ui.toast(r.reason!,'warn'); break;}
+          music.sound('latch');
           stage.signature=''; save.markDirty(); clearPlan(); refreshUI(); break;
         }
         if(bridging && anchor) {
           const t=state.tiles[coord(anchor)];
           if(t?.type==='belt' && changeBridge(state,t,'add').ok) {
+            music.sound('belt');
             stage.signature=''; save.markDirty(); exitTool(); refreshUI();
           }
           break;
@@ -870,6 +878,7 @@ async function boot() {
         const result = buildLine(state, p);
         if (result.reason) ui.toast(result.reason, 'warn');
         else {
+          music.sound(buildMode==='belt'?'belt':'place');
           stage.signature='';
           for (const t of new Set([result.cells[0],result.cells.at(-1)!])) stage.placePulse(t.x,t.y,0x66f3ac);
           save.markDirty(); clearPlan(); ui.haptic();
@@ -920,7 +929,7 @@ async function boot() {
         const target=inspected();
         if(!target) break;
         const r=removeSelection(state,[target]);
-        if(r.ok) { ui.toast('已回收设备和货物'); selected=null; save.markDirty(); refreshUI(); }
+        if(r.ok) { music.sound('recycle'); ui.toast('已回收设备和货物'); selected=null; save.markDirty(); refreshUI(); }
         else ui.toast(r.reason!,'warn');
         break;
       }
@@ -1116,12 +1125,18 @@ async function boot() {
     const evs = drainEvents(state);
     for (const ev of evs) {
       if (ev.kind === 'tech') {
+        music.sound('research');
         syncFlightTier();
         const t = techById(ev.id);
         ui.toast('✅ 研究完成：' + (t?.name || ev.id) + (t ? '（' + t.desc.slice(0, 18) + '…）' : ''), 'good');
       } else if (ev.kind === 'craft') {
+        music.sound('craft');
         const nm = (ITEMS as Record<string, { name: string }>)[ev.id]?.name || ev.id;
         ui.toast('背包合成完成：' + nm, 'good');
+      } else if (ev.kind === 'rocket') {
+        if(stage.mode!=='planet'||ui.panel==='atlas'||stage.botAlt>ATMOSPHERE_HEIGHT) continue;
+        const {px,py,visible}=stage.projectDir(ev.x,ev.y,6);
+        if(visible && px>=0 && px<=stage.width && py>=0 && py<=stage.height) music.sound('rocket');
       } else if (ev.kind === 'launch') {
         if (state.dyson.sails <= SAIL_GOAL) music.launch();
         stage.spawnLaunch(ev.x, ev.y);
@@ -1164,6 +1179,7 @@ async function boot() {
       controls.reset();
       stage.bursting=false;
       music.gait();
+      music.thrust();
     }
     if (ui.startVisible) {
       stellar ??= new StellarScene();
@@ -1193,8 +1209,11 @@ async function boot() {
       const boost = pilot && (controls.boosting || joystick.boostHeld);
       const steer = j.active && !ui.panel;
       const wasFree = stage.escaped;
+      const airborne = stage.isAirborne();
       stage.updateBot(dtReal, steer ? j.x : 0, steer ? j.y : 0, boost, pilot ? controls.lift : 0, hasCell());
       if (!ui.panel) {
+        music.thrust(stage.thrust);
+        if(airborne && !stage.isAirborne()) music.sound('land');
         if (stage.isAirborne()) music.gait();
         else music.gait(stage.botWalkPhase, stage.botWalkRate);
       }

@@ -16,6 +16,8 @@ import {sunDirection,toPlanetFrame,spinAngle,axialTilt} from '../game/astronomy'
 import type {Galaxy} from '../game/galaxy';
 import {escapeBase,obstructed,slide} from '../game/walking';
 import type {GameState as WalkMap} from '../game/types';
+import {terrain} from '../game/coast';
+import {skimVelocity,SKIM_HEIGHT} from '../game/flight';
 import { STOREY_HEIGHT,radius,socket as resolvePort } from '../game/layout';
 import {cellScale, mount as socketPoint,assemblerScale,type Dock } from './planning';
 import { PortHints, Blueprint, RemovalPreview, arm, beamHeight, parcelSize, suspendedY } from './planning';
@@ -1047,6 +1049,18 @@ export class Stage {
   private walkCur = 0;
   private velocity = stopped();
   private lifting = false;
+  private skimming = false;
+  private beachLanding = false;
+  private hasDriveEnergy() {
+    const s=this.ground;
+    return (s?.charge??60)>.5 || !!s?.core?.mj || !!s?.chambers?.some(c=>c?.count);
+  }
+  private engageSkim() {
+    this.setFlying(true);
+    this.skimming=true;
+    this.lifting=false;
+    this.velocity.up=Math.max(-10,this.velocity.up);
+  }
   flightPower = 0;
   bursting = false;
   escaped = false;
@@ -1073,7 +1087,7 @@ export class Stage {
       this.botAlt=profile.altitude;
       this.flightSpeed=profile.speed;
     }
-    this.boosting = this.bursting = this.lifting = this.landDenied = false;
+    this.beachLanding = this.skimming = this.boosting = this.bursting = this.lifting = this.landDenied = false;
     this.gait=new Gait();
     this.botWalkPhase=this.botWalkRate=this.walkCur=0;
     this.flightPose=this.isAirborne()?1:0;
@@ -1092,6 +1106,7 @@ export class Stage {
     if (on && this.flightCap() <= 0) return false;
     if (on === this.botFlying) return true;
     this.botFlying = on; this.landDenied = false;
+    this.beachLanding=this.skimming=false;
     this.lifting = on && this.botAlt === 0;
     if (!on) {
       this.orbit = undefined;
@@ -1161,6 +1176,17 @@ export class Stage {
       this.checkFooting=false;
     }
     const mag = Math.hypot(mx, my);
+    const map=this.ground?._map;
+    const coast=map && this.botAlt<SKIM_HEIGHT+8 ? terrain(map) : undefined;
+    if (lift>0 || boost) this.skimming=false;
+    else if(coast && this.isAirborne() && !this.lifting) {
+      const h=coast(this.botFx,this.botFy);
+      if(this.skimming && h>.006) {
+        this.setFlying(false);
+        this.beachLanding=true;
+      }
+      else if(!this.skimming && h<0 && this.botAlt<=SKIM_HEIGHT+2 && this.velocity.up<=0 && this.hasDriveEnergy()) this.engageSkim();
+    }
     const airborne = this.isAirborne();
     this.botWalkRate = 0;
     const sb = this.screenBasis();
@@ -1203,7 +1229,7 @@ export class Stage {
       const fr = this.frameAt(this.surfacePoint(this.botFx, this.botFy));
       if (this.botFlying) {
         if (lift || this.botAlt >= TAKEOFF_HEIGHT - .1) this.lifting = false;
-        const up = this.lifting ? Math.min(1, (TAKEOFF_HEIGHT - this.botAlt) / 6) : lift;
+        const up = this.lifting ? Math.min(1, (TAKEOFF_HEIGHT - this.botAlt) / 6) : this.skimming ? 0 : lift;
         const dir = mag < .08 ? new THREE.Vector3() : sb.right.multiplyScalar(mx).addScaledVector(sb.up, my);
         // One-thumb surge follows the current heading. Vertical commands take priority.
         if (boost && !up && mag < .08 && !this.escaped) {
@@ -1213,6 +1239,11 @@ export class Stage {
           ? coastDirection(this.velocity,this.botAlt,dt)
           : { east: dir.dot(fr.east), north: dir.dot(fr.north), up };
         const step = flightStep(this.velocity, input, this.flightTier, dt, boost, this.bursting, this.botAlt, this.escaped);
+        if(this.skimming) {
+          step.velocity.up=skimVelocity(this.botAlt,this.velocity.up,dt);
+          const speed=Math.hypot(step.velocity.east,step.velocity.north,step.velocity.up);
+          step.power=flightPower(this.flightSpeed,speed,dt,this.flightTier,true);
+        }
         this.velocity = step.velocity;
         this.flightPower = step.power;
         if (this.lifting && dt>0 && this.velocity.up*dt>TAKEOFF_HEIGHT-this.botAlt) {
@@ -1223,8 +1254,13 @@ export class Stage {
       } else {
         // Assisted return uses the emergency landing thrusters.
         const up = descentSpeed(this.botAlt, this.velocity.up, this.flightCap(), dt, this.ground?.charge === 0);
-        this.velocity = { east: 0, north: 0, up };
-        this.flightPower=baseFlightPower(Math.abs(up),this.flightTier,true);
+        // Continue walking into the landing instead of stalling at the beach.
+        if(this.beachLanding) {
+          this.walkCur = this.walkSpeed * Math.min(1,mag);
+          const dir=sb.right.multiplyScalar(mx).addScaledVector(sb.up,my);
+          this.velocity={east:dir.dot(fr.east)*this.walkSpeed,north:dir.dot(fr.north)*this.walkSpeed,up};
+        } else this.velocity = { east: 0, north: 0, up };
+        this.flightPower=baseFlightPower(Math.hypot(this.velocity.east,this.velocity.north,up),this.flightTier,true);
       }
       const {east, north, up} = this.velocity;
       this.botAlt = Math.max(0, this.botAlt + up * dt);
@@ -1258,12 +1294,22 @@ export class Stage {
         const targetSpd = this.walkSpeed * Math.min(1, mag);
         this.walkCur += (targetSpd - this.walkCur) * Math.min(1, dt * 10);
         const spd = Math.max(0.01, this.walkCur);
+        const x=this.botFx,y=this.botFy;
         moved = this.moveBot(dir, dt, spd, false);
-
+        if(moved && coast && coast(this.botFx,this.botFy)<0) {
+          if(this.hasDriveEnergy()) {
+            this.engageSkim();
+            const fr=this.frameAt(this.surfacePoint(this.botFx,this.botFy));
+            this.velocity={east:spd*dir.dot(fr.east),north:spd*dir.dot(fr.north),up:0};
+          } else if(coast(x,y)>=0) {
+            this.botFx=x; this.botFy=y; moved=false;
+          }
+        }
       }
     }
     // ---------- landing check: can't touch down on a building tile ----------
     if (airborne && !this.botFlying && this.botAlt <= 0.8) {
+      this.beachLanding=false;
       this.velocity = stopped();
       if (this.ground && obstructed(this.ground,{x:this.botFx,y:this.botFy})) {
         if(this.ground.charge===0) {
@@ -1285,6 +1331,11 @@ export class Stage {
   }
   /** true when the engineer is off the ground (jetpack active or still descending). */
   isAirborne(): boolean { return this.botFlying || this.botAlt > 0; }
+  get thrust() {
+    const load=this.flightPower/FLIGHT_TIERS[this.flightTier].peak;
+    return this.isAirborne() && load>0 && (!this.orbit || this.boosting)
+      ? Math.min(1,.25+.87*Math.sqrt(load)+(this.boosting || this.bursting ? .18 : 0)) : 0;
+  }
 
   private updateCamera(dt: number) {
     // Follow the displayed chassis. Smoothing two world positions independently
@@ -1342,10 +1393,7 @@ export class Stage {
     const pitch=.08+.8*forward-.12*this.flightClimb+(this.boosting?.14*forward:0);
     this.flightTilt=lerp(this.flightTilt,pitch*airbornePose,response);
     this.flightBank=lerp(this.flightBank,-clamp(turn*1.8,-.65,.65)*forward*airbornePose,response);
-    const load=this.flightPower/FLIGHT_TIERS[this.flightTier].peak;
-    const flame=air && load>0 && (!this.orbit || this.boosting)
-      ? Math.min(1,.25+.87*Math.sqrt(load)+(this.boosting || this.bursting ? .18 : 0)) : 0;
-    this.jetIntensity=lerp(this.jetIntensity,flame,1-Math.exp(-10*dt));
+    this.jetIntensity=lerp(this.jetIntensity,this.thrust,1-Math.exp(-10*dt));
     poseRobot(model,this.gait,this.time,
       this.flightPose,this.flightTilt,this.flightBank,this.flightClimb,this.jetIntensity);
     // the ground ring marks the tile under the robot; it fades/shrinks as the robot climbs

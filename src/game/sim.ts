@@ -747,6 +747,7 @@ function tickMachine(state: GameState, tile: MachineTile, dt: number, eff: numbe
       tile.inbuf.rocket!--;tile.inbuf.panel!-=PAYLOAD.panel;
       record(state,'used','rocket');record(state,'used','panel',PAYLOAD.panel);
       (state.rocketsInFlight??=[]).push(flightSeconds(state));
+      state.events.push({kind:'rocket',x:tile.x,y:tile.y});
     }
     tile.progress%=1;
     return;

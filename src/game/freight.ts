@@ -79,7 +79,11 @@ export function flightBlock(s:GameState,key:string,range:Range){
 function launch(s:GameState,owner:string,range:Range){
   const t=station(s,owner)!;
   t.energy=Math.max(0,t.energy-launchMJ[range]);
-  if(range!=='local'){t.dock.rod!-=tripFuel.rod;record(s,'used','rod',tripFuel.rod);}
+  if(range!=='local'){
+    t.dock.rod!-=tripFuel.rod;
+    record(s,'used','rod',tripFuel.rod);
+    s.events.push({kind:'rocket',x:t.x,y:t.y});
+  }
   if(range==='inter'){t.dock.warp!-=tripFuel.warp;record(s,'used','warp',tripFuel.warp);}
 }
 

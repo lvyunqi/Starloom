@@ -116,7 +116,15 @@ export function coastDirection(v:Velocity,alt:number,dt:number):Velocity {
 
 /** Deorbit burn followed by a gravity-assisted fall and flare before touchdown. */
 export function descentSpeed(alt:number, up:number, cap:number, dt:number, depleted=false) {
-  const assist = depleted && alt <= ATMOSPHERE_HEIGHT ? 0 : 14;
-  const approach = gravity(alt) < .05 ? cap * BURST_FACTOR : cap;
-  return Math.max(-approach, -Math.sqrt(60 * alt), Math.min(0, up) - (gravity(alt) + assist)*dt);
+  const assist = depleted && alt <= ATMOSPHERE_HEIGHT ? 0 : 34;
+  const approach = gravity(alt) < .05 ? cap * BURST_FACTOR : cap * 1.65;
+  return Math.max(-approach, -Math.sqrt(60 * alt + 58 * Math.max(0,alt-1)), Math.min(0, up) - (gravity(alt) + assist)*dt);
+}
+
+/** A damped hover a little above the surf, with enough braking distance on return. */
+export const SKIM_HEIGHT = 5;
+export function skimVelocity(alt:number,up:number,dt:number) {
+  const error=SKIM_HEIGHT-alt;
+  const target=Math.max(-10,Math.min(10,error*4));
+  return up+Math.max(-34*dt,Math.min(34*dt,target-up));
 }

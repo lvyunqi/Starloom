@@ -1060,7 +1060,7 @@ export class UI {
       '<p><b>背包与仓储</b><br>背包 F · 40 格　　储存箱 24 格 / 层<br>整组转移　拖放　　拆分　长按物品 → 调整数目</p>' +
       '<p><b>运输</b><br>行星内　运输机　　行星间　货运火箭<br>跨星系　星际物流塔 + 曲率芯</p>' +
       '<p><b>星茧工程</b><br>首层　太阳帆 ×100<br>外层　火箭 ×40 · 集光板 ×240</p>' +
-      '<p><b>音乐与音效</b><br>菜单音量同时控制音乐和机甲脚步声。音乐会随建造、航行和发射自动变化。<br>钢琴采样　Alexander Holm · Salamander Grand Piano V2（CC BY 3.0）<br>管弦乐采样　Versilian Studios · VSCO 2 CE（CC0）<br>采样均经过调音、剪辑和混音。<a href="./music-credits.txt" target="_blank" rel="noopener">采样来源与许可</a></p>' +
+      '<p><b>音乐与音效</b><br>菜单音量统一控制配乐、机甲、工厂和研究音效。音乐随建造、航行和发射自动变化。<br>钢琴采样　Alexander Holm · Salamander Grand Piano V2（CC BY 3.0）<br>管弦乐采样　Versilian Studios · VSCO 2 CE（CC0）<br>采样均经过调音、剪辑和混音。<a href="./music-credits.txt" target="_blank" rel="noopener">采样来源与许可</a></p>' +
       '</div></div>';
   }
 
