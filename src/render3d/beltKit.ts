@@ -3,10 +3,22 @@ import { tilePoint } from '../geo/sphere';
 import { MAP_W, DIRS } from '../game/data';
 import { beltRun,doorTrack,endsAtMachine, junction, entries, track, connections } from '../game/logistics';
 import type { GameState, BeltTile } from '../game/types';
+import { BELT_HEIGHT } from '../game/layout';
 import { TILE_ALT } from './geoKit';
 
-export function elevation(b: BeltTile, p: number) {
-  if(b.level||b.rise) return 6*((b.level??0)+((b.rise??b.level??0)-(b.level??0))*p*p*(3-2*p));
+// Both the textured deck and the moving parcel follow the final incline
+// from a discrete belt level to the exact height of the storage door.
+export function elevation(b:BeltTile,p:number,run?:ReturnType<typeof beltRun>) {
+  if(b.level||b.rise) {
+    const t=Math.min(1,Math.max(0,p));
+    const h=BELT_HEIGHT*((b.level??0)+((b.rise??b.level??0)-(b.level??0))*t*t*(3-2*t));
+    const door=p<.5?run?.input:run?.output;
+    if(!run||!door) return h;
+    const start=door.short ? .5 : p<.5 ? 0 : 1;
+    const end=p<.5?run.start:run.start+run.length;
+    const u=Math.min(1,Math.max(0,(p-start)/(end-start)));
+    return h+(door.height-h)*u*u*(3-2*u);
+  }
   return b.elevated ? 4.4 * Math.sin(Math.PI * p) ** 2 : 0;
 }
 
@@ -94,7 +106,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
         return;
       }
       strip(b.elevated || b.rise!==undefined || lo || hi!==1 ? 16 : (from + 2) % 4 === b.dir ? 3 : 10, p => ({
-        ...sample(from,lo+p*(hi-lo)), h: elevation(b, p)
+        ...sample(from,lo+p*(hi-lo)), h: elevation(b,lo+p*(hi-lo),run)
       }), layer);
     });
   }
@@ -108,7 +120,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
       const start=input?run.start:1,end=input?0:run.start+run.length;
       if(end<=start) continue;
       faces?.push({start:index.length/3,lane:belt});
-      strip(10,p=>({...doorTrack(belt,entry,start+(end-start)*p,run),h:0}));
+      strip(10,p=>({...doorTrack(belt,entry,start+(end-start)*p,run),h:elevation(belt,start+(end-start)*p,run)}));
       continue;
     }
     const d = DIRS[entry];

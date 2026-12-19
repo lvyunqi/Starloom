@@ -1,0 +1,103 @@
+import { chromium } from 'playwright-core';
+import { startServer } from './serve.mjs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const server=await startServer(path.resolve('dist/web'),4187);
+const browser=await chromium.launch({
+  executablePath:process.env.CHROMIUM_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'],
+});
+try {
+  const page=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('http://127.0.0.1:4187/');
+  await page.waitForFunction(()=>!!window.__starloom);
+  await page.locator('[data-action="start-new"]').tap();
+  await page.locator('[data-action="start-new-confirm"]').tap();
+  await page.locator('[data-action="close-panel"]').first().tap();
+  await page.evaluate(()=>{
+    const g=window.__starloom,s=structuredClone(g.state);
+    s.tiles={};s.sorters=[];s.kits={belt:30,sorter:4,storage:4};
+    for(const x of [20,24]) s.tiles[x+',60']={type:'storage',x,y:60,wide:true,size:2,capacity:48,slots:{},pulse:0,stacked:1,upper:[{}]};
+    g.applyLoaded(s);g.stage.setQuality('low');g.stage.setBot(22,62);
+    g.stage.cam.yaw=0;g.stage.cam.pitch=1.1;g.stage.cam.dist=125;
+  });
+  const cdp=await page.context().newCDPSession(page);
+  const pos=(x,y,h=0)=>page.evaluate(([x,y,h])=>{const p=window.__starloom.stage.projectDir(x,y,h);return {x:p.px,y:p.py};},[x,y,h]);
+  const finger=async(type,p)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:p?[await p]:[]});
+  const down=p=>finger('touchStart',p),move=p=>finger('touchMove',p),up=()=>finger('touchEnd');
+  const tap=async p=>{const a=await p;await page.touchscreen.tap(a.x,a.y);};
+  const action=id=>page.locator('[data-action="'+id+'"]').first().tap();
+  const build=id=>page.locator('[data-action="build-button"][data-id="'+id+'"]').tap();
+  const shot=name=>page.screenshot({path:'dist/touch-'+name+'.png'});
+  const info=()=>page.evaluate(()=>{const g=window.__starloom,{reason,anchor,height,summary,moving}=g.ui.info;
+    return {reason,anchor,height,summary,moving,focus:g.stage.portHints.currentFocus?.key,selected:g.selected,buildMode:g.buildMode,panel:g.ui.panel};});
+  const frame=()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
+  await build('belt');await frame();
+  await down(pos(18.91,59.605,12.9));await frame();
+  console.log('Start',await info());
+  assert.equal((await info()).focus,'20,60@1:3_0');
+  await move(pos(18.91,60.395,12.9));await frame();
+  console.log('Slide',await info());
+  assert.equal((await info()).focus,'20,60@1:3_1');
+  await shot('slide');
+  await move(pos(17,60,12));await up();await frame();
+  console.log('Float',await info());
+  assert.equal((await info()).height,2);
+  assert.equal((await info()).reason,'');
+  await shot('draft');
+  await action('confirm-line');
+  assert.equal(await page.evaluate(()=>window.__starloom.state.tiles['18,60']?.level),2);
+  await action('sorter');await frame();
+  await down(pos(21.09,59.605,12.9));await frame();
+  console.log('Arm start',await info());await shot('arm-start');
+  assert.equal((await info()).focus,'20,60@1:1_0');
+  await move(pos(21.09,60.395,12.9));await frame();
+  assert.equal((await info()).focus,'20,60@1:1_1');
+  await move(pos(22.91,60.395,12.9));await up();await frame();
+  console.log('Arm',await info());await shot('arm');
+  assert.equal((await info()).reason,'');
+  await action('confirm-line');
+  assert.deepEqual(await page.evaluate(()=>{const a=window.__starloom.state.sorters[0];return [a.fromStorey,a.toStorey,a.fromPort.slot,a.toPort.slot];}),[1,1,1,1]);
+  await action('cancel-build');
+  await build('storage');await frame();
+  await tap(pos(22,62));await frame();
+  console.log('Place',await info());
+  assert.equal((await info()).anchor?.x,22);
+  await action('confirm-line');await frame();
+  await tap(pos(22,62,6));await frame();
+  console.log('Selected',await info());await shot('selected');
+  assert.equal(await page.locator('.selection-strip').count(),1);
+  assert.equal((await info()).selected?.x,22);
+  assert.equal(await page.evaluate(()=>window.__starloom.state.kits.storage),3);
+  await action('inspect-details');
+  assert.equal(await page.locator('[data-dyn=bins]').isVisible(),true);
+  await action('inspect-details');
+  const origin=await pos(22,62,6),dest=await pos(25,62,6);
+  await down(origin);
+  await move(dest);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[dest,{x:310,y:155}]});
+  await up();await frame();
+  assert.equal((await info()).moving,0);
+  assert.equal((await info()).selected?.x,22);
+  await down(pos(22,62,6));
+  // Pause past the demolition timer before dragging an already selected box.
+  await page.waitForTimeout(520);
+  assert.equal((await info()).selected?.x,22);
+  await move(pos(25,62,6));console.log('Move drag',await info());
+  await up();await frame();
+  console.log('Moved',await info());await shot('moved');
+  assert.equal((await info()).moving,1);
+  assert.equal(await page.evaluate(()=>window.__starloom.state.tiles['22,62']?.type),'storage');
+  await action('confirm-line');await frame();
+  assert.equal(await page.evaluate(()=>window.__starloom.state.tiles['25,62']?.type),'storage');
+  await tap(pos(25,62,6));await frame();await action('remove-building');
+  assert.equal(await page.evaluate(()=>!!window.__starloom.state.tiles['25,62']),false);
+  assert.equal(await page.evaluate(()=>window.__starloom.state.kits.storage),4);
+  assert.deepEqual(errors,[]);
+  console.log('Touch ports, raised belt, sorter, select, move and recycle passed');
+} finally {
+  await browser.close();server.close();
+}

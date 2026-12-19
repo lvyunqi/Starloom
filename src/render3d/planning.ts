@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { offset,wrap, socket as port,socketAt,storagePad,STORAGE_SLOTS,storageBeltCell,address,mounting as socket } from '../game/layout';
+import { offset,wrap, socket as port,socketAt,storagePad,STORAGE_SLOTS,storageBeltCell,address,mounting as socket,STOREY_HEIGHT } from '../game/layout';
 import { buildDeck,elevation } from './beltKit';
-import { downstream, adjacent, entries, track, connections } from '../game/logistics';
-import type { BeltTile, Tile } from '../game/types';
+import { sorterTile,sorterHeight,downstream, adjacent, entries, track, connections } from '../game/logistics';
+import type { BeltTile, Tile, PortRef } from '../game/types';
 import { TILE_ALT } from './geoKit';
 import {pitch} from '../game/rings';
 import { MAP_W, DIRS, type Direction, type GameState } from '../game';
@@ -13,9 +13,9 @@ type Cell={x:number;y:number};
 const point=(a:Cell,h:number)=>new THREE.Vector3(...tilePoint(MAP_W-1-a.x,a.y,h));
 const turn=(a:Cell,d:Direction)=>new THREE.Quaternion(...beltQuat(MAP_W-1-a.x,a.y,(4-d)%4));
 export const assemblerScale=3.45;
-export function mount(t:Cell & Partial<Pick<Tile,'type'|'wide'|'facing'>>,toward:Cell) {
-  if(t.type!=='assembler'||!t.wide) return socket(t,toward);
-  const {side,slot}=port(t,toward);
+export function mount(t:Cell & Partial<Pick<Tile,'type'|'wide'|'facing'>>,toward:Cell,choice?:PortRef) {
+  if(t.type!=='assembler'||!t.wide) return socket(t,toward,choice);
+  const {side,slot}=choice??port(t,toward);
   const [dx,dy]=DIRS[side];
   // World units at the casing, independent of the 4x4 construction footprint.
   const pitch=Math.PI*(SPHERE_RADIUS+TILE_ALT)/MAP_H;
@@ -54,57 +54,104 @@ const flow=new THREE.ShaderMaterial({
 const square=new THREE.PlaneGeometry(3.8,3.8).rotateX(-Math.PI/2);
 const plate=new THREE.MeshBasicMaterial({transparent:true,depthTest:false,depthWrite:false,toneMapped:false,side:THREE.DoubleSide,opacity:.86});
 
+export interface Dock { t:Tile;storey:number;port:PortRef }
+type Pad=Dock & {pad:Cell;key:string};
+function dockKey(d?:Dock) {
+  return d && address(d.t)+'@'+d.storey+':'+d.port.side+'_'+d.port.slot;
+}
+
 export class PortHints {
   group=new THREE.Group();
   private pads=new THREE.InstancedMesh(square,plate,2048);
+  private focusMesh=new THREE.Mesh(new THREE.RingGeometry(2.5,3.05,4,1,Math.PI/4).rotateX(-Math.PI/2),
+    new THREE.MeshBasicMaterial({color:0x66ffdf,transparent:true,depthTest:false,depthWrite:false,toneMapped:false,side:THREE.DoubleSide}));
   private key='';
+  private world?:GameState;
+  private entries:Pad[]=[];
+  private currentFocus?:Pad;
+  private previousFocus?:Pad;
+  private source?:Pad;
+  private changedAt=0;
   constructor() {
     this.pads.frustumCulled=false;this.pads.renderOrder=15;
-    this.group.add(this.pads);
+    this.focusMesh.renderOrder=16;this.focusMesh.visible=false;
+    this.group.add(this.pads,this.focusMesh);
   }
-  update(s:GameState,type:string,x:number,y:number,a:Cell|undefined,b:Cell|undefined,time:number) {
+  pick(px:number,py:number,project:(x:number,y:number,alt:number)=>{px:number;py:number;visible:boolean}) {
+    if(!this.group.visible) return;
+    // A small hysteresis keeps the same channel under a resting fingertip.
+    let nearest:Pad|undefined,best=14;
+    for(const e of this.entries) {
+      const p=project(e.pad.x,e.pad.y,2.6+STOREY_HEIGHT*e.storey);
+      if(!p.visible) continue;
+      const d=Math.hypot(px-p.px,py-p.py);
+      const score=e===this.currentFocus?d-2:d;
+      if(d<14 && score<best) {nearest=e;best=score;}
+    }
+    return nearest;
+  }
+  update(s:GameState,type:string,x:number,y:number,a:Cell|undefined,b:Cell|undefined,time:number,source?:Dock,target?:Dock) {
     flow.uniforms.clock.value=time;
     this.group.visible=type==='sorter'||type==='belt';
-    if(!this.group.visible) {this.key='';return;}
+    if(!this.group.visible) {
+      this.key='';this.currentFocus=this.previousFocus=this.source=undefined;this.focusMesh.visible=false;
+      return;
+    }
     x=Math.round(x);y=Math.round(y);
-    const key=JSON.stringify([type,x,y,a,b,s.stats.placed,s.stats.removed,s.sorters?.length]);
-    if(key===this.key) return;
-    this.key=key;
-    let count=0;
-    const dummy=new THREE.Object3D();
-    const color=new THREE.Color();
-    for(const t of Object.values(s.tiles)) {
-      if(t.type==='belt'||t.type==='wind'||t.type==='solar'||Math.abs(offset(x,t.x))>18*(t.pitch??1)||Math.abs(y-t.y)>14) continue;
-      const direct=(t.type==='well'||t.type==='miner'||t.type==='pump')||t.type==='storage';
-      if(type==='sorter' && direct) continue;
-      const selected=a && address(t)===address(a)?b:b && address(t)===address(b)?a:undefined;
-      for(const [side,[dx,dy]] of DIRS.entries()) {
-        if((t.type==='well'||t.type==='miner'||t.type==='pump') && side!==(t.facing??1)) continue;
-        const lanes=t.type==='storage'?STORAGE_SLOTS:t.wide&&!direct&&t.type!=='smelter'?[-1,0,1]:[0];
-        for(const i of lanes) {
-          if(count>=this.pads.instanceMatrix.count) break;
-          const p=socketAt(t,side,i);
-          const outside=t.type==='storage'?storageBeltCell(t,side,i,s):null;
-          const active=type==='sorter'?selected && port(t,selected).id===p.id:
-            [a,b].some(c=>c && (t.type==='smelter'&&t.wide ? address(p)===address(c) :
-              t.type==='storage' ? !!outside&&address(outside)===address(c) :
-              wrap(p.x+dx*(t.pitch??1))===c.x && p.y+dy===c.y));
-          const w=t.type==='smelter' ? .79 : 1;
-          const shift=t.wide ? .3 : .61;
-          const pad=t.type==='storage'?storagePad(t,side,i):{
-            x:t.x+offset(t.x,p.x)*w+dx*shift*(t.pitch??1),y:t.y+(p.y-t.y)*w+dy*shift
-          };
-          dummy.position.copy(point(pad,2.6));
-          dummy.quaternion.copy(turn(t,0));
-          dummy.scale.setScalar(active?1.22:1);
-          dummy.updateMatrix();
-          this.pads.setMatrixAt(count,dummy.matrix);
-          this.pads.setColorAt(count++,color.setHex(active?0x42ffd1:0xffffff));
+    const key=[type,x,y,s.stats.placed,s.stats.removed].join('/');
+    if(key!==this.key||s!==this.world) {
+      this.key=key;this.world=s;
+      this.entries=[];
+      const marker=new THREE.Object3D();
+      for(const t of Object.values(s.tiles)) {
+        if(t.type==='belt'||t.type==='wind'||t.type==='solar'||Math.abs(offset(x,t.x))>18*(t.pitch??1)||Math.abs(y-t.y)>14) continue;
+        const fixed=t.type==='well'||t.type==='miner'||t.type==='pump';
+        if(type==='sorter'&&fixed) continue;
+        const lanes=t.type==='storage'?STORAGE_SLOTS:t.wide&&!fixed&&t.type!=='smelter'?[-1,0,1]:[0];
+        const top=t.type==='storage'?t.stacked??0:0;
+        for(let storey=0;storey<=top;storey++) for(const [side,[dx,dy]] of DIRS.entries()) {
+          if(fixed&&side!==(t.facing??1)) continue;
+          for(const slot of lanes) {
+            if(this.entries.length>=this.pads.instanceMatrix.count) break;
+            const p=socketAt(t,side,slot);
+            const pad=t.type==='storage'?storagePad(t,side,slot):{
+              x:t.x+offset(t.x,p.x)*(t.type==='smelter'?.79:1)+dx*(t.wide?.3:.61)*(t.pitch??1),
+              y:t.y+(p.y-t.y)*(t.type==='smelter'?.79:1)+dy*(t.wide?.3:.61)
+            };
+            const dock={t,storey,port:{side,slot}};
+            marker.position.copy(point(pad,2.6+STOREY_HEIGHT*storey));
+            marker.quaternion.copy(turn(t,0));marker.updateMatrix();
+            this.pads.setMatrixAt(this.entries.length,marker.matrix);
+            this.entries.push({...dock,pad,key:dockKey(dock)!});
+          }
         }
       }
+      this.pads.count=this.entries.length;
+      this.pads.instanceMatrix.needsUpdate=true;
+      this.currentFocus=this.source=undefined;
+      this.color();
     }
-    this.pads.count=count;
-    this.pads.instanceMatrix.needsUpdate=true;
+    const src=dockKey(source),dst=dockKey(target);
+    if(src!==this.source?.key || (dst??src)!==this.currentFocus?.key) {
+      this.source=this.entries.find(e=>e.key===src);
+      const next=this.entries.find(e=>e.key===(dst??src));
+      this.previousFocus=next?.t===this.currentFocus?.t?this.currentFocus:undefined;
+      this.currentFocus=next;this.changedAt=time;
+      this.color();
+    }
+    const to=this.currentFocus;
+    this.focusMesh.visible=!!to;
+    if(!to) return;
+    const from=this.previousFocus??to;
+    const u=Math.min(1,(time-this.changedAt)/.16),ease=1-(1-u)**3;
+    const pos={x:wrap(from.pad.x+offset(from.pad.x,to.pad.x)*ease),y:from.pad.y+(to.pad.y-from.pad.y)*ease};
+    this.focusMesh.position.copy(point(pos,2.72+STOREY_HEIGHT*(from.storey+(to.storey-from.storey)*ease)));
+    this.focusMesh.quaternion.copy(turn(pos,0));
+    this.focusMesh.scale.setScalar(1.18+.26*Math.sin(u*Math.PI)+.04*Math.sin(time*6));
+  }
+  private color() {
+    const white=new THREE.Color(0xffffff),cyan=new THREE.Color(0x26ffd0);
+    this.entries.forEach((e,i)=>this.pads.setColorAt(i,e===this.currentFocus||e===this.source?cyan:white));
     if(this.pads.instanceColor) this.pads.instanceColor.needsUpdate=true;
   }
 }
@@ -158,10 +205,10 @@ export class RemovalPreview {
         body.quaternion.copy(turn(t,t.facing??1));
         body.scale.setScalar(t.type==='wind'?1:scale(t.type));
         if(stacking && t.type==='storage') {
-          body.position.copy(point(t,TILE_ALT+10.3*((t.stacked??0)+1)));
+          body.position.copy(point(t,TILE_ALT+STOREY_HEIGHT*((t.stacked??0)+1)));
         } else if(t.type==='storage') for(let i=1;i<=(t.stacked??0);i++){
           const layer=body.clone();
-          layer.position.copy(point(t,TILE_ALT+10.3*i));
+          layer.position.copy(point(t,TILE_ALT+STOREY_HEIGHT*i));
           this.group.add(layer);
         }
       }
@@ -182,8 +229,10 @@ export const parcelSize={width:2.65,height:1.65,depth:2.85};
 export const beamHeight=5.05;
 const beamDepth=.64;
 export const suspendedY=-(beamDepth+parcelSize.height)/2-.08;
-export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material) {
-  const start=point(a,beamHeight), end=point(b,beamHeight);
+export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material,startHeight=0,endHeight=startHeight) {
+  const baseHeight=Math.max(startHeight,endHeight);
+  const height=beamHeight+baseHeight;
+  const start=point(a,height), end=point(b,height);
   // Short furnace spans need room for the pickup shoe over the belt.
   const gap=start.distanceTo(end);
   if(gap>0 && gap<5) {
@@ -199,12 +248,13 @@ export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material) {
   const length=start.distanceTo(end);
   mesh(pivot,block,preview??steel).scale.set(2.9,beamDepth,length);
   const depth=Math.min(1.2,length*.16);
-  const postHeight=beamHeight-TILE_ALT;
+
   const clearance=parcelSize.width+.85;
   for(const side of [-1,1]) {
     const rail=mesh(pivot,block,preview??trim);
     rail.position.set(side*1.28,beamDepth/2+.1,0);
     rail.scale.set(.35,.32,length);
+    const postHeight=height-TILE_ALT-(side<0?startHeight:endHeight);
     const z=side*(length-depth)/2;
     const lintel=mesh(pivot,block,preview??steel);
     lintel.position.z=z;
@@ -219,7 +269,7 @@ export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material) {
   strip.scale.set(2.2,1,Math.max(length*.68,length-2.8));
   strip.position.y=beamDepth/2+.04;
   strip.renderOrder=14;
-  return {pivot,length};
+  return {pivot,length,baseHeight,startHeight,endHeight};
 }
 
 export class Blueprint {
@@ -233,8 +283,8 @@ export class Blueprint {
   private edge=this.mat.clone();
   private fill=this.mat.clone();
   constructor(){ this.edge.opacity=0.92; this.fill.opacity=0.14; this.mat.side=THREE.FrontSide; this.mat.opacity=0.24; this.accent.opacity=.43; this.accent.side=THREE.FrontSide; }
-  update(s:GameState,cells:(Cell & {dir:Direction})[],type:string,geo:THREE.BufferGeometry|undefined,scale:number,ok:boolean,focus:number|null,links:{from:string;to:string}[],end?:Cell|null) {
-    const key=JSON.stringify([s.seed,cells,type,ok,end,focus,links,s.stats.placed,s.stats.removed]);
+  update(s:GameState,cells:(Cell & {dir:Direction})[],type:string,geo:THREE.BufferGeometry|undefined,scale:number,ok:boolean,focus:number|null,links:{from:string;to:string}[],end?:Cell|null,startStorey=0,endStorey=0,startPort?:PortRef,endPort?:PortRef) {
+    const key=JSON.stringify([s.seed,cells,type,ok,end,startStorey,endStorey,startPort,endPort,focus,links,s.stats.placed,s.stats.removed]);
     if(key===this.key) return;
     this.key=key;
     this.group.clear();
@@ -248,16 +298,16 @@ export class Blueprint {
       const belts:BeltTile[]=cells.map(c=>({...c,pitch:pitch(c.y,s.geology?.rings),type:'belt',items:[]}));
       for(const b of belts) temp.tiles[b.x+','+b.y]=b;
       const affected=new Set(belts);
-      const mark=(p:Cell)=>{
+      const mark=(p:Cell,h=0)=>{
         const m=mesh(this.group,rim,ok?this.gold:this.edge);
-        m.position.copy(point(p,3));m.quaternion.copy(turn(p,0));m.scale.setScalar(.45);
+        m.position.copy(point(p,3+h));m.quaternion.copy(turn(p,0));m.scale.setScalar(.45);
       };
       for(const b of belts) {
         const n=adjacent(temp,b,b.dir);
         const link=n?.type==='belt' && downstream(b,n);
-        if(link && s.tiles[address(link)] && link.dir!==(b.dir+2)%4) {affected.add(link);mark(link);}
+        if(link && s.tiles[address(link)] && link.dir!==(b.dir+2)%4) {affected.add(link);mark(link,elevation(link,.5));}
         const network=connections(temp);
-        if(network.incoming.get(b)?.some(l=>!l.sorter) || network.outgoing.get(b)?.some(l=>!l.sorter)) mark(b);
+        if(network.incoming.get(b)?.some(l=>!l.sorter) || network.outgoing.get(b)?.some(l=>!l.sorter)) mark(b,elevation(b,.5));
       }
       for(const link of links) {
         const a=temp.tiles[link.from],b=temp.tiles[link.to];
@@ -286,10 +336,13 @@ export class Blueprint {
       base.position.copy(point(a,0.45));
       base.quaternion.copy(turn(a,a.dir));
       if(type==='sorter') {
+        const src=sorterTile(s,address(a),startStorey);
+        base.position.copy(point(a,.45+sorterHeight(src??{},startStorey)));
         mesh(base,rim,this.edge);
         if(end && (a.x!==end.x||a.y!==end.y)) {
-          const src=s.tiles[address(a)]??a,dst=s.tiles[address(end)]??end;
-          arm(this.group,mount(src,dst),mount(dst,src),this.edge);
+          const dst=sorterTile(s,address(end),endStorey);
+          arm(this.group,mount(src??a,dst??end,startPort),mount(dst??end,src??a,endPort),this.edge,
+            sorterHeight(src??{},startStorey),sorterHeight(dst??{},endStorey));
         }
         continue;
       }
