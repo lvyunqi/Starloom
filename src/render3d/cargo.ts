@@ -1,3 +1,5 @@
+import {STOREY_HEIGHT} from '../game/layout';
+import {topFloor} from '../game/labs';
 import * as T from 'three';
 import {upload,type SurfaceView} from './visibility';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -79,10 +81,11 @@ export class CargoView {
   }
   sync(tiles:Tile[]) {
     this.machines=[];
-    for(const t of tiles) {
-      if((t.type!=='smelter'&&t.type!=='assembler')||!t.recipe) continue;
+    for(const root of tiles) {
+      const t=root.type==='lab'?root.floors?.at(-1)??root:root;
+      if((t.type!=='smelter'&&t.type!=='assembler'&&t.type!=='lab')||!t.recipe) continue;
       const id=Object.keys(RECIPES[t.recipe].out)[0] as ItemId;
-      const base=new T.Vector3(...tilePoint(MAP_W-1-t.x,t.y,t.type==='assembler'?23:19));
+      const base=new T.Vector3(...tilePoint(MAP_W-1-t.x,t.y,t.type==='lab'?14+topFloor(root)*STOREY_HEIGHT:t.type==='assembler'?23:19));
       this.machines.push({base,id});
     }
   }

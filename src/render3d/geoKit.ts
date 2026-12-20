@@ -1,7 +1,7 @@
 import {lineMast,orbitalRelay} from './powerModels';
 import * as THREE from 'three';
 import {PAL,TILE_ALT,box,rbox,cyl,cone,sph,torus,sides,horizontal,place,strut,radial,merge,type V3} from './parts';
-import {assemblyCell,alloyStore,gateBank} from './factoryModels';
+import {assemblyCell,alloyStore,gateBank,matrixLab,gradeFrame} from './factoryModels';
 export {PAL,TILE_ALT};
 export interface BuildingKit {
   /** solid parts (lit by scene lights), vertex coloured */
@@ -173,46 +173,9 @@ export function getBuildingKit(): BuildingKit {
   [bodies.assembler,lights.assembler]=assemblyCell();
   [bodies.storage,lights.storage]=alloyStore();
 
-  // ---------------------------------------------------------------- lab
-  bodies.lab = merge([
-    rbox(8, 0.54, 8, PAL.navy, [0, 0.27, 0]),
-    rbox(8, 1.18, 8, PAL.dark, [0, 1.13, 0]),
-    rbox(7.38, 0.25, 7.38, PAL.cobalt, [0, 1.8, 0]),
-    ...sides.flatMap(s => [
-      rbox(6.8, 0.28, 0.52, PAL.silver, [0, 2.0, s * 3.31]),
-      ...sides.map(t => cyl(0.3, 0.36, 0.26, PAL.gold, [s * 3.43, 2.1, t * 3.43], undefined, 10)),
-    ]),
-    cyl(3.3, 3.54, 0.72, PAL.teal, [0, 2.36, 0], undefined, 20),
-    cyl(3.12, 3.3, 1.78, PAL.gunmetal, [0, 3.62, 0], undefined, 20),
-    cyl(3.38, 3.38, 0.2, PAL.silver, [0, 4.57, 0], undefined, 20),
-    cyl(2.88, 2.88, 0.54, PAL.navy, [0, 4.92, 0], undefined, 20),
-    cyl(2.56, 2.62, 0.48, PAL.violet, [0, 5.34, 0], undefined, 20),
-    torus(2.8, 0.08, PAL.copper, [0, 5.26, 0], horizontal, 1, 8, 28),
-    // Raised pylon stems and illuminated instrument sockets.
-    ...[[-3.2, -3.2], [3.2, -3.2], [-3.2, 3.2], [3.2, 3.2]].flatMap(([x, z]) => [
-      rbox(0.96, 0.24, 0.96, PAL.steel, [x, 0.66, z]),
-      rbox(0.72, 3.32, 0.72, PAL.silver, [x, 4.58, z]),
-      box(0.16, 2.5, 0.16, PAL.violet, [x, 4.62, z]),
-      sph(0.18, PAL.gold, [x, 6.34, z], 8, 6),
-    ]),
-    // Three interleaved, broad alloy hoops around the floating core.
-    torus(2.6, 0.15, PAL.copper, [0, 7.74, 0], [1.15, 0.3, 0], 1, 8, 36),
-    torus(2.6, 0.13, PAL.violet, [0, 7.74, 0], [1.15, 1.9, 0.4], 1, 8, 36),
-    torus(2.35, 0.09, PAL.teal, [0, 7.74, 0], [0.35, 0.8, 0.2], 1, 8, 32),
-    ...radial(8, 2.95, () => box(0.28, 1.1, 0.4, PAL.dark, [0, 3.4, 0])),
-    ...radial(8, 3.1, () => cyl(0.1, 0.1, 0.12, PAL.silver, [0, 2.44, 0], undefined, 8)),
-    box(0.12, 2.1, 0.12, PAL.copper, [3.68, 4.25, 1.85]),
-    box(0.12, 0.9, 0.12, PAL.copper, [3.68, 5.72, 1.85]),
-    cyl(0.25, 0.25, 0.38, PAL.slate, [3.68, 6.29, 1.85]),
-  ]);
-  lights.lab = merge([
-    sph(1.76, PAL.violet, [0, 7.74, 0], 20, 14, 2.55),
-    sph(0.62, 0xe6f5ff, [0.45, 8.17, 0.86], 12, 8, 2.8),
-    torus(0.9, 0.085, PAL.pink, [0, 7.74, 0], [1.2, 0.4, 0], 2.8, 6, 22),
-    ...sides.map(s => box(6.05, 0.08, 0.08, PAL.cyan, [0, 2.32, s * 3.93], undefined, 2.7)),
-    ...[[-3.2, -3.2], [3.2, -3.2], [-3.2, 3.2], [3.2, 3.2]].map(([x, z]) => sph(0.22, PAL.cyan, [x, 6.45, z], 8, 6, 3)),
-    sph(0.16, PAL.cyan, [3.68, 6.58, 1.85], 8, 6, 2.8),
-  ]);
+  [bodies.lab,lights.lab]=matrixLab();
+  for(const type of ['assembler','smelter'] as const) for(const tier of [2,3] as const)
+    bodies[type+'_'+tier]=gradeFrame(type,tier);
 
   // ---------------------------------------------------------------- wind turbine (tower only)
   bodies.wind = merge([

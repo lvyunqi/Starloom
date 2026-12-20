@@ -29,6 +29,10 @@ export function fineDock(box:Cell & {pitch?:number},side:number,slot:number) {
   return {x:wrapColumn(box.x+(box.pitch??1)*(x+Math.abs(y)*cross)),y:box.y+y+Math.abs(x)*cross};
 }
 
+// Small bases must clear the belt rails. The outer line of a large
+// machine is a valid lane for its ports, in either construction order.
+const clearance=(size:number)=>size===1?.5+UNIT/2:size/2;
+
 // Search the nearby integral foundations, keeping the first line outside the casing free.
 export function fineBlocked(s:GameState,p:Cell,level=0) {
   const rings=s.geology?.rings;
@@ -51,7 +55,7 @@ export function fineBlocked(s:GameState,p:Cell,level=0) {
         if(t.fine||Math.max(a,b)>=.5||!a&&!b)continue;
         if([t,...t.decks??[]].some(l=>(l.level??0)===level&&
           (a===0&&l.dir%2===0||b===0&&l.dir%2===1)))return true;
-      }else if(Math.max(a,b)<(t.wide?(t.size??3)/2:.5))return true;
+      }else if(Math.max(a,b)<clearance(t.size??(t.wide?3:1)))return true;
     }
   }
   return false;
@@ -75,11 +79,19 @@ export function crossesFine(s:GameState,p:Cell,b:{dir:number;level?:number;rise?
 
 // Check the reverse ordering too: a new foundation cannot bury an existing fine lane.
 export function coversFineLane(s:GameState,p:Cell,size:number) {
-  const half=size/2;
-  const rings=s.geology?.rings;
-  return Object.values(s.tiles).some(t=>t.type==='belt'&&t.fine&&
-    Math.abs(dx(t.x,p.x)/Math.max(1,pitch(Math.round(t.y),rings)))<half+UNIT/2&&
-    Math.abs(t.y-p.y)<half+UNIT/2);
+  const reach=clearance(size),rings=s.geology?.rings;
+  const firstY=Math.ceil((p.y-reach)/UNIT),lastY=Math.floor((p.y+reach)/UNIT);
+  for(let row=firstY;row<=lastY;row++){
+    const y=row*UNIT;
+    if(Math.abs(y-p.y)>=reach)continue;
+    const k=pitch(y,rings)*UNIT,center=p.x/k,width=reach*pitch(p.y,rings)/k;
+    const firstX=Math.floor(center-width)+1,lastX=Math.ceil(center+width)-1;
+    for(let col=firstX;col<=lastX;col++){
+      const lane=s.tiles[wrapColumn(col*k)+','+y];
+      if(lane?.type==='belt'&&lane.fine)return true;
+    }
+  }
+  return false;
 }
 
 function transition(s:GameState,p:Cell,d:number,level:number,fine:boolean) {

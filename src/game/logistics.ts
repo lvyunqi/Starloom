@@ -1,9 +1,11 @@
+import {recovered,returnDevice,unpack} from './fabrication';
+import {topFloor,labReceiver,floorAt} from './labs';
 import {UNIT,fineStep,joinLegacy,fineEntry,fineDock} from './beltGrid';
-import {DOOR_RUN,normalRun,type BeltRun} from './tracks';
+import {DOOR_RUN,normalRun,lanePoint,type BeltRun} from './tracks';
 export {DOOR_RUN,normalRun,track,doorTrack,junction} from './tracks';
 import {isTower,room,supplies,specs,bayFor,type Supply} from './freight';
 import {gridNeighbor} from './rings';
-import { address,beltOwner,wrap,socket,STORAGE_SLOTS,storageBeltCell,offset,storageLevel,socketAt,STOREY_HEIGHT,BELT_HEIGHT } from './layout';
+import { address,beltOwner,wrap,socket,mounting,STORAGE_SLOTS,storageBeltCell,offset,storageLevel,socketAt,STOREY_HEIGHT,BELT_HEIGHT } from './layout';
 import { equipment,canReturn,bins,receiving,used,BOX,fits } from './inventory';
 import { harvest } from './mining';
 import {recipeRate} from './rates';
@@ -56,6 +58,7 @@ export function accepts(t: Tile, item?: ItemId) {
 // A ground-level storage dock keeps the original overflow behavior. Elevated
 // docks on stacked storage address one explicit bin.
 export function acceptsAt(t:Tile,item:ItemId,storey=0) {
+  if(t.type==='lab')return !!labReceiver(t,item,storey);
   if(t.type!=='storage'||storey<=0) return accepts(t,item);
   const bin=bins(t)[storey];
   return !!bin&&fits(bin,item,1,BOX);
@@ -159,6 +162,7 @@ export function lane(b: BeltTile, dir: number) {
 export function portBudget(t: Tile) {
   if (t.type === 'well'||t.type === 'pump'||t.type === 'miner') return { inputs: 0, outputs: 1 };
   if(isTower(t))return {inputs:7,outputs:5};
+  if(t.type==='lab')return {inputs:12*(1+topFloor(t)),outputs:12*(1+topFloor(t))};
   if (t.type === 'storage') return { inputs: 12*(1+(t.stacked??0)), outputs: 12*(1+(t.stacked??0)) };
   if (t.type==='launchpad')return {inputs:2,outputs:0};
   if (t.type === 'ejector') return { inputs: 1, outputs: 0 };
@@ -227,17 +231,59 @@ export function sorterTile(s:GameState,key:string,storey=0) {
 export function sorterHeight(tile:{type?:string},storey=0) {
   return storey*(tile.type==='belt'?BELT_HEIGHT:STOREY_HEIGHT);
 }
+// Project a selected coupler onto the actual ribbon. Only the lateral
+// coordinate comes from the model, range is measured from the grid edge.
+export function sorterSpan(s:GameState,a:Tile,b:Tile,fromPort?:PortRef,toPort?:PortRef){
+  const start=mounting(a,b,fromPort),end=mounting(b,a,toPort);
+  const belt=a.type==='belt'?a:b.type==='belt'?b:null;
+  if(!belt)return {start,end,p:.5};
+  const origin=belt===a?end:start;
+  const run=beltRun(s,belt),inputs=entries(s,belt),input=inputs[0];
+  const clipped=inputs.length>1||endsAtMachine(s,belt,input)||endsAtMachine(s,belt,belt.dir);
+  const at=(p:number)=>lanePoint(belt,input,p,run,clipped);
+  const lo=Math.max(0,run.start),hi=Math.min(1,run.start+run.length);
+  const stride=belt.pitch??1;
+  const dist=(p:number)=>{
+    const pt=at(p);
+    return Math.hypot(offset(origin.x,pt.x)/stride,pt.y-origin.y);
+  };
+  let p=.5;
+  if(inputs.length===1&&(input+2)%4===belt.dir){
+    const [x,y]=DIRS[belt.dir];
+    const shift=offset(belt.x,origin.x)*x/stride+(origin.y-belt.y)*y;
+    // At a head-on endpoint the shoe sits over the last roller.
+    if(Math.abs(shift)<=(belt.fine?UNIT:1)*.5+1e-6)
+      p=Math.max(lo,Math.min(hi,.5+shift/(belt.fine?UNIT:1)));
+  }else if(inputs.length===1){
+    // Curved and trimmed sections share the same parametric path as cargo.
+    let step=(hi-lo)/8;
+    for(let i=0;i<=8;i++)if(dist(lo+step*i)<dist(p))p=lo+step*i;
+    for(let i=0;i<9;i++){
+      step/=2;
+      const l=Math.max(lo,p-step),r=Math.min(hi,p+step);
+      if(dist(l)<dist(p))p=l;
+      if(dist(r)<dist(p))p=r;
+    }
+  }
+  return {start:belt===a?at(p):start,end:belt===b?at(p):end,p};
+}
 export function sorterError(s:GameState,from:string,to:string,fromStorey=0,toStorey=0,fromPort?:PortRef,toPort?:PortRef) {
   const a=sorterTile(s,from,fromStorey),b=sorterTile(s,to,toStorey);
   if (!a || !b || from===to) return '选择两个不同的端点';
   for(const [tile,storey] of [[a,fromStorey],[b,toStorey]] as const) {
     if(tile.type==='belt') {
       if((tile.rise??storey)!==storey) return '请选择平直带段';
-    } else if(!Number.isInteger(storey)||storey<0||storey>(tile.type==='storage'?tile.stacked??0:0)) return '通道高度无效';
+    } else if(!Number.isInteger(storey)||storey<0||storey>topFloor(tile)) return '通道高度无效';
   }
   const pa=fromPort?socketAt(a,fromPort.side,fromPort.slot):socket(a,b);
   const pb=toPort?socketAt(b,toPort.side,toPort.slot):socket(b,a);
-  const dx=offset(pa.x,pb.x)/Math.min(a.pitch??1,b.pitch??1),dy=pa.y-pb.y;
+  let left={x:pa.x,y:pa.y},right={x:pb.x,y:pb.y};
+  if(a.type==='belt'||b.type==='belt'){
+    const {start,end}=sorterSpan(s,a,b,pa,pb);
+    left=a.type==='belt'?start:pa.side%2?{x:pa.x,y:start.y}:{x:start.x,y:pa.y};
+    right=b.type==='belt'?end:pb.side%2?{x:pb.x,y:end.y}:{x:end.x,y:pb.y};
+  }
+  const dx=offset(left.x,right.x)/Math.min(a.pitch??1,b.pitch??1),dy=left.y-right.y;
   const dz=Math.abs(sorterHeight(a,fromStorey)-sorterHeight(b,toStorey));
   if(dx*dx+dy*dy>4.00001 || dz>STOREY_HEIGHT+1e-6) return '分拣距离最多两格、跨一层';
   for(const [t,key,p,storey] of [[a,from,pa,fromStorey],[b,to,pb,toStorey]] as const) {
@@ -259,7 +305,7 @@ export function sorterError(s:GameState,from:string,to:string,fromStorey=0,toSto
   if (!a.wide && !b.wide && s.sorters?.some(f=>f.from===from && f.to===to || f.from===to && f.to===from)) return '已有分拣器';
   if (a.type!=='belt' && (s.sorters?.filter(f=>f.from===from).length ?? 0)>=portBudget(a).outputs) return '起点无可用出口';
   if (b.type!=='belt' && (s.sorters?.filter(f=>f.to===to).length ?? 0)>=portBudget(b).inputs) return '终点无可用入口';
-  if (a.type!=='belt' && b.type!=='belt' && a.type!=='storage' && !outputs(s,a).some(id=>acceptsAt(b,id,toStorey))) return '两端配方不匹配';
+  if (a.type!=='belt' && b.type!=='belt' && a.type!=='storage' && !outputs(s,floorAt(a,fromStorey)!).some(id=>acceptsAt(b,id,toStorey))) return '两端配方不匹配';
   if(s.kits) return s.kits.sorter?'':'分拣器库存不足';
   if (!s.inv.gear || !s.inv.iron_ingot) return '需要齿轮和铁锭各 1';
   return '';
@@ -285,10 +331,10 @@ export function installSorter(s:GameState,from:string,to:string,fromStorey=0,toS
 }
 export function detachSorter(s:GameState,index:number) {
   const f=s.sorters?.[index];
-  if(!f || !canReturn(s,{sorter:1},f.cargo?{[f.cargo.id]:1}:{})) return false;
-  if(f.cargo) s.inv[f.cargo.id]=(s.inv[f.cargo.id]??0)+1;
+  if(!f || !canReturn(s,{[recovered('sorter',f.tier)]:1},f.cargo?{[f.cargo.id]:1}:{})) return false;
+  if(f.cargo) unpack(s,f.cargo.id,1);
   s.sorters!.splice(index,1);
-  if(s.kits) {s.kits.sorter=(s.kits.sorter??0)+1;invalidateLinks(s);return true;}
+  if(s.kits||f.tier&&f.tier>1) {returnDevice(s,'sorter',f.tier);invalidateLinks(s);return true;}
   s.inv.gear=(s.inv.gear ?? 0)+1;
   s.inv.iron_ingot=(s.inv.iron_ingot ?? 0)+1;
   invalidateLinks(s);
@@ -312,6 +358,7 @@ interface Network {
   placed: number; removed: number;
   incoming: Map<Tile, Link[]>; outgoing: Map<Tile, Link[]>;
   ranges: Map<BeltTile,BeltRun>;
+  landings:Map<Sorter,number>;
 }
 const networks = new WeakMap<GameState, Network>();
 export function invalidateLinks(s: GameState) { networks.delete(s); }
@@ -381,7 +428,7 @@ export function connections(s: GameState): Network {
     const entry=target.type==='belt' ? (target.dir+2)%4 as Direction : 0;
     connect({source,target,entry,sorter:f,sourceStorey:f.fromStorey??0,targetStorey:f.toStorey??0});
   }
-  const network = { placed, removed, incoming, outgoing,ranges };
+  const network = { placed, removed, incoming, outgoing,ranges,landings:new Map<Sorter,number>() };
   networks.set(s, network);
   // A fine lane centres its last tile on the ordinary grid edge. Keep the
   // whole small bend and trim the shared half-tile from the large deck.
@@ -403,6 +450,11 @@ export function connections(s: GameState): Network {
         ranges.set(b,run);
       }
     }
+  }
+  // Recompute once when topology changes, including old saves and reroutes.
+  for(const f of s.sorters??[]){
+    const a=sorterTile(s,f.from,f.fromStorey),b=sorterTile(s,f.to,f.toStorey);
+    if(a&&b&&(a.type==='belt'||b.type==='belt'))network.landings.set(f,sorterSpan(s,a,b,f.fromPort,f.toPort).p);
   }
   return network;
 }

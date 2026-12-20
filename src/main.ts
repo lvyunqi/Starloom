@@ -30,10 +30,12 @@ import './holographic.css';
 import {createUpdater,prepareResources} from './platform/updates';
 import {removeSelection,removeStorageLayer,upgradeIndustry} from './game/sim';
 import {beltSegment,paths} from './game/logistics';
+import {buildFloor,stackable,topFloor,floorAt,stackLimit,type Stack} from './game/labs';
+import {removeLabFloor} from './game/sim';
 import type {Dock,StorageTile,Sorter} from './game/types';
 import { workshop,enqueue,cancelLatest,transfer } from './game/inventory';
 import { relocate } from './game/relocate';
-import { beltLanding, beltOrigin, beltOwner, snap, owner, offset, socket, socketAt, sorterPortForTarget, portPad, STORAGE_SLOTS, storageBeltCell, wrap, span, radius, expandWorld, LAT_SHIFT, portName, storageLevel, STOREY_HEIGHT, BELT_HEIGHT, hasDockLevel, MAX_BELT_LEVEL } from './game/layout';
+import { beltLanding, beltOrigin, beltOwner, snap, owner, offset, socket, socketAt, sorterPortForTarget, sorterSourceForPointer, portPad, STORAGE_SLOTS, storageBeltCell, wrap, span, radius, expandWorld, LAT_SHIFT, portName, storageLevel, STOREY_HEIGHT, BELT_HEIGHT, hasDockLevel, MAX_BELT_LEVEL } from './game/layout';
 import { extendRow, extendStroke, retraceBelt, orient, type Draft } from './game/stroke';
 import { Demolition } from './input/demolition';
 import {onShore} from './game/coast';
@@ -183,7 +185,7 @@ async function boot() {
   let dragOrigin:Cell|null=null;
   let fromMachine:Tile|null=null, toMachine:Tile|null=null;
   let moving:Tile[]=[],delta={x:0,y:0},height=0;
-  let stack:StorageTile|null=null;
+  let stack:Stack|null=null;
   const coord=(t:Cell)=>t.x+','+t.y;
   let sorterFromStorey=0,sorterToStorey=0;
   let sourceDock:Dock|undefined,targetDock:Dock|undefined;
@@ -211,7 +213,7 @@ async function boot() {
     return {
       mode, height, fineLanes:!!(path[0]?.fine||fineLanes), canNudge:!!state.kits&&buildMode==='belt'&&!!path.length&&!path[0].reroute&&!moving.length&&!bridging, moving:moving.length, anchor, focus, stacking:!!stack, copied, sorting, bridging, pathCount:path.length,
       reason: moving.length?relocate(state,moving,delta.x,delta.y):sorting ? sortReason() : bridging ? bridgeReason() : planned?.reason || (stopped==='无法接通目标口'?stopped:''),
-      summary: stack?'储存箱 · 第 '+((stack.stacked??0)+2)+' 层':moving.length&&anchor?'目标  '+(moving[0].type==='belt'&&moving[0].fine?finePosition(anchor):coord(anchor)):planSummary(),
+      summary: stack?BUILDINGS[stack.type].short+' · 第 '+(topFloor(stack)+2)+' 层':moving.length&&anchor?'目标  '+(moving[0].type==='belt'&&moving[0].fine?finePosition(anchor):coord(anchor)):planSummary(),
       buildMode, beltDir, selected, hoverTile, ghostOk, guide: guideText(), dysonMode: stage.mode === 'dyson',
       inspectLeft:!!selected?.details && stage.projectDir(selected.x,selected.y).px > stage.width*.53,
       lastSavedISO: save.lastSavedISO, storageKind: adapter.kind, showVictory: state.flags.victory,
@@ -263,7 +265,7 @@ async function boot() {
   }
   function dockLabel(d:Dock) {
     const {t,port:{side,slot},storey}=d;
-    const floor=t.type==='storage'&&t.stacked?(storey+1)+'层 · ':'';
+    const floor=topFloor(t)?(storey+1)+'层 · ':'';
     const lane=t.type==='storage'?slot+1:t.wide?slot+2:'';
     return floor+['北','东','南','西'][side]+lane+'口';
   }
@@ -449,6 +451,12 @@ async function boot() {
       }
     }
     const pickedObject=!fine&&(sorting||!pad&&belt)&&!moving.length?stage.pickObjectDetail(state,px,py):undefined;
+    // A neighbouring pad may project over the machine we are dragging
+    // from. Ignore it while the pointer is still over the source casing.
+    if(sorting&&!start&&pad&&sourceDock&&pad.t!==sourceDock.t&&pickedObject?.tile===sourceDock.t){
+      const center=stage.projectDir(pad.pad.x,pad.pad.y,2.6+STOREY_HEIGHT*pad.storey);
+      if(Math.hypot(center.px-px,center.py-py)>5)pad=undefined;
+    }
     // A belt is a real pickup surface, even where a projected pad overlaps it.
     if(sorting && pickedObject?.tile.type==='belt' && (start || coord(pickedObject.tile)!==coord(anchor??t))) pad=undefined;
     // The short sorter landing shares screen space with its own furnace port.
@@ -482,7 +490,7 @@ async function boot() {
     const groundHit=fine?undefined:(belt?beltOwner:owner)(state,t,start?undefined:path.at(-1));
     const hit=pad?.t??(sorting&&groundHit?.type==='belt'&&!picked?groundHit:
       picked && (sorting||picked.tile.type==='storage')?picked.tile:groundHit);
-    const hitStorey=hit?.type==='storage'&&picked?.tile===hit?picked.storey:hit?.type==='belt'?hit.level??0:0;
+    const hitStorey=stackable(hit)&&picked?.tile===hit?picked.storey:hit?.type==='belt'?hit.level??0:0;
     const r=buildMode?radius(buildMode):0;
     if(start) dragOrigin=null;
     if(moving.length) {
@@ -498,13 +506,26 @@ async function boot() {
     } else if(sorting) {
       const p=hit?{x:hit.x,y:hit.y}:t;
       const hadEnd=!!end;
-      const choice=hit && hit.type!=='belt'?dock(hit,hitStorey,pad?.port??socket(hit,anchor??t)):undefined;
-      if((start && (!anchor || end)) || (anchor && coord(p)===coord(anchor) && (!end||!!pad))) {
+      const anchorTile=anchor&&state.tiles[coord(anchor)];
+      const sameAnchor=!!anchorTile&&hit===anchorTile;
+      const inferred=hit && hit.type!=='belt' && !sameAnchor ? dock(hit,hitStorey,pad?.port??socket(hit,anchor??t)):undefined;
+      if(start && (!anchor || end)) {
         anchor=p; end=null; sorterFromStorey=hitStorey;sorterToStorey=0;
-        if(start && hit && !portless(hit.type)) music.sound('anchor');
-        sourceDock=choice;targetDock=undefined;
-      } else if(anchor) {
-        end=p;sorterToStorey=hitStorey;targetDock=choice;
+        if(hit && !portless(hit.type)) music.sound('anchor');
+        sourceDock=hit && hit.type!=='belt'?dock(hit,hitStorey,pad?.port??socket(hit,t)):undefined;
+        targetDock=undefined;
+      } else if(anchor && sameAnchor && !end) {
+        // Crossing the building body has no direction. Keep the held channel
+        // until another highlighted pad on this same machine is deliberately reached.
+        if(pad?.t===anchorTile) {
+          const port=sorterSourceForPointer(anchorTile,sourceDock?.port,pad.port);
+          if(port)sourceDock=dock(anchorTile,hitStorey,port);
+        }
+      } else if(anchor && (coord(p)!==coord(anchor) || hit?.type==='belt')) {
+        // A machine body is not an endpoint. Require its highlighted mouth so
+        // a pass over a neighboring casing cannot select a diagonal channel.
+        if(hit?.type!=='belt' && hit && hit!==anchorTile && !pad) return;
+        end=p;sorterToStorey=hitStorey;targetDock=inferred;
         if(sourceDock && !beforeStroke?.anchor && !explicitSource) {
           sourceDock=dock(sourceDock.t,sourceDock.storey,sorterPortForTarget(sourceDock.t,p,sourceDock.port,hadEnd));
         }
@@ -653,7 +674,7 @@ async function boot() {
     if(hit||!t)gather.stop();
     if (hit && detail) {
       const cell=state.tiles[coord(hit)];
-      selected={x:hit.x,y:hit.y,details,...(hit.type==='storage'?{storey:detail.storey}:{})};
+      selected={x:hit.x,y:hit.y,details,...(stackable(hit)?{storey:detail.storey}:{})};
       if(cell.type==='belt' && hit.type==='belt') selected.layer=paths(cell).indexOf(hit);
       refreshUI();
     }
@@ -911,7 +932,9 @@ async function boot() {
         const arm=selected?.sorter;
         const target=arm?state.tiles[arm.from]:inspected();
         if(!target||arm&&state.sorters?.[Number(id)]!==arm) break;
-        const result=upgradeIndustry(state,target,action==='upgrade-sorter'?Number(id):undefined);
+        const unit=floorAt(target,selected?.storey);
+        if(!unit)break;
+        const result=upgradeIndustry(state,unit,action==='upgrade-sorter'?Number(id):undefined,_value?Number(_value):undefined);
         if(result.ok) {invalidateLinks(state);stage.signature='';save.markDirty();ui.haptic();ui.toast('设备已升级 · 生产与物流速度提升','good');}
         else ui.toast(result.reason||'升级失败','warn');
         refreshUI();break;
@@ -1016,13 +1039,9 @@ async function boot() {
       case 'confirm-line': {
         if(stopped==='无法接通目标口' && !moving.length && buildMode==='belt') break;
         if(stack) {
-          if(!state.kits?.storage || state.tiles[coord(stack)]!==stack || (stack.stacked??0)>=7) {exitTool();refreshUI();break;}
-          state.kits.storage--;
-          (stack.upper??=[]).push({});
-          stack.stacked=stack.upper.length;
-          stack.capacity+=24;
+          if(!buildFloor(state,stack)){exitTool();refreshUI();break;}
           music.sound('place');
-          selected={x:stack.x,y:stack.y,storey:stack.stacked};invalidateLinks(state);
+          selected={x:stack.x,y:stack.y,storey:topFloor(stack)};invalidateLinks(state);
           exitTool();stage.signature='';save.markDirty();ui.haptic();refreshUI();break;
         }
         if(moving.length) {
@@ -1058,7 +1077,8 @@ async function boot() {
       }
       case 'clear-plan': if(bridging||moving.length||stack) exitTool(); else clearPlan(); refreshUI(); break;
       case 'copy-recipe': {
-        const t = selected && tileAtPoint(selected.x, selected.y);
+        const base=inspected();
+        const t=base&&floorAt(base,selected?.storey);
         if (t && 'recipe' in t && t.recipe) {
           copied = t.recipe; lastRecipe[t.type] = copied;
           ui.toast('已复制' + RECIPES[copied].name + '，新建同类机器也会沿用'); refreshUI();
@@ -1085,21 +1105,21 @@ async function boot() {
         if (action === 'paste-recipe') id = copied ?? undefined;
         if (!id) break;
         if (!selected) break;
-        const t = state.tiles[selected.x + ',' + selected.y]; if (!t) break;
+        const t=floorAt(state.tiles[selected.x+','+selected.y],selected.storey);if(!t)break;
         if ('recipe' in t && t.recipe === id) break;
-        const r = setRecipe(state, selected.x, selected.y, id as RecipeId);
+        const r = setRecipe(state, selected.x, selected.y, id as RecipeId,selected.storey);
         if (!r.ok) { ui.toast(r.reason || '不能生产该配方', 'warn'); break; }
         stage.signature = '';
         if (RECIPE_BY_BUILDING[t.type]) lastRecipe[t.type as BuildingId] = id as RecipeId;
         save.markDirty(); refreshUI();
         break;
       }
-      case 'collect': if (selected) { const r = collectOutputs(state, selected.x, selected.y); if (r.ok) { ui.toast(r.collected ? '收取了 ' + r.collected + ' 件物品' : '没有可收取的物品'); save.markDirty(); refreshUI(); } } break;
+      case 'collect': if (selected) { const r = collectOutputs(state, selected.x, selected.y,selected.storey); if (r.ok) { ui.toast(r.collected ? '收取了 ' + r.collected + ' 件物品' : '没有可收取的物品'); save.markDirty(); refreshUI(); } } break;
       case 'load-sail': if (selected) { const r = loadEjector(state, selected.x, selected.y, 1); if (r.ok) { ui.toast('装填 1 枚太阳帆 → ' + ((state.tiles[selected.x + ',' + selected.y] as any)?.inbuf?.solar_sail ?? 0) + ' / 40', 'good'); save.markDirty(); refreshUI(); } else ui.toast(r.reason || '无法装填', 'warn'); } break;
       case 'load-sail-all': if (selected) { const r = loadEjector(state, selected.x, selected.y, 40); if (r.ok) { ui.toast('装填 ' + r.loaded + ' 枚太阳帆', 'good'); save.markDirty(); refreshUI(); } else ui.toast(r.reason || '无法装填', 'warn'); } break;
       case 'select-floor': {
         const target=inspected(),floor=Number(id);
-        if(!selected||target?.type!=='storage'||!Number.isInteger(floor)||floor<0||floor>(target.stacked??0))break;
+        if(!selected||!stackable(target)||!Number.isInteger(floor)||floor<0||floor>topFloor(target))break;
         selected.storey=floor;
         ui.haptic();refreshUI();break;
       }
@@ -1107,10 +1127,10 @@ async function boot() {
         const target=inspected();
         if(!target) break;
         const floor=selected?.storey??0;
-        const single=target.type==='storage'&&!!target.stacked;
-        const r=single?removeStorageLayer(state,target,floor):removeSelection(state,[target]);
+        const single=topFloor(target)>0;
+        const r=single&&target.type==='lab'?removeLabFloor(state,target,floor):single&&target.type==='storage'?removeStorageLayer(state,target,floor):removeSelection(state,[target]);
         if(r.ok) {
-          music.sound('recycle'); ui.toast(single?'已回收第 '+(floor+1)+' 层 · 箱内物品落地':'已回收设备');
+          music.sound('recycle'); ui.toast(single?'已回收第 '+(floor+1)+' 层'+(target.type==='storage'?' · 箱内物品落地':''):'已回收设备');
           selected=null; stage.signature='';save.markDirty(); refreshUI();
         }
         else ui.toast(r.reason!,'warn');
@@ -1126,13 +1146,14 @@ async function boot() {
       case 'withdraw':
       case 'stack-storage': {
         const t=selected && tileAtPoint(selected.x,selected.y);
-        if(t?.type!=='storage') break;
+        if(!t||!stackable(t))break;
         if(action==='stack-storage') {
-          if(!state.kits?.storage) {ui.openPanel('bag');ui.focusKit('storage');break;}
-          if((t.stacked??0)>=7) {ui.toast('已达到八层上限');break;}
+          if(topFloor(t)+1>=stackLimit(state,t)){ui.toast('已达到当前堆叠上限');break;}
+          if(!state.kits?.[t.type]) {ui.openPanel('bag');ui.focusKit(t.type);break;}
           exitTool(); stack=t; selected=null;
-          buildMode='storage';anchor={x:t.x,y:t.y};refreshUI();break;
+          buildMode=t.type;anchor={x:t.x,y:t.y};refreshUI();break;
         }
+        if(t.type!=='storage')break;
         const [item,layer,offset]=id!.split(':');
         const moved=transfer(state,t,item as ItemId,action==='store',layer?Number(layer):undefined,Number(_value),Number(offset));
         if(!moved) {ui.toast('空间不足或货物已移走','warn');break;}

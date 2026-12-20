@@ -1,11 +1,13 @@
 import type {ExtraItem,Product,IndustryStage} from './industry';
-export type ItemId = ExtraItem | 'wood'
+export type Series = 'belt'|'sorter'|'smelter'|'assembler';
+export type Fabricated = `kit_${Kit}` | `${Series}_${2|3}`;
+export type ItemId = Fabricated | ExtraItem | 'wood'
   | 'iron_ore' | 'copper_ore' | 'coal' | 'stone'
   | 'iron_ingot' | 'copper_ingot' | 'magnet' | 'steel' | 'graphite' | 'silicon'
   | 'glass' | 'gear' | 'coil' | 'circuit' | 'solar_sail'
   | 'blue_matrix' | 'red_matrix' | 'yellow_matrix' | 'purple_matrix';
 
-export type RecipeId = Product
+export type RecipeId = Fabricated | Product
   | 'smelt_iron' | 'smelt_copper' | 'smelt_magnet' | 'smelt_steel'
   | 'smelt_graphite' | 'smelt_silicon' | 'smelt_glass'
   | 'gear' | 'coil' | 'circuit' | 'sail'
@@ -18,7 +20,7 @@ export type BuildingId = Pole | Generator | 'tank'
   | 'wind' | 'solar' | 'ejector';
 
 export type MachineType = 'miner' | 'pump' | 'well' | 'launchpad' | 'exchange' | 'refinery' | 'chemical' | 'separator' | 'smelter' | 'assembler' | 'lab' | 'ejector';
-export type TechId = IndustryStage | 'combustion' | 'fluid_storage' | 'fission' | 'stellar_power'
+export type TechId = 'lab_stack'|'lab_array'|'forge_2'|'forge_3'|'automation_2'|'automation_3'| IndustryStage | 'combustion' | 'fluid_storage' | 'fission' | 'stellar_power'
   | 'rare_materials' | 'petroleum' | 'sulfur_process' | 'separation' | 'assembly' | 'matrix_lab' | 'energy_matrix' | 'structure_matrix'
   | 'silicon' | 'info_matrix' | 'dyson_theory' | 'sail_boost'
   | 'jetpack' | 'ion_drive' | 'solar_wing' | 'industrial_2' | 'industrial_3'
@@ -109,6 +111,7 @@ export interface BeltTile extends TileBase {
 }
 
 export interface MachineTile extends TileBase {
+  floors?: MachineTile[];
   swapOutputs?: boolean;
   type: MachineType;
   tier?: 1 | 2 | 3;

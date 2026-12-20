@@ -2,14 +2,14 @@ import {coversFineLane,crossesFine,fineDock} from './beltGrid';
 import {gridNeighbor,pitch,snapColumn,type Rings} from './rings';
 import {coversDeposit} from './clearance';
 import { DIRS, MAP_H, MAP_W } from './data';
-import type { BuildingId, Direction, GameState, Tile } from './types';
+import type { BuildingId, Direction, GameState, PortRef, Tile } from './types';
 export type Point={x:number;y:number};
 export const wrap=(x:number)=>(x+MAP_W)%MAP_W;
 export const offset=(a:number,b:number)=>wrap(b-a+MAP_W/2)-MAP_W/2;
 export const address=(p:Point)=>p.x+','+p.y;
-export const radius=(type:BuildingId)=>type==='assembler'?2:['spaceRelay','smelter','refinery','chemical','separator','exchange','launchpad','lab','tower','relay','storage','ejector','thermal','nuclear','fusionPlant','tank'].includes(type)?1:0;
+export const radius=(type:BuildingId)=>type==='assembler'||type==='lab'?2:['spaceRelay','smelter','refinery','chemical','separator','exchange','launchpad','lab','tower','relay','storage','ejector','thermal','nuclear','fusionPlant','tank'].includes(type)?1:0;
 
-export const span=(type:BuildingId)=>type==='assembler'?4:type==='smelter'||type==='spaceRelay'||type==='storage'?2:radius(type)?3:1;
+export const span=(type:BuildingId)=>type==='assembler'||type==='lab'?4:type==='smelter'||type==='spaceRelay'||type==='storage'?2:radius(type)?3:1;
 export function overlaps(a:Point,size:number,b:Point,other:number,rings?:Rings) {
   const reach=(size+other)/2;
   return Math.abs(offset(a.x,b.x))<reach*Math.max(pitch(a.y,rings),pitch(b.y,rings)) && Math.abs(a.y-b.y)<reach;
@@ -61,7 +61,7 @@ export function snap(s:GameState,p:Point,type:BuildingId) {
 export function beltOwner(s:GameState,p:Point,approach?:Point) {
   const t=owner(s,p,approach);
   if(t?.wide && address(t)!==address(p) &&
-     (t.type==='smelter'||t.type==='assembler' && onEdge(t,p)||t.type==='storage' && isShortDock(s,t,p))) return;
+     (t.type==='smelter'||(t.type==='assembler'||t.type==='lab') && onEdge(t,p)||t.type==='storage' && isShortDock(s,t,p))) return;
   return t;
 }
 
@@ -80,10 +80,11 @@ export function blocked(s:GameState,p:Point,size:number,type?:BuildingId,belt?:{
     const step=pitch(p.y+j,s.geology?.rings);
     const t=s.tiles[wrap(snapColumn(p.x,p.y+j,s.geology?.rings)+i*step)+','+(p.y+j)];
     if(t?.type==='belt' && t.fine && (i||j))continue;
-    if((i||j) && ((type==='belt' && t?.type==='smelter' && t.wide) ||
-      (type==='smelter' && t?.type==='belt'))) continue;
-    if((type==='belt' && t?.type==='assembler' && onEdge(t,p)) ||
-       (type==='assembler' && t?.type==='belt' && onEdge({...p,pitch:pitch(p.y,rings),size},t))) continue;
+    const dx=Math.abs(offset(p.x,t?.x??p.x))/(t?.pitch??1),dy=Math.abs(p.y-(t?.y??p.y));
+    if((type==='belt' && t?.type==='smelter' && t.wide && Math.max(dx,dy)===1) ||
+       (type==='belt' && (t?.type==='assembler'||t?.type==='lab') && onEdge(t,p)) ||
+       (type==='smelter' && t?.type==='belt' && Math.max(dx,dy)===1) ||
+       ((type==='assembler'||type==='lab') && t?.type==='belt' && onEdge({...p,pitch:pitch(p.y,rings),size},t))) continue;
     if(type==='belt' && t?.type==='storage' && belt && hasDockLevel(t,belt.level??0) && !belt.rise &&
        isShortDock(s,t,p,belt.dir)) continue;
     if(t && compactPowerSite && t.type!=='belt'){
@@ -164,7 +165,7 @@ export function socket(a:PortOwner,b:Point & {dir?:number;fine?:boolean}) {
   const corner=(a.type==='storage'||a.type==='smelter') && Math.abs(dx)===1 && Math.abs(dy)===1 && b.dir!==undefined;
   const east=corner?b.dir!%2===1:Math.abs(dx)>=Math.abs(dy);
   const side=east?(dx>0?1:3):(dy>0?2:0);
-  const cross=Math.round((east?dy:dx)*(b.fine&&a.type==='storage'?2:1));
+  const cross=Math.round((east?dy:dx)*(b.fine&&(a.type==='storage'||a.type==='smelter')?2:1));
   const slot=a.type==='storage'?Math.min(2,Math.max(0,Math.round(cross)+1)):
     a.wide?Math.max(-1,Math.min(1,cross)):0;
   return socketAt(a,side,slot);
@@ -173,13 +174,18 @@ export function socket(a:PortOwner,b:Point & {dir?:number;fine?:boolean}) {
 export function sorterPortForTarget(a:PortOwner,b:Point,previous?:{side:number;slot:number},locked=false) {
   return locked&&previous?socketAt(a,previous.side,previous.slot):socket(a,b);
 }
-export const tripleFace=(type?:string)=>type==='storage'||type==='smelter'||type==='assembler';
+export function sorterSourceForPointer(a:PortOwner,previous:PortRef|undefined,highlighted:PortRef|undefined) {
+  if(!highlighted)return previous;
+  if(previous&&previous.side===highlighted.side&&previous.slot===highlighted.slot)return previous;
+  return socketAt(a,highlighted.side,highlighted.slot);
+}
+export const tripleFace=(type?:string)=>type==='storage'||type==='smelter'||type==='assembler'||type==='lab';
 export function mounting(a:PortOwner,b:Point,choice?:{side:number;slot:number}) {
   const p=choice?socketAt(a,choice.side,choice.slot):socket(a,b);
   if(!a.wide || !tripleFace(a.type)) return p;
   const [dx,dy]=DIRS[p.side];
-  const reach=a.type==='assembler'?1.72:.74;
-  const lane=a.type==='assembler'?p.slot:(p.slot-Number(a.type==='storage'))*.5;
+  const reach=a.type==='assembler'||a.type==='lab'?1.72:.74;
+  const lane=a.type==='assembler'||a.type==='lab'?p.slot:(p.slot-Number(a.type==='storage'))*.5;
   return {x:wrap(a.x+(a.pitch??1)*(dx*reach+Math.abs(dy)*lane)),y:a.y+dy*reach+Math.abs(dx)*lane};
 }
 export function portPad(a:PortOwner,side:number,slot:number) {
@@ -195,11 +201,11 @@ export function beltLanding(s:GameState,t:Tile,p:ReturnType<typeof socket>,fine=
   if(fine && t.wide) {
     if(t.type==='storage')return fineDock(t,p.side,p.slot);
     if(t.type==='smelter')return fineDock(t,p.side,p.slot+1);
-    if(t.type==='assembler')return {x:p.x,y:p.y};
+    if(t.type==='assembler'||t.type==='lab')return {x:p.x,y:p.y};
   }
   if(t.type==='storage') return storageBeltCell(t,p.side,p.slot,s);
   if(t.type==='smelter' && t.wide) return {x:p.x,y:p.y};
-  if(t.type==='assembler' && t.wide) {
+  if((t.type==='assembler'||t.type==='lab') && t.wide) {
     const next=gridNeighbor(p.x,p.y,p.side,s.geology?.rings);
     const other=next && owner(s,next,p);
     if(other && other!==t && other.type!=='belt') return {x:p.x,y:p.y};

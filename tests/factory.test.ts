@@ -48,7 +48,7 @@ it('distinguishes production, consumption and tower receipts, then expires inact
 
 it('advances on the matching receipt, not starting inventory or arbitrary deliveries', () => {
   const s = newGame();
-  s.tiles['24,19'] = { type: 'belt', x: 24, y: 19, dir: 1, items: [{ id: 'coal', p: 1 }] };
+  s.tiles['23,18'] = { type: 'belt', x: 23, y: 18, dir: 1, items: [{ id: 'coal', p: 1 }] };
   tick(s, 0.1);
   expect(factoryGuide(s)).toContain('铁矿');
   s.done.push('assembly');

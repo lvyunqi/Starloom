@@ -30,6 +30,7 @@ export function planCraft(s:Pick<GameState,'inv'|'done'>,target:Kit|ItemId): Cra
   function expand(id:Kit|ItemId,count:number):string {
     const name=isKit(id)?equipment[id].name:ITEMS[id]?.name;
     if(Object.hasOwn(INDUSTRY_RECIPE_TIER,id)) return name+'需要工业设备';
+    if(!isKit(id)&&ITEMS[id]?.kind==='matrix')return name+'需在矩阵研究站合成';
     const recipe=formula(id);
     if(!recipe) return '材料不足 · '+name+' 缺 '+count;
     const locked=recipe.need?.find(t=>!s.done.includes(t));
@@ -64,7 +65,7 @@ export function refundFor(jobs:CraftJob[],start:number,end:number):Inventory|nul
   const refund:Inventory={};
   for(let i=end;i>=start;i--) {
     const {id,parts}=jobs[i];
-    const recipe=formula(id);
+    const recipe=id==='blue_matrix'?legacyMatrix:formula(id);
     if(!recipe) return null;
     if(parts!==undefined) {
       if(isKit(id)||(refund[id]??0)<parts) return null;
@@ -96,4 +97,24 @@ export function validJobs(raw:unknown):boolean {
     }
   }
   return start===raw.length;
+}
+
+const legacyMatrix:{in:Inventory}={in:{coil:1,circuit:1}};
+// Unwind a pre-1.53 matrix order, including unfinished prerequisite steps.
+export function retireMatrixJobs(s:GameState){
+  const jobs=s.jobs??[];
+  for(let end=jobs.length-1;end>=0;end--){
+    if(jobs[end].id!=='blue_matrix')continue;
+    let start=end;
+    while(start>0&&jobs[start-1].parts)start--;
+    const refund=refundFor(jobs,start,end)!;
+    for(const k of Object.keys(refund) as ItemId[])s.inv[k]=(s.inv[k]??0)+refund[k]!;
+    jobs.splice(start,end-start+1);
+    end=start;
+  }
+  if(s.hand?.recipe==='blue_matrix'){
+    const n=s.hand.queue+1;
+    if(Number.isSafeInteger(n)&&n>0)for(const k of ['coil','circuit'] as const)s.inv[k]=(s.inv[k]??0)+n;
+    s.hand=null;
+  }
 }

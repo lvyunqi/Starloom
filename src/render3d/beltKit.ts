@@ -1,15 +1,15 @@
 import * as THREE from 'three';
-import { tilePoint } from '../geo/sphere';
+import { tilePoint, SPHERE_RADIUS } from '../geo/sphere';
 import { MAP_W, DIRS } from '../game/data';
 import {lengthOf} from '../game/beltGrid';
 import {lanePoint} from '../game/tracks';
-import { beltRun,beltMouth,doorTrack,endsAtMachine, entries, connections } from '../game/logistics';
+import { adjacent,downstream,beltRun,beltMouth,doorTrack,endsAtMachine, entries, connections } from '../game/logistics';
 import type { GameState, BeltTile } from '../game/types';
 import { BELT_HEIGHT } from '../game/layout';
 import { TILE_ALT } from './geoKit';
 
 export const BELT_SURFACE=TILE_ALT+.78;
-export const beltTextureDistance=(p:number,run:{start:number})=>p-run.start;
+const repeatLength=2*Math.PI*SPHERE_RADIUS/MAP_W;
 
 // Both the textured deck and the moving parcel follow the final incline
 // from a discrete belt level to the exact height of the storage door.
@@ -27,7 +27,7 @@ export function elevation(b:BeltTile,p:number,run?:ReturnType<typeof beltRun>) {
   return b.elevated ? 4.4 * Math.sin(Math.PI * p) ** 2 : 0;
 }
 
-type Section={x:number;y:number;dx:number;dy:number;h:number;v?:number};
+type Section={x:number;y:number;dx:number;dy:number;h:number};
 const rail=.11,bed=.089;
 
 export function endInset(b:BeltTile,turn:boolean) {
@@ -38,29 +38,47 @@ export function endInset(b:BeltTile,turn:boolean) {
 // Project the deck and its textured rails onto the same spherical path as the cargo.
 export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true, faces?:{start:number;lane:BeltTile}[]) {
   const pos: number[] = [], uv: number[] = [], index: number[] = [];
-  let stride=1;
+  // Keep geometry in picking order. Resolve scroll phase separately along
+  // each directed chain, including when the input array is in reverse order.
+  type Span={begin:number;end:number;length:number};
+  type Run=Span & {next?:Run;incoming?:boolean;phase?:number};
+  const runs=new Map<BeltTile,Run>();
+  const linksToAlign:{span:Span;belt:BeltTile;input:boolean}[]=[];
+  let stride=1,lip=.14;
+  const grades:{begin:number;tier:number}[]=[];
+  function sectionGrade(b:BeltTile){
+    const tier=b.tier??1;
+    lip=.14+(tier-1)*.08;
+    if(grades.at(-1)?.tier!==tier)grades.push({begin:pos.length/3,tier});
+  }
   const strip = (sections: number, sample: (p: number) => Section, layer = 0) => {
-    const profile = [[-rail,-0.66,0],[-rail,0.14,0.03],[-bed,0,0.10],[bed,0,0.90],[rail,0.14,0.97],[rail,-0.66,1]];
+    const begin=uv.length;
+    let length=0, previous:ReturnType<typeof tilePoint>|undefined;
+    const profile = [[-rail,-0.66,0],[-rail,lip,0.03],[-bed,0,0.10],[bed,0,0.90],[rail,lip,0.97],[rail,-0.66,1]];
     for (let i = 0; i <= sections; i++) {
       const p = i / sections;
-      const {x,y,dx,dy,h,v} = sample(p);
+      const {x,y,dx,dy,h} = sample(p);
+      const centre=tilePoint(MAP_W-1-x,y,BELT_SURFACE+h);
+      if(previous)length+=Math.hypot(centre[0]-previous[0],centre[1]-previous[1],centre[2]-previous[2])/repeatLength;
+      previous=centre;
       const base = pos.length / 3;
       for (const [offset, rise, u] of profile) {
         pos.push(...tilePoint(MAP_W - 1 - (x - dy * offset*stride), y + dx * offset, BELT_SURFACE + h + rise + layer * 0.06));
-        uv.push(u,v??p);
+        uv.push(u,length);
       }
       if (i) for (let j = 1; j < profile.length; j++) {
         const k = base+j, prev = k-profile.length;
         index.push(prev-1,prev,k-1,k-1,prev,k);
       }
     }
+    return {begin,end:uv.length,length};
   };
   // Sweep the same steel lip and skirt around the free end of the deck.
   // Sample plain steel on the fan so scrolling arrows stay on the strip.
   function cap({x,y,dx,dy,h}:Section,sign:1|-1,layer=0) {
     const vertex=(a:number,b:number,rise:number,u:number,v:number)=>{
       pos.push(...tilePoint(MAP_W-1-x-a*stride,y+b,BELT_SURFACE+h+rise+layer*.06));
-      uv.push(u,v);
+      uv.push(u,.5);
     };
     const centre=pos.length/3;
     vertex(0,0,0,.16,.5);
@@ -69,7 +87,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
       const a=dx*s-dy*c,b=dy*s+dx*c;
       const k=pos.length/3,prev=k-3;
       vertex(bed*a,bed*b,0,.10,t);
-      vertex(rail*a,rail*b,.14,.03,t);
+      vertex(rail*a,rail*b,lip,.03,t);
       vertex(rail*a,rail*b,-.66,0,t);
       if(j)index.push(centre,prev,k,prev,prev+1,k,k,prev+1,k+1,prev+1,prev+2,k+1,k+1,prev+2,k+2);
     }
@@ -105,7 +123,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
         const [a,c]=point(.089),[ra,rc]=point(.11);
         const h=height(side)+(height(next)-height(side))*t*t*(3-2*t);
         const k=vertex(a,c,h,plate,t);
-        vertex(ra,rc,h+.14,.03,t);
+        vertex(ra,rc,h+lip,.03,t);
         vertex(ra,rc,h-.66,0,t);
         if(j) {
           index.push(centre,prev,k,prev,prev+1,k,k,prev+1,k+1,prev+1,prev+2,k+1,k+1,prev+2,k+2);
@@ -115,6 +133,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     }
   }
   for (const b of belts) {
+    sectionGrade(b);
     stride=b.pitch??1;
     faces?.push({start:index.length/3,lane:b});
     const run=beltRun(state,b);
@@ -138,10 +157,13 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
       const z=stop?.5:hi-(open?inset:0);
       const section=(u:number)=>{
         const p=a+u*(z-a);
-        return {...sample(from,p,clipped),h:elevation(b,p,run),v:beltTextureDistance(p,run)};
+        return {...sample(from,p,clipped),h:elevation(b,p,run)};
       };
       if(free)cap(section(0),-1,layer);
-      if(z>a)strip(b.elevated||b.rise!==undefined||lo||hi!==1?16:turn?10:b.fine?1:3,section,layer);
+      if(z>a){
+        const span=strip(b.elevated||b.rise!==undefined||lo||hi!==1?16:turn?10:b.fine?1:3,section,layer);
+        if(inputs.length===1)runs.set(b,span);
+      }
       if(open)cap(section(1),1,layer);
     });
   }
@@ -150,15 +172,17 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     if(sorter || !visible.has((a.type==='belt'?a:b) as BeltTile)) continue;
     stride=(a.type==='belt'?a:b).pitch??1;
     const belt=(a.type==='belt'?a:b) as BeltTile;
+    sectionGrade(belt);
     if(a.type==='storage'||b.type==='storage') {
       const run=beltRun(state,belt),input=a.type==='storage';
       const start=input?run.start:1,end=input?0:run.start+run.length;
       if(end<=start) continue;
       faces?.push({start:index.length/3,lane:belt});
-      strip(10,p=>{
+      const span=strip(10,p=>{
         const at=start+(end-start)*p;
-        return {...doorTrack(belt,entry,at,run),h:elevation(belt,at,run),v:beltTextureDistance(at,run)};
+        return {...doorTrack(belt,entry,at,run),h:elevation(belt,at,run)};
       });
+      linksToAlign.push({span,belt,input});
       continue;
     }
     const d = DIRS[entry];
@@ -174,11 +198,44 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     const len = Math.hypot((tx-x)/stride,ty-y);
     if (!len) continue;
     faces?.push({start:index.length/3,lane:(a.type==='belt'?a:b) as BeltTile});
-    strip(4,p => ({x:x+(tx-x)*p, y:y+(ty-y)*p, dx:(tx-x)/stride/len,dy:(ty-y)/len,h:0,v:p*len}));
+    const span=strip(4,p => ({x:x+(tx-x)*p, y:y+(ty-y)*p, dx:(tx-x)/stride/len,dy:(ty-y)/len,h:0}));
+    linksToAlign.push({span,belt,input:b.type==='belt'});
+  }
+  const shift=(span:Span,offset:number)=>{
+    for(let i=span.begin+1;i<span.end;i+=2)uv[i]+=offset;
+  };
+  for(const [belt,run] of runs) {
+    const cell=adjacent(state,belt,belt.dir);
+    const next=cell?.type==='belt'?downstream(belt,cell):undefined;
+    if(!next || next.dir===(belt.dir+2)%4)continue;
+    run.next=runs.get(next);
+    if(run.next)run.next.incoming=true;
+  }
+  function align(head:Run) {
+    let phase=0;
+    for(let part:Run|undefined=head;part && part.phase===undefined;part=part.next) {
+      part.phase=phase;
+      shift(part,phase);
+      phase=(phase+part.length)%1;
+    }
+  }
+  for(const run of runs.values())if(!run.incoming)align(run);
+  for(const run of runs.values())if(run.phase===undefined)align(run); // closed loops
+  for(const {span,belt,input} of linksToAlign) {
+    const run=runs.get(belt);
+    if(run)shift(span,(run.phase??0)+(input?-span.length:run.length));
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  const colors=new Float32Array(pos.length).fill(1);
+  for(const [i,{begin,tier}] of grades.entries()){
+    if(tier===1)continue;
+    const end=grades[i+1]?.begin??pos.length/3;
+    const trim=tier===2?[.25,2.4,3]:[4.2,1.74,.26],bedColor=tier===2?[.48,1.26,1.32]:[1.85,1.04,.39];
+    for(let k=begin;k<end;k++)colors.set(uv[2*k]<.1||uv[2*k]>.9?trim:bedColor,k*3);
+  }
+  g.setAttribute('color',new THREE.BufferAttribute(colors,3));
   g.setIndex(index);
   g.computeVertexNormals();
   return g;

@@ -231,3 +231,10 @@ body #updater::backdrop {background:#0209112e}
   #ui .stock-pair .bay,#ui .stock-pair small {font-size:10px}
   #ui #modal .character-sheet {--cell:min(18vw,7dvh,60px)}
 }
+
+#ui .recipes .recipe-section {
+  flex:0 0 100%; grid-column:1/-1; padding:6px 0 3px; color:#8cd9ef;
+  border-bottom:1px solid #87d2eb38; font-size:11px; letter-spacing:.14em;
+}
+#ui #inspector :is(.rbtn,[data-action^="upgrade-"]) svg {width:20px;height:20px;flex:none;vertical-align:middle}
+#ui #inspector [data-action^="upgrade-"]:disabled {color:#99b5c7;opacity:.75}

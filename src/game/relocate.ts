@@ -1,3 +1,4 @@
+import {returnDevice,unpack,recovered} from './fabrication';
 import {fineAligned,fineBlocked} from './beltGrid';
 import {isTower,busy} from './freight';
 import {pitch} from './rings';
@@ -45,6 +46,7 @@ export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=fal
     if(t.type==='miner' && s._map && !harvest(s._map,{...p,facing:t.facing}).ore) return '采集范围内无矿';
     const copy={...t,...p};
     if(step>1) copy.pitch=step; else delete copy.pitch;
+    if(copy.type==='lab'&&copy.floors)copy.floors=copy.floors.map(f=>({...f,...p,pitch:step}));
     if(copy.type==='belt') {
       if(copy.bridge) copy.bridge={...copy.bridge,...p,pitch:step};
       if(copy.decks) copy.decks=copy.decks.map(d=>({...d,...p,pitch:step}));
@@ -64,7 +66,8 @@ export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=fal
   }
   const destination=(k:string,h?:number)=>chosen.has(sorterTile(s,k,h)!)?moved.get(k):undefined;
   const returned=s.sorters?.filter(f=>!!destination(f.from,f.fromStorey)!==!!destination(f.to,f.toStorey))??[];
-  const refund:Record<string,number>={sorter:returned.length};
+  const refund:Record<string,number>={};
+  for(const arm of returned){const k=recovered('sorter',arm.tier);refund[k]=(refund[k]??0)+1;}
   for(const {cargo} of returned) if(cargo) refund[cargo.id]=(refund[cargo.id]??0)+1;
   if(returned.length && !canReturn(s,refund)) return '背包空间不足，无法回收分拣器和货物';
   if(!commit) return '';
@@ -73,8 +76,8 @@ export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=fal
     const a=destination(f.from,f.fromStorey),b=destination(f.to,f.toStorey);
     if(a&&b) return [{...f,from:a,to:b}];
     if(!a&&!b) return [f];
-    if(s.kits) s.kits.sorter=(s.kits.sorter??0)+1;
-    if(f.cargo) s.inv[f.cargo.id]=(s.inv[f.cargo.id]??0)+1;
+    returnDevice(s,'sorter',f.tier);
+    if(f.cargo) unpack(s,f.cargo.id,1);
     return [];
   });
   s.tiles=grid.tiles;

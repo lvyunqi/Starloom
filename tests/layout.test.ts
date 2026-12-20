@@ -58,8 +58,15 @@ it('allows compact power infrastructure in a clear gap between factories',()=>{
     expect(blocked(s,{x:29,y:70},1,type),type).toBe(false);
   s.tiles['29,70']={type:'belt',x:29,y:70,dir:1,items:[]};
   expect(blocked(s,{x:29,y:70},1,'pole')).toBe(true);
+  s.tiles['29,70']={...newMachine('smelter',29,70),wide:true,size:3};
+  expect(blocked(s,{x:28, y:70},1,'wind')).toBe(true);
+  expect(blocked(s,{x:30, y:70},1,'wind')).toBe(false);
 });
-it('rejects placing a power building over any conveyor lane, including a fine lane',()=>{
+it('rejects every building type over both ordinary and fine conveyor lanes',()=>{
+  const ordinary=newGame();
+  ordinary.tiles['29,70']={type:'belt',x:29,y:70,dir:1,items:[]};
+  for(const type of ['wind','pole','storage','smelter','assembler'] as const)
+    expect(canPlace(ordinary,type,29,70).ok,type).toBe(false);
   const s=newGame();
   s.tiles['29.5,70']={type:'belt',x:29.5,y:70,dir:1,fine:true,items:[]};
   expect(canPlace(s,'wind',29,70).ok).toBe(false);

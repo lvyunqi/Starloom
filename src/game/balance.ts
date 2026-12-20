@@ -1,3 +1,4 @@
+import {replacement} from './fabrication';
 import {BUILDINGS,INDUSTRY_RATE,INDUSTRY_RECIPE_TIER,INDUSTRY_UPGRADE_COST,RECIPES,SAIL_GOAL,TECHS} from './data';
 import {goal,cargoLimit,requirements,tripFuel} from './expedition';
 import {equipment,kitSeconds} from './inventory';
@@ -36,8 +37,14 @@ export function planLine(order:Inventory,minutes:number,floor:Tier){
     counts[id]=(counts[id]??0)+n;
     addOrder(cost,equipment[id].cost,n);
     craft+=n*kitSeconds(id);
-    if(t>=2)addOrder(cost,INDUSTRY_UPGRADE_COST[2],n);
-    if(t>=3)addOrder(cost,INDUSTRY_UPGRADE_COST[3],n);
+    const item=replacement(id,t);
+    if(item){
+      addOrder(cost,RECIPES[item].in,n);
+      craft+=n*RECIPES[item].time;
+    }else{
+      if(t>=2)addOrder(cost,INDUSTRY_UPGRADE_COST[2],n);
+      if(t>=3)addOrder(cost,INDUSTRY_UPGRADE_COST[3],n);
+    }
     if(id==='sorter')power+=sorterPower(t)*n;
     else if(BUILDINGS[id].power>0)power+=machinePower(id,t)*n;
   }

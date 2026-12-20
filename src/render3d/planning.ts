@@ -1,8 +1,9 @@
+import {stackable,topFloor} from '../game/labs';
 import {portless} from '../game/powerGrid';
 import * as THREE from 'three';
 import { offset,wrap,tripleFace,portPad,STORAGE_SLOTS,address,mounting as socket,STOREY_HEIGHT } from '../game/layout';
 import { buildDeck,elevation } from './beltKit';
-import { sorterTile,sorterHeight,downstream, adjacent, entries, track, connections } from '../game/logistics';
+import { sorterSpan,sorterTile,sorterHeight,downstream, adjacent, entries, track, connections } from '../game/logistics';
 import type { BeltTile, Tile, PortRef, Dock } from '../game/types';
 export type { Dock } from '../game/types';
 import { TILE_ALT } from './geoKit';
@@ -109,7 +110,7 @@ export class PortHints {
         const fixed=t.type==='well'||t.type==='miner'||t.type==='pump';
         if(type==='sorter'&&fixed) continue;
         const lanes=t.type==='storage'?STORAGE_SLOTS:t.wide&&!fixed?[-1,0,1]:[0];
-        const top=t.type==='storage'?t.stacked??0:0;
+        const top=topFloor(t);
         for(let storey=0;storey<=top;storey++) for(const [side,[dx,dy]] of DIRS.entries()) {
           if(fixed&&side!==(t.facing??1)) continue;
           for(const slot of lanes) {
@@ -183,7 +184,7 @@ export class RemovalPreview {
     this.cross=new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),depthTest:false,depthWrite:false,transparent:true});
   }
   update(s:GameState,tiles:Tile[],bodies:Record<string,THREE.BufferGeometry>,scale:(type:string)=>number,delta?:Cell,valid=true,stacking=false,storey?:number) {
-    const shift=JSON.stringify([delta,valid,stacking,storey,tiles.map(t=>t.type==='storage'?t.stacked:t.type==='belt'?[t.dir,t.bridge?.dir]:t.facing)]);
+    const shift=JSON.stringify([delta,valid,stacking,storey,tiles.map(t=>stackable(t)?topFloor(t):t.type==='belt'?[t.dir,t.bridge?.dir]:t.facing)]);
     if(shift===this.shift && tiles.length===this.previous.length && tiles.every((t,i)=>this.previous[i]===t)) return;
     this.shift=shift;
     this.red.color.setHex(delta&&valid?0x26ff9e:0xff152c);
@@ -201,10 +202,10 @@ export class RemovalPreview {
         body.position.copy(point(t,TILE_ALT));
         body.quaternion.copy(turn(t,t.facing??1));
         body.scale.set(...cellScale(t.y,pitch(t.y,s.geology?.rings),t.facing??1,t.type)).multiplyScalar(t.type==='wind'?1:scale(t.type));
-        if(t.type==='storage' && (stacking||storey!==undefined)) {
-          const floor=stacking?(t.stacked??0)+1:storey!;
+        if(stackable(t) && (stacking||storey!==undefined)) {
+          const floor=stacking?topFloor(t)+1:storey!;
           body.position.copy(point(t,TILE_ALT+STOREY_HEIGHT*floor));
-        } else if(t.type==='storage') for(let i=1;i<=(t.stacked??0);i++){
+        } else if(stackable(t)) for(let i=1;i<=topFloor(t);i++){
           const layer=body.clone();
           layer.position.copy(point(t,TILE_ALT+STOREY_HEIGHT*i));
           this.group.add(layer);
@@ -227,17 +228,11 @@ export const parcelSize={width:2.65,height:1.65,depth:2.85};
 export const beamHeight=5.05;
 const beamDepth=.64;
 export const suspendedY=-(beamDepth+parcelSize.height)/2-.08;
-export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material,startHeight=0,endHeight=startHeight) {
+const railPaint=[trim,trim,new THREE.MeshStandardMaterial({color:0x38c9ef}),new THREE.MeshStandardMaterial({color:0xffb02e})];
+export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material,startHeight=0,endHeight=startHeight,tier=1) {
   const baseHeight=Math.max(startHeight,endHeight);
   const height=beamHeight+baseHeight;
   const start=point(a,height), end=point(b,height);
-  // Short furnace spans need room for the pickup shoe over the belt.
-  const gap=start.distanceTo(end);
-  if(gap>0 && gap<5) {
-    const belt=Number.isInteger(a.x)&&Number.isInteger(a.y)?start:end;
-    const other=belt===start?end:start;
-    belt.lerp(other,1-5/gap);
-  }
   const pivot=new THREE.Group();
   root.add(pivot);
   pivot.position.lerpVectors(start,end,0.5);
@@ -246,10 +241,16 @@ export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material,start
   const length=start.distanceTo(end);
   mesh(pivot,block,preview??steel).scale.set(2.9,beamDepth,length);
   const depth=Math.min(1.2,length*.16);
+  const accent=railPaint[tier];
+  if(tier>1)for(let i=1;i<=tier;i++){
+    const clamp=mesh(pivot,block,preview??accent);
+    clamp.position.set(0,.14,length*(i/(tier+1)-.5));
+    clamp.scale.set(3.55,.84,Math.min(.62,length*.09));
+  }
 
   const clearance=parcelSize.width+.85;
   for(const side of [-1,1]) {
-    const rail=mesh(pivot,block,preview??trim);
+    const rail=mesh(pivot,block,preview??accent);
     rail.position.set(side*1.28,beamDepth/2+.1,0);
     rail.scale.set(.35,.32,length);
     const postHeight=height-TILE_ALT-(side<0?startHeight:endHeight);
@@ -258,7 +259,7 @@ export function arm(root:THREE.Group,a:Cell,b:Cell,preview?:THREE.Material,start
     lintel.position.z=z;
     lintel.scale.set(clearance+1.1,beamDepth,depth);
     for(const sign of [-1,1]) {
-      const post=mesh(pivot,block,preview??trim);
+      const post=mesh(pivot,block,preview??accent);
       post.position.set(sign*(clearance+.48)/2,-postHeight/2,z);
       post.scale.set(.48,postHeight,depth*.78);
     }
@@ -342,7 +343,8 @@ export class Blueprint {
         mesh(base,rim,this.edge);
         if(end && (a.x!==end.x||a.y!==end.y)) {
           const dst=sorterTile(s,address(end),endStorey);
-          arm(this.group,mount(src??a,dst??end,startPort),mount(dst??end,src??a,endPort),this.edge,
+          const span=src&&dst?sorterSpan(s,src,dst,startPort,endPort):null;
+          arm(this.group,span?.start??mount(src??a,dst??end,startPort),span?.end??mount(dst??end,src??a,endPort),this.edge,
             sorterHeight(src??{},startStorey),sorterHeight(dst??{},endStorey));
         }
         continue;
@@ -372,8 +374,8 @@ export class Blueprint {
         const outlet=mesh(base,block,this.edge);
         outlet.position.set(0,2,5);outlet.scale.set(4,.5,.65);
       } else if(!portless(type as Tile['type'])) {
-        if(type==='smelter'||type==='assembler'||type==='storage') {
-          const half=type==='assembler'?8*Math.PI:4*Math.PI;
+        if(type==='smelter'||type==='assembler'||type==='lab'||type==='storage') {
+          const half=(type==='assembler'||type==='lab')?8*Math.PI:4*Math.PI;
           for(const [x,z] of DIRS) {
             const border=mesh(base,block,this.edge);
             border.position.set(x*half,.1,z*half);
@@ -382,8 +384,8 @@ export class Blueprint {
         }
         for(const [x,z] of DIRS) for(const lane of [-1,0,1]) {
           const slot=mesh(base,block,this.edge);
-          const w=type==='smelter'||type==='storage'?9.5:type==='assembler'?21.7:10;
-          const step=type==='assembler'?4*Math.PI:tripleFace(type)?2*Math.PI:9;
+          const w=type==='smelter'||type==='storage'?9.5:(type==='assembler'||type==='lab')?21.7:10;
+          const step=(type==='assembler'||type==='lab')?4*Math.PI:tripleFace(type)?2*Math.PI:9;
           slot.position.set(w*x+step*lane*z,2,-w*z+step*lane*x);
           slot.scale.set(x?1:3,1,z?1:3);
         }

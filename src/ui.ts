@@ -37,6 +37,8 @@ import { harvest } from './game/mining';
 import { accepts, adjacent, storageOutput, connections, portBudget, downstream,paths } from './game/logistics';
 import { diagnose, production } from './game/production';
 import type { BuildMode } from './game/construction';
+import {floorAt,stackable,topFloor,stackLimit} from './game/labs';
+import {gradeTech,replacement} from './game/fabrication';
 import { buildingIcon, itemIcon, tinyItemIcon } from './iconKit';
 
 export interface UIInfo {
@@ -662,21 +664,31 @@ export class UI {
   private inspectorKey = '';
   private storage=new StoragePanel((a,id,value)=>this.handler(a,id,value),()=>this.haptic());
   private renderInspector(state: GameState, t: Tile, info: UIInfo, grid:GridReport) {
-    const ps=grid.byTile.get(t)??grid.offline;
+    const base=t;
+    const ps=grid.byTile.get(base)??grid.offline;
+    t=floorAt(base,info.selected?.storey)??base;
     const b = BUILDINGS[t.type as BuildingId];
     const tierTools=(tier:number|undefined,action:string,id?:number)=>{
       const current=tier??1;
       if(current>=3)return '<span class="tag">III 级 · 已达上限</span>';
+      const kind=id!==undefined?'sorter':t.type;
+      if(replacement(kind,2))return ([2,3] as const).filter(n=>n>current).map(n=>{
+        const part=replacement(kind,n)!,tech=gradeTech(kind,n),known=state.done.includes(tech);
+        const count=state.inv[part]??0;
+        const label=known?ITEMS[part].name+' ×1 · 持有 '+count:'需'+TECHS.find(v=>v.id===tech)!.name;
+        return '<button class="btn '+(known&&count?'good':'locked')+'" data-action="'+action+'" data-value="'+n+'"'+(id===undefined?'':' data-id="'+id+'"')+(known&&count?'':' disabled')+'>'+tinyItemIcon(part)+' 升级 · '+label+'</button>';
+      }).join('');
       const next=current+1,tech=upgradeTech(id!==undefined||t.type==='belt',next),cost=INDUSTRY_UPGRADE_COST[next as 2|3];
       const ready=state.done.includes(tech);
       const price=Object.entries(cost).map(([k,n])=>ITEMS[k as ItemId].name+' ×'+n).join(' · ');
       return '<button class="btn '+(ready?'good':'locked')+'" data-action="'+action+'"'+(id===undefined?'':' data-id="'+id+'"')+' '+(ready?'':'disabled')+' title="'+price+'">升级至 '+(next===2?'II':'III')+' 级 · '+(ready?price:'需'+TECHS.find(v=>v.id===tech)!.name)+'</button>';
     };
+    const stocks=['belt','smelter','assembler','sorter'].map(k=>[2,3].map(n=>state.inv[(k+'_'+n) as ItemId]??0).join(',')).join('/');
     const arm=info.selected?.sorter;
     if(arm){
       const i=state.sorters?.indexOf(arm)??-1;
       const details=!!info.selected?.details;
-      const key=['sorter',i,arm.tier,details,state.done.length,arm.from,arm.to].join(':');
+      const key=['sorter',stocks,i,arm.tier,details,state.done.length,arm.from,arm.to].join(':');
       if(this.inspectorKey!==key){
         this.inspectorKey=key;
         this.inspectorWrap.classList.toggle('dock-left',!!info.inspectLeft);
@@ -687,21 +699,21 @@ export class UI {
     }
     const root=state.tiles[t.x+','+t.y];
     const layers=root.type==='belt'?paths(root):[];
-    const key = [t.type, t.x, t.y, 'recipe' in t && t.recipe,t.type==='refinery'&&t.swapOutputs, 'tier' in t&&t.tier, state.done.length, info.copied, layers.length,info.selected?.layer,info.selected?.storey,info.selected?.details,t.type==="storage"&&t.stacked,t.facing,(state.sorters??[]).map(f=>f.tier??1).join(','),state.sorters?.length].join(':');
-    const top=t.type==='storage'?t.stacked??0:0;
+    const key = [t.type, t.x, t.y, 'recipe' in t && t.recipe,t.type==='refinery'&&t.swapOutputs, 'tier' in t&&t.tier, state.done.length, info.copied, layers.length,info.selected?.layer,info.selected?.storey,info.selected?.details,stocks,topFloor(base),t.facing,(state.sorters??[]).map(f=>f.tier??1).join(','),state.sorters?.length].join(':');
+    const top=topFloor(base);
     const level=info.selected?.storey??0;
     const floor=top?' · '+(level+1)+' 层':'';
     const name='<span class="ins-ic">'+buildingIcon(t.type)+'</span><span class="ins-name">'+esc(b.name)+floor+'</span>';
-    if(!info.selected?.details) {
-      if(this.inspectorKey===key) return;
-      this.inspectorKey=key;
-      const extra=t.type==='storage' && (t.stacked??0)<7?'<button class="btn" data-action="stack-storage">叠加</button>':
-        t.type==='belt'?'<span class="belt-layer" aria-pressed="true">'+(t.level?'高架 '+t.level:'地面')+'</span><button class="btn" data-action="select-segment">全段选择</button>':'';
-      const selector=top?`<div class="floor-switch">
+    const selector=top?`<div class="floor-switch">
         <button class="btn" data-action="select-floor" data-id="${level-1}" aria-label="下一层" ${level?'':'disabled'}>−</button>
         <b>${level+1} / ${top+1} 层</b>
         <button class="btn" data-action="select-floor" data-id="${level+1}" aria-label="上一层" ${level<top?'':'disabled'}>＋</button>
         </div>`:name;
+    if(!info.selected?.details) {
+      if(this.inspectorKey===key) return;
+      this.inspectorKey=key;
+      const extra=stackable(base)&&top+1<stackLimit(state,base)?'<button class="btn" data-action="stack-storage">叠加</button>':
+        t.type==='belt'?'<span class="belt-layer" aria-pressed="true">'+(t.level?'高架 '+t.level:'地面')+'</span><button class="btn" data-action="select-segment">全段选择</button>':'';
       this.inspectorWrap.innerHTML='<div class="ins-card selection-strip"><div class="ins-head">'+selector+'</div><div class="ins-quick">'+
         '<button class="btn primary" data-action="inspect-details">'+(t.type==='storage'?'打开':'详情')+'</button>'+extra+
         '<button class="btn" data-action="move-building">移动'+(top?'整组':'')+'</button><button class="btn danger" data-action="remove-building">回收'+(top?'本层':'')+'</button>'+
@@ -753,11 +765,15 @@ export class UI {
       const recs = RECIPE_BY_BUILDING[t.type] || [];
       const u = unlocked(state);
       const rec = mt.recipe ? RECIPES[mt.recipe as RecipeId] : null;
+      let category='';
       const btns = recs.map(id => {
         const r = RECIPES[id]; const known = u.recipes.has(id);
         const minTier=INDUSTRY_RECIPE_TIER[id]??1, tierOk=(mt.tier??1)>=minTier, ok=known&&tierOk;
         const requirement=!known?' 🔒':!tierOk?' · '+(minTier===2?'II':'III')+'级':'';
-        return '<button class="rbtn ' + (mt.recipe === id ? 'sel ' : '') + (ok ? '' : 'locked ') + '" data-action="recipe" data-id="' + id + '"' + (ok ? '' : ' disabled') + ' title="'+(known&&!tierOk?'需要 '+(minTier===2?'II':'III')+' 级设备':'')+'">' +
+        const section=id.startsWith('kit_')?'建筑与设备':/^(assembler|smelter|belt|sorter)_[23]$/.test(id)?'升级成品':'零件与组件';
+        const heading=t.type==='assembler'&&section!==category?'<div class="recipe-section">'+section+'</div>':'';
+        category=section;
+        return heading+'<button class="rbtn ' + (mt.recipe === id ? 'sel ' : '') + (ok ? '' : 'locked ') + '" data-action="recipe" data-id="' + id + '"' + (ok ? '' : ' disabled') + ' title="'+(known&&!tierOk?'需要 '+(minTier===2?'II':'III')+' 级设备':'')+'">' +
           Object.entries(r.out).map(([k]) => tinyItemIcon(k as ItemId)).join('') + esc(r.name) + requirement + '</button>';
       }).join('');
       const paste = info.copied && RECIPES[info.copied].building === t.type && info.copied !== mt.recipe;
@@ -774,10 +790,15 @@ export class UI {
         (rec ? '<div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">等待原料</span><span data-dyn="out">产出 —</span></div><div class="ins-row sub"><span data-dyn="in">进料 —</span></div>' : '') +
         '<div class="ins-actions">' + tools + '<button class="btn" data-action="collect"> 收取</button></div>';
     }
+    if(stackable(base)&&base.type==='lab') {
+      const limit=stackLimit(state,base);
+      const stack=top+1<limit?'<button class="btn" data-action="stack-storage">叠加一层</button>':'';
+      if(top||stack)html='<div class="ins-row">'+(top?selector:'')+stack+'</div>'+html;
+    }
     if('inbuf' in t&&'recipe' in t) html+='<div class="buffers"></div>';
     const pos=t.x+','+t.y;
     const links=(state.sorters??[]).map((f,i)=>(f.from===pos || f.to===pos) &&
-      (t.type!=='belt'&&t.type!=='storage'||((f.from===pos?f.fromStorey:f.toStorey)??0)===(t.type==='belt'?t.level??0:level)) ?
+      (t.type!=='belt'&&!stackable(t)||((f.from===pos?f.fromStorey:f.toStorey)??0)===(t.type==='belt'?t.level??0:level)) ?
       tierTools(f.tier,'upgrade-sorter',i)+'<button class="btn" data-action="detach" data-id="'+i+'">拆 '+(f.from===pos?'出 → '+f.to:'入 ← '+f.from)+'</button>' : '').join('');
     const turn=t.type==='belt'?'':'<button class="btn" data-action="turn" title="旋转">↻</button>';
     html=html.replace('<div class="ins-actions">','<div class="ins-actions">'+turn+links);
@@ -808,12 +829,12 @@ export class UI {
       const content='进料'+slots(t.inbuf,1)+'产出'+slots(t.outbuf,1);
       if(buffers.innerHTML!==content) buffers.innerHTML=content;
       const network = connections(state);
-      const limits = portBudget(t);
+      const limits = portBudget(base);
       const h=t.type==='miner'||t.type==='well'?harvest(getMap(state),t):null;
       const r = t.recipe && RECIPES[t.recipe];
       const perMin = r ? Object.entries(r.in).map(([id, n]) => ITEMS[id as ItemId].name + ' ' + fmt(60*n*INDUSTRY_RATE[t.tier??1]/r.time)).join(' · ') : '';
-      set('ports', '入口 ' + (network.incoming.get(t)?.length || 0) + '/' + limits.inputs +
-        '　出口 ' + (network.outgoing.get(t)?.length || 0) + '/' + limits.outputs + (perMin ? '　每分需 ' + perMin : '') +
+      set('ports', '入口 ' + (network.incoming.get(base)?.length || 0) + '/' + limits.inputs +
+        '　出口 ' + (network.outgoing.get(base)?.length || 0) + '/' + limits.outputs + (perMin ? '　每分需 ' + perMin : '') +
         (t.type==='pump'?'　水 · 无限 · '+fmt(60*ps.eff*INDUSTRY_RATE[t.tier??1])+'/分':h?.ore?'　'+ITEMS[h.ore].name+' ×'+h.cells.length+' · 余 '+h.cells.reduce((n,p)=>n+getMap(state).amounts![p.y*getMap(state).W+p.x],0).toLocaleString()+' · '+fmt(60*h.rate*ps.eff*INDUSTRY_RATE[t.tier??1]/(t.type==='well'?1:MINER_TIME))+'/分':''));
       const status = diagnose(t, getMap(state), ps.eff,state);
       set('state', status.label + ' · ' + Math.floor(t.progress * 100) + '%');

@@ -100,6 +100,7 @@ function topology(s:GameState,tiles:Tile[],arms:Sorter[]){
     if(byTile.has(t)||BUILDINGS[t.type].power<=0)continue;
     const group=covering([t],t);
     group.tiles.push(t);byTile.set(t,group);
+    if(t.type==='lab'&&t.floors)for(const layer of t.floors)byTile.set(layer,group);
   }
   for(const arm of arms){
     const group=covering([s.tiles[arm.from],s.tiles[arm.to]].filter(Boolean));
@@ -108,7 +109,7 @@ function topology(s:GameState,tiles:Tile[],arms:Sorter[]){
   const types=tiles.map(t=>t.type),stamps=tiles.map(stamp),ends=arms.map(endpoints);
   return {tiles,arms:[...arms],types,stamps,ends,regions,offline,byTile,bySorter,nodes,edges,covering,rings:s.geology?.rings};
 }
-const stamp=(t:Tile)=>(t.y*MAP_W+t.x)*2+Number(t.type==='exchange'&&t.recipe==='discharge');
+const stamp=(t:Tile)=>(t.y*MAP_W+t.x)*16+(t.type==='lab'?t.floors?.length??0:Number(t.type==='exchange'&&t.recipe==='discharge'));
 const endpoints=(a:Sorter)=>a.from+'>'+a.to;
 const cache=new WeakMap<GameState,ReturnType<typeof topology>>();
 function network(s:GameState){
@@ -237,6 +238,10 @@ function settle(state:GameState,region:Region,dt:number) {
     if(isGenerator(tile)) supply+=generatorKW(state,tile,dt);
     else if(tile.type==='wind'||tile.type==='solar') supply += renewableOutputKW(state,tile);
     else if (building.power < 0) supply += -building.power;
+    else if(tile.type==='lab'){
+      demand+=machinePower('lab',tile.tier??1);
+      if(tile.floors)for(const lab of tile.floors)demand+=machinePower('lab',lab.tier??1);
+    }
     else if (building.power > 0) demand += machinePower(tile.type,'tier' in tile?tile.tier??1:1);
   }
   for(const source of sources){

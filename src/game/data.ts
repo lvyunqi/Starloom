@@ -87,7 +87,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   lab: {
     name: '矩阵研究站', short: '研究站', cost: { iron_ingot: 12, coil: 4, circuit: 4 }, power: 240, category: 'prod',
     desc: '科技矩阵合成 · 奇异凝聚体合成',
-    hint: '科研消耗背包中的矩阵',
+    hint: '四面各三口 · 分层合成 · 进料向上溢流',
   },
   pole: {
     name:'电线杆',short:'电线杆',cost:{iron_ingot:2,coil:1},power:0,category:'power',
@@ -200,9 +200,9 @@ export const TECHS: Tech[] = [
 ];
 TECHS.push(
   { id:'industrial_2',name:'高效工艺',tag:'工业',time:34,cost:{yellow_matrix:16,steel:24,circuit:18,coil:12},
-    desc:'解锁 II 级基础设备。设备产能提升 50%，采矿与加工耗电增加；升级消耗钢材、电路板和磁线圈。',unlocks:{effect:'industry_2',recipes:['titanium','diamond']} },
+    desc:'解锁 II 级基础设备。设备产能提升 50%，采矿与加工耗电增加；熔炉与装配机需另行解锁对应成品。',unlocks:{effect:'industry_2',recipes:['titanium','diamond']} },
   { id:'industrial_3',name:'奇点制造',tag:'工业',time:48,cost:{purple_matrix:24,processor:12,alloy:16,diamond:12},
-    desc:'解锁 III 级基础设备。设备产能提升至 I 级的 2.25 倍，耗电同步增加；升级需要高阶合金、处理器和金刚石。',unlocks:{effect:'industry_3'} },
+    desc:'解锁 III 级基础设备。设备产能提升至 I 级的 2.25 倍，耗电同步增加；熔炉与装配机可用 III 级成品直接替换。',unlocks:{effect:'industry_3'} },
 );
 
 const specialtyTechs:Tech[]=[
@@ -232,12 +232,23 @@ const specialtyTechs:Tech[]=[
   {id:'orbital_nodes',name:'恒星控制网',tag:'恒星工程',time:52,cost:{green_matrix:16,anchor:8,containment:8},desc:'解锁控制节点，为分布式轨道结构提供定位与同步。',unlocks:{recipes:['node']}},
   {id:'solar_collection',name:'集光阵列',tag:'能源',time:48,cost:{green_matrix:16,solar_sail:12,fiber:10},desc:'解锁集光板装配，用反射薄膜、桁架和光电薄片构建高效恒星采能单元。',unlocks:{recipes:['panel']}},
   {id:'launch_vehicle',name:'行星际运载器',tag:'恒星工程',time:64,cost:{green_matrix:24,drive:8,rod:12,node:6},desc:'解锁运载火箭。将整流罩、控制节点、聚变引擎和聚变燃料组合为恒星工程载具。',unlocks:{buildings:['launchpad'],recipes:['fairing','rocket']}},
-  {id:'logistics_2',name:'高速物流',tag:'建造',time:38,cost:{yellow_matrix:18,steel:20,circuit:16,gear:16},desc:'解锁 II 级传送带与分拣器升级，提升运输速度。',unlocks:{effect:'logistics_2'}},
-  {id:'logistics_3',name:'相位物流',tag:'建造',time:56,cost:{purple_matrix:24,alloy:20,processor:14,warp:4},desc:'解锁 III 级传送带与分拣器升级，以高阶控制和曲率材料降低物流延迟。',unlocks:{effect:'logistics_3'}},
+  {id:'logistics_2',name:'高速物流',tag:'建造',time:38,cost:{yellow_matrix:18,steel:20,circuit:16,gear:16},desc:'解锁 II 级传送带与分拣器升级，提升运输速度。',unlocks:{effect:'logistics_2',recipes:['belt_2','sorter_2']}},
+  {id:'logistics_3',name:'相位物流',tag:'建造',time:56,cost:{purple_matrix:24,alloy:20,processor:14,warp:4},desc:'解锁 III 级传送带与分拣器升级，以高阶控制和曲率材料降低物流延迟。',unlocks:{effect:'logistics_3',recipes:['belt_3','sorter_3']}},
 ];
 TECHS.push(...specialtyTechs);
 
+TECHS.push(
+  {id:'lab_stack',name:'垂直实验室',tag:'研究',time:20,cost:{blue_matrix:8,steel:6},desc:'研究站可叠至四层，原料由下向上补给，各层独立合成。',unlocks:{effect:'lab_stack'}},
+  {id:'lab_array',name:'矩阵阵列',tag:'研究',time:38,cost:{yellow_matrix:12,red_matrix:16},desc:'研究站堆叠上限提升至八层。',unlocks:{effect:'lab_array'}},
+  {id:'forge_2',name:'感应熔炼',tag:'工业',time:24,cost:{yellow_matrix:6,steel:8},desc:'装配机 I 可制造二级熔炉，熔炼速度提升至 150%。',unlocks:{recipes:['smelter_2']}},
+  {id:'forge_3',name:'等离子熔炼',tag:'工业',time:42,cost:{purple_matrix:12,alloy:6},desc:'装配机 II 可制造三级熔炉，熔炼速度提升至 225%。',unlocks:{recipes:['smelter_3']}},
+  {id:'automation_2',name:'伺服装配',tag:'工业',time:26,cost:{yellow_matrix:8,circuit:12},desc:'装配机 I 可制造二级装配机，开放精密配方。',unlocks:{recipes:['assembler_2']}},
+  {id:'automation_3',name:'并行装配',tag:'工业',time:44,cost:{purple_matrix:14,processor:6},desc:'装配机 II 可制造三级装配机，开放恒星工程配方。',unlocks:{recipes:['assembler_3']}},
+);
 export const TECH_REQUIRES: Record<TechId, TechId[]> = {
+  lab_stack:['matrix_lab'],lab_array:['lab_stack','structure_matrix'],
+  forge_2:['industrial_2'],forge_3:['forge_2','industrial_3','automation_2'],
+  automation_2:['industrial_2'],automation_3:['automation_2','industrial_3'],
   combustion:['matrix_lab'],fluid_storage:['structure_matrix'],fission:['propulsion','combustion','separation'],stellar_power:['fission','fusion_propulsion'],
   petroleum:['matrix_lab'],sulfur_process:['industrial_2'],separation:['structure_matrix'],
   chemistry:['energy_matrix'],precision:['carbon_materials'],fusion:['industrial_3','ion_drive','separation'],
@@ -246,7 +257,7 @@ export const TECH_REQUIRES: Record<TechId, TechId[]> = {
   structure_matrix: ['chemistry'], silicon: ['energy_matrix'],
   info_matrix: ['electronics'], dyson_theory: ['info_matrix'], sail_boost: ['dyson_theory'],
   jetpack: ['assembly','mobility_2'], ion_drive: ['jetpack', 'matrix_lab','propulsion'], solar_wing: ['ion_drive', 'dyson_theory','mobility_3'],
-  industrial_2:['structure_matrix'],industrial_3:['processor_design','info_matrix'],
+  industrial_2:['structure_matrix'],industrial_3:['processor_design','info_matrix','automation_2','forge_2'],
   exoskeleton:['assembly'],mobility_2:['exoskeleton','energy_matrix'],mobility_3:['mobility_2','precision','processor_design'],
   battery_engineering:['industrial_2'],carbon_materials:['sulfur_process'],
   electronics:['precision','silicon'],processor_design:['electronics'],photonics:['precision','carbon_materials'],propulsion:['processor_design','photonics'],
@@ -254,7 +265,7 @@ export const TECH_REQUIRES: Record<TechId, TechId[]> = {
   gravity_optics:['curvature'],phase_navigation:['gravity_optics'],warp_engineering:['phase_navigation'],spacetime_matrix:['warp_engineering'],
   rare_materials:['spacetime_matrix'],orbital_frame:['orbital','rare_materials'],orbital_nodes:['orbital_frame'],solar_collection:['orbital_frame','dyson_theory'],
   launch_vehicle:['orbital_nodes','solar_collection','fusion_propulsion'],
-  logistics_2:['structure_matrix','industrial_2'],logistics_3:['logistics_2','orbital'],
+  logistics_2:['structure_matrix','industrial_2'],logistics_3:['logistics_2','orbital','automation_2'],
 };
 
 // Stable topological order keeps prerequisite costs manufacturable before each
@@ -307,10 +318,12 @@ export const HAND_RECIPES: HandRecipe[] = [
   { id: 'gear',         name: '齿轮',   time: 1.0, in: { iron_ingot: 1 }, out: 1, need: ['assembly'] },
   { id: 'coil',         name: '磁线圈', time: 1.6, in: { magnet: 2, copper_ingot: 2 }, out: 1, need: ['assembly'] },
   { id: 'circuit',      name: '电路板', time: 1.6, in: { iron_ingot: 2, copper_ingot: 1 }, out: 1, need: ['assembly'] },
-  { id: 'blue_matrix',  name: '电磁矩阵', time: 2.4, in: { coil: 1, circuit: 1 }, out: 1, need: ['matrix_lab'] },
+
   { id: 'solar_sail', name: '太阳帆', time: 3.2, in: RECIPES.sail.in, out: 1, need: ['dyson_theory'] },
 ];
 
+import {registerEquipment} from './fabrication';
+registerEquipment(BUILDINGS,ITEMS,RECIPES,TECHS,INDUSTRY_RECIPE_TIER);
 export const RECIPE_BY_BUILDING: Partial<Record<BuildingId,RecipeId[]>> = {};
 for(const id of Object.keys(RECIPES) as RecipeId[]){
   (RECIPE_BY_BUILDING[RECIPES[id].building]??=[]).push(id);

@@ -124,7 +124,7 @@ function assembler() {
 }
 
 function lab() {
-  const centre: V3 = [0, 7.74, 0];
+  const centre: V3 = [0, 3.96, 0];
   // Keep each orbit on its own spherical shell outside the three fixed hoops.
   function orbit(radius: number, tilt: number, hex: number, speed: number, phase: number) {
     const pieces = [0, Math.PI].flatMap(a => [
@@ -134,8 +134,8 @@ function lab() {
     return rotor(centre, 'y', speed, pieces.map(g => g.rotateX(tilt)), { glow: true, phase });
   }
   return [
-    orbit(2.94, 0.96, PAL.cyan, 0.83, 0),
-    orbit(3.25, 2.2, PAL.purple, -0.56, 1.3),
+    orbit(2.94, Math.PI/2-.21, PAL.cyan, 0.83, 0),
+    orbit(3.25, Math.PI/2+.19, PAL.purple, -0.56, 1.3),
     rotor(centre, 'y', 1.85, [
       ball(0.22, PAL.white, [0, 0, 3.68], 1.55),
       ball(0.13, PAL.cyan, [-0.42, 0, 3.66], 1.4),

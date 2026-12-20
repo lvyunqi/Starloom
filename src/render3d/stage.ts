@@ -1,3 +1,4 @@
+import {stackable,topFloor} from '../game/labs';
 import { orbitalProfile, escapeSpeed, orbitPoint, type Orbit } from '../game/orbit';
 import { ATMOSPHERE_HEIGHT, TAKEOFF_HEIGHT, BURST_FACTOR, clearsGravity, coastDirection, baseFlightPower, flightPower, orbitalFlightPower, descentSpeed, flightStep, stopped } from '../game/flight';
 import {lanePoint} from '../game/tracks';
@@ -27,7 +28,7 @@ import { STOREY_HEIGHT,radius,socket as resolvePort } from '../game/layout';
 import {cellScale, mount as socketPoint,assemblerScale,type Dock } from './planning';
 import { PortHints, Blueprint, RemovalPreview, arm, beamHeight, parcelSize, suspendedY } from './planning';
 import { OreMarkers } from './oreMarkers';
-import { sorterTile,sorterHeight,beltRun,beltMouth,endsAtMachine,accepts,connections,entries,outputs } from '../game/logistics';
+import { sorterSpan,sorterTile,sorterHeight,beltRun,beltMouth,endsAtMachine,accepts,connections,entries,outputs } from '../game/logistics';
 import { BELT_SPEED } from '../game/data';
 import type { BeltTile, Direction, Tile, Sorter } from '../game/types';
 import * as THREE from 'three';
@@ -117,7 +118,7 @@ export interface RenderHints {
 }
 
 import {portless,powerReport,type GridReport} from '../game/powerGrid';
-import {PowerLights,unpowered} from './powerLights';
+import {PowerLights,inactiveProducer,unpowered} from './powerLights';
 import {PowerOverlay} from './powerOverlay';
 export class Stage {
   private fields=new PowerOverlay();
@@ -722,8 +723,8 @@ export class Stage {
       const t = state.tiles[k];
       if (t.type === 'belt') { belts.push(t); if (t.bridge) belts.push(t.bridge); if(t.decks) belts.push(...t.decks); }
       else if (t.type === 'wind') this.windTiles.push({ x: t.x, y: t.y });
-      else if(t.type==='storage') {
-        for(let i=0;i<=(t.stacked??0);i++) (groups.storage??=[]).push({x:t.x,y:t.y,alt:i*STOREY_HEIGHT,storey:i});
+      else if(stackable(t)) {
+        for(let i=0;i<=topFloor(t);i++) (groups[t.type]??=[]).push({x:t.x,y:t.y,alt:i*STOREY_HEIGHT,storey:i});
       }
       else (groups[t.type] = groups[t.type] || []).push({ x: t.x, y: t.y });
     }
@@ -750,9 +751,13 @@ export class Stage {
     const bodies=new Map<string,InstanceWindow>();
     for (const type in groups) {
       const body = this.kit.bodies[type]; if (!body) continue;
-      const batch=new InstanceWindow(addInstanced(body, groups[type], type==='storage'||type==='assembler'?this.alloy:this.matBody, machineScale(type)),8);
+      const batch=new InstanceWindow(addInstanced(body, groups[type], type==='storage'||type==='assembler'||type==='lab'?this.alloy:this.matBody, machineScale(type)),8);
       bodies.set(type,batch);
       this.batches.push(batch);
+      if(type==='smelter'||type==='assembler')for(const grade of [2,3]){
+        const matches=groups[type].filter(p=>{const t=state.tiles[p.x+','+p.y];return 'tier' in t&&t.tier===grade;});
+        if(matches.length)this.batches.push(new InstanceWindow(addInstanced(this.kit.bodies[type+'_'+grade],matches,this.alloy,machineScale(type)),8));
+      }
       const glow = this.kit.lights[type];
       if (glow) {
         const mesh=addInstanced(glow,groups[type],this.powerLights.material,machineScale(type));
@@ -782,18 +787,19 @@ export class Stage {
     for (const links of connections(state).outgoing.values()) for (const link of links) {
       const {source,target,entry,sorter}=link;
       if(sorter) {
-        this.carriers.set(sorter,arm(this.arms,socketPoint(source,target,sorter.fromPort),socketPoint(target,source,sorter.toPort),undefined,
-          sorterHeight(source,sorter.fromStorey),sorterHeight(target,sorter.toStorey)));
+        const {start,end}=sorterSpan(state,source,target,sorter.fromPort,sorter.toPort);
+        this.carriers.set(sorter,arm(this.arms,start,end,undefined,
+          sorterHeight(source,sorter.fromStorey),sorterHeight(target,sorter.toStorey),sorter.tier));
       }
       const socket = (t:Tile, n:Tile, output:boolean,link:typeof links[number]) => {
         if (t.type === 'belt') return;
-        const storey=t.type==='storage'?(output?link.sourceStorey??0:link.targetStorey??0):0;
+        const storey=stackable(t)?(output?link.sourceStorey??0:link.targetStorey??0):0;
         const offset = !sorter && n.type === 'belt' ? (output ? 0.5 : -0.5) : 0;
         const choice=sorter && (output?sorter.fromPort:sorter.toPort);
         const side=sorter?(choice??resolvePort(t,n)).side:entry;
         const [dx,dy] = DIRS[sorter&&output?(side+2)%4:side];
         const origin=socketPoint(t,n,choice);
-        const toward=t.type==='storage'
+        const toward=stackable(t)
           ? V(tilePoint(origin.x+dx*(output?-1:1)*(t.pitch??1),origin.y+dy*(output?-1:1),TILE_ALT+STOREY_HEIGHT*storey))
           : V(tilePoint(n.x+dx*offset,n.y+dy*offset,TILE_ALT));
         sockets.push({t,origin,toward,storey});
@@ -822,7 +828,7 @@ export class Stage {
       // seamless full-tile decks with a flowing chevron texture (beltKit) — no gaps between neighbouring tiles
       if (!this.beltDeckMat) {
         this.beltDeckTex = makeBeltTexture();
-        this.beltDeckMat = new THREE.MeshStandardMaterial({ map: this.beltDeckTex, emissiveMap: this.beltDeckTex, emissive: new THREE.Color(0x3f7f9e), emissiveIntensity: 0.32, roughness: 0.62, metalness: 0.25, envMapIntensity: 0.4, side: THREE.DoubleSide });
+        this.beltDeckMat = new THREE.MeshStandardMaterial({ vertexColors:true, map: this.beltDeckTex, emissiveMap: this.beltDeckTex, emissive: new THREE.Color(0x3f7f9e), emissiveIntensity: 0.32, roughness: 0.62, metalness: 0.25, envMapIntensity: 0.4, side: THREE.DoubleSide });
       }
       for (const b of belts) {
         const from=entries(state,b);
@@ -932,7 +938,8 @@ export class Stage {
         const ok = target.type === 'belt' || (source.type === 'belt'
           ? accepts(target, source.items[0]?.id)
           : outputs(state, source).some(id => accepts(target, id)));
-        const dark = unpowered(grid.byTile.get(output ? source : target));
+        const machine=output ? source : target;
+        const dark = unpowered(grid.byTile.get(machine)) || inactiveProducer(machine);
         ports.setColorAt(i, this.itemColor.setHex(dark ? 0xff2118 : !ok ? 0xff475b : output ? 0xffb347 : 0x4fe4ff));
       }
       if (ports.instanceColor) upload(ports.instanceColor,ports.count);
@@ -998,7 +1005,7 @@ export class Stage {
           const belt=sorterTile(state,pickup?sorter.from:sorter.to,pickup?sorter.fromStorey:sorter.toStorey);
           if(belt?.type==='belt') {
             const run=beltRun(state,belt);
-            const distance=pickup && sorter.cargo.pickup!==undefined ? run.start+sorter.cargo.pickup*run.length : .5;
+            const distance=pickup && sorter.cargo.pickup!==undefined ? run.start+sorter.cargo.pickup*run.length : connections(state).landings.get(sorter)??.5;
             const {path,p:routeP}=pointOnBelt(belt,run,distance,pickup?sorter.cargo.from:undefined);
             box.position.lerp(V(tilePoint(path.x,path.y,ITEM_ALT+elevation(belt,routeP,run))),1-lift);
           }
@@ -1070,7 +1077,7 @@ export class Stage {
   }
   setSelected(tile: Tile | null,storey=0) {
     if (!tile) { this.selectRing.visible = false; return; }
-    const p = tilePoint(tile.x, tile.y, tile.type==='belt'?1.4+elevation(tile,.5):2.9+(tile.type==='storage'?STOREY_HEIGHT*storey:0)); const q = tileQuat(tile.x, tile.y);
+    const p = tilePoint(tile.x, tile.y, tile.type==='belt'?1.4+elevation(tile,.5):2.9+(stackable(tile)?STOREY_HEIGHT*storey:0)); const q = tileQuat(tile.x, tile.y);
     this.selectRing.position.set(p[0], p[1], p[2]); this.selectRing.quaternion.set(q[0], q[1], q[2], q[3]); this.selectRing.visible = true;
   }
   // ===================================================================== bot + camera

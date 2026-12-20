@@ -121,7 +121,7 @@ describe('stellar engineering',()=>{
       s.done.push(t.id);
     }
     learn();
-    expect(unlocked(s).recipes.size).toBe(75);
+    expect(unlocked(s).recipes.size).toBe(109);
     for(const id of Object.keys(ITEMS)) expect(have.has(id),id).toBe(true);
     const bill=requirements({solar_sail:100,rocket:40,panel:240});
     expect(bill.totals).toMatchObject({solar_sail:580,truss:320,cell:480,radiator:80});

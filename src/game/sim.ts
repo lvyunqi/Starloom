@@ -1,15 +1,17 @@
+import {bagKey,gradeTech,recovered,replacement,returnDevice,unpack} from './fabrication';
+import {floorAt,labReceiver,validFloors} from './labs';
 import {DIVISIONS,fineBlocked,fineAligned,lengthOf} from './beltGrid';
 import {powerReport,isGenerator,type GridReport} from './powerGrid';
 import {clearTrees} from './harvest';
 import {validFelled} from './forest';
 import {spillBin,spillBelt,fall,validDrops,restoreBeltRemainder} from './drops';
 import { validParcels } from './orbit';
-import { validJobs } from './craftPlan';
+import { validJobs,retireMatrixJobs } from './craftPlan';
 // Deterministic simulation logic. This module has no browser or rendering dependencies.
 import {
   BELT_GAP,
   BELT_SPEED,
-  INDUSTRY_RATE, upgradeTech,
+  INDUSTRY_RATE,
   INDUSTRY_RECIPE_TIER,
   INDUSTRY_UPGRADE_COST,
   BUILDINGS,
@@ -39,7 +41,7 @@ import { validGeology } from './deposits';
 import { harvest, extract } from './mining';
 import { detachSorter, accepts, acceptsAt, connections, invalidateLinks, lane } from './logistics.js';
 import { coversDeposit } from './clearance';
-import { overlaps, offset, span } from './layout';
+import { blocked, span } from './layout';
 import { storageOutput,adjacent,beltRun,downstream,paths,remainingLanes,sorterTile } from './logistics';
 import { BAG,BOX,bag,bins,canReturn,fits,receiving,work } from './inventory';
 import { machineStatus, record, startWindow } from './production.js';
@@ -232,23 +234,8 @@ export function canPlace(state: GameState, type: BuildingId, x: number, y: numbe
   if(!fine&&x%pitch(y,state.geology?.rings)) return {ok:false,reason:'未对齐当前纬圈'};
   if (state.tiles[key(x, y)]) return { ok: false, reason: '这里已经有建筑了' };
   if(fine&&fineBlocked(state,{x,y},level))return {ok:false,reason:'占地冲突'};
-  // The preview also checks this, but placement must enforce it at the
-  // simulation boundary so direct callers cannot put a building on a belt.
-  const portBuilding=['smelter','assembler','refinery','chemical','separator','lab','ejector','launchpad','exchange'].includes(type);
-  if(type!=='belt'&&Object.values(state.tiles).some(t=>{
-    if(t.type!=='belt')return false;
-    if(t.fine){
-      const reach=span(type)/2+1/8;
-      return Math.abs(offset(x,t.x)/pitch(t.y,state.geology?.rings))<reach&&Math.abs(y-t.y)<reach;
-    }
-    const dx=Math.abs(offset(x,t.x)/pitch(t.y,state.geology?.rings)),dy=Math.abs(y-t.y);
-    const edge=Math.max(dx,dy),axis=dx===0||dy===0;
-    // The immediate service lane stays available for a building's ports.
-    // Interior belt cells remain blocked, including the centre of large models.
-    if(portBuilding&&((span(type)===2&&axis&&edge===1)||(span(type)===3&&axis&&edge===1)||
-      (span(type)===4&&edge===2)))return false;
-    return overlaps({x,y},span(type),t,1,state.geology?.rings);
-  }))return {ok:false,reason:'建筑占地与现有传送带冲突'};
+  if(type!=='belt' && blocked(state,{x,y},state.gridWidth?span(type):1,type))
+    return {ok:false,reason:'占地冲突'};
   if(state.gridWidth && coversDeposit(getMap(state),type,x,y,span(type))) return {ok:false,reason:'矿点占用'};
   const available = unlocked(state);
   if (!available.buildings.has(type)) return { ok: false, reason: `尚未解锁：${building.name}` };
@@ -270,8 +257,8 @@ export function newMachine(type: MachineType, x: number, y: number, recipe: Reci
   return { type, x, y, tier:1, recipe, inbuf: {}, outbuf: {}, progress: 0, working: false };
 }
 
-export function upgradeIndustry(state: GameState, tile: Tile, sorterIndex?: number): OperationResult {
-  const logisticsTarget=sorterIndex!==undefined||tile.type==='belt';
+export function upgradeIndustry(state: GameState, tile: Tile, sorterIndex?: number, requested?:number): OperationResult {
+  const kind=sorterIndex!==undefined?'sorter':tile.type;
   let target: BeltTile | MachineTile | Sorter;
   if (sorterIndex !== undefined) {
     const sorter = state.sorters?.[sorterIndex];
@@ -285,14 +272,17 @@ export function upgradeIndustry(state: GameState, tile: Tile, sorterIndex?: numb
 
   const tier = target.tier ?? 1;
   if (tier >= 3) return { ok: false, reason: '已达到 III 级' };
-  const next = (tier + 1) as 2 | 3;
-  const tech=upgradeTech(logisticsTarget,next);
+  const next=requested??tier+1;
+  if((next!==2&&next!==3)||next<=tier)return {ok:false,reason:'目标等级无效'};
+  const product=replacement(kind,next);
+  if(!product&&next!==tier+1)return {ok:false,reason:'请逐级升级'};
+  const tech=gradeTech(kind,next);
   if (!state.done.includes(tech)) {
     const techName = TECHS.find(entry => entry.id === tech)?.name ?? tech;
     return { ok: false, reason: `需先研究「${techName}」` };
   }
 
-  const cost = INDUSTRY_UPGRADE_COST[next];
+  const cost:Inventory=product?{[product]:1}:INDUSTRY_UPGRADE_COST[next];
   for (const id of Object.keys(cost) as ItemId[]) {
     const required = cost[id] ?? 0;
     const available = state.inv[id] ?? 0;
@@ -347,7 +337,7 @@ export function place(state: GameState, type: BuildingId, x: number, y: number, 
 function refundItems(state: GameState, items: Inventory): void {
   for (const item of Object.keys(items) as ItemId[]) {
     const amount = items[item] ?? 0;
-    if (amount > 0) state.inv[item] = (state.inv[item] ?? 0) + amount;
+    if (amount > 0) unpack(state,item,amount);
   }
 }
 
@@ -369,13 +359,14 @@ export function canRemove(s:GameState,tiles:Tile[]) {
 function fitsRemoval(s:GameState,tiles:Tile[],arms:Set<Sorter>) {
   if(tiles.some(t=>isTower(t)&&busy(s,key(t.x,t.y))))return false;
   if(!s.kits) return true;
-  const load:Record<string,number>={sorter:arms.size};
+  const load:Record<string,number>={};
   function add(items:Inventory|Record<string,number>) {
     for(const [id,n] of Object.entries(items)) load[id]=(load[id]??0)+(n??0);
   }
-  for(const f of arms) if(f.cargo) add({[f.cargo.id]:1});
+  for(const f of arms) {add({[recovered('sorter',f.tier)]:1});if(f.cargo)add({[f.cargo.id]:1});}
   for(const t of tiles) {
-    load[t.type]=(load[t.type]??0)+(t.type==='storage'?bins(t).length:1);
+    add({[recovered(t.type,'tier' in t?t.tier:1)]:t.type==='storage'?bins(t).length:1});
+    if(t.type==='lab')for(const layer of t.floors??[]){add({lab:1});add(layer.inbuf);add(layer.outbuf);}
     if(isTower(t))add(towerStock(t));
     if(t.type==='tank')add(t.stock);
     if('inbuf' in t) {add(t.inbuf);add(t.outbuf);if('recipe' in t&&t.recipe==='discharge'&&t.progress>0)add({battery_pack:1});}
@@ -392,6 +383,28 @@ export function remove(state: GameState, x: number, y: number): RemovalResult {
 }
 
 /** Recycle one bin. Higher bins may settle only if their ports are free. */
+export function removeLabFloor(s:GameState,root:MachineTile,index:number):RemovalResult{
+  const site=key(root.x,root.y),layers=[root,...root.floors??[]];
+  if(s.tiles[site]!==root||root.type!=='lab'||!Number.isInteger(index)||!layers[index])return {ok:false,reason:'所选层已变化'};
+  if(layers.length===1)return removeSelection(s,[root]);
+  const arms=(s.sorters??[]).filter(f=>f.from===site||f.to===site);
+  const floor=(f:Sorter)=>(f.from===site?f.fromStorey:f.toStorey)??0;
+  if(arms.some(f=>floor(f)>index))return {ok:false,reason:'上层仍有连接，请从顶层回收'};
+  const cut=arms.filter(f=>floor(f)===index),layer=layers[index];
+  if(!canReturn(s,{lab:1},layer.inbuf,layer.outbuf,...cut.flatMap(f=>[
+    {[recovered('sorter',f.tier)]:1},f.cargo?{[f.cargo.id]:1}:{}
+  ])))return {ok:false,reason:'背包空间不足'};
+  for(const arm of cut)detachSorter(s,s.sorters!.indexOf(arm));
+  returnDevice(s,'lab');
+  refundItems(s,layer.inbuf);
+  refundItems(s,layer.outbuf);
+  layers.splice(index,1);
+  if(!index)Object.assign(root,layers[0]);
+  root.floors=layers.slice(1);
+  s.stats.removed++;
+  return {ok:true,refund:{}};
+}
+
 export function removeStorageLayer(s:GameState,box:StorageTile,index:number):RemovalResult {
   const site=key(box.x,box.y),layers=bins(box);
   if(s.tiles[site]!==box||!Number.isInteger(index)||!layers[index])return {ok:false,reason:'所选箱层已变化'};
@@ -407,7 +420,7 @@ export function removeStorageLayer(s:GameState,box:StorageTile,index:number):Rem
   if(!s.kits)for(const [item,n] of Object.entries(BUILDINGS.storage.cost))
     refund[item as ItemId]=(refund[item as ItemId]??0)+n;
   const cargo=arms.flatMap(f=>f.cargo?[{[f.cargo.id]:1}]:[]);
-  if(!canReturn(s,refund,{storage:1,sorter:arms.length},...cargo))
+  if(!canReturn(s,refund,{storage:1},...arms.map(a=>({[recovered('sorter',a.tier)]:1})),...cargo))
     return {ok:false,reason:'背包空间不足，无法回收本层'};
 
   for(const arm of arms)detachSorter(s,s.sorters!.indexOf(arm));
@@ -444,8 +457,12 @@ export function removeSelection(state:GameState,tiles:Tile[],sorters:readonly So
     if (amount > 0) refund[item] = (refund[item] ?? 0) + amount;
   };
   for(const tile of chosen) {
-  if(state.kits) state.kits[tile.type]=(state.kits[tile.type]??0)+(tile.type==='storage'?bins(tile).length:1);
+  if(state.kits) returnDevice(state,tile.type,'tier' in tile?tile.tier:1,tile.type==='storage'?bins(tile).length:1);
+  else if('tier' in tile&&replacement(tile.type,tile.tier??1)) add(replacement(tile.type,tile.tier!)!,1);
   else for (const item of Object.keys(BUILDINGS[tile.type].cost) as ItemId[]) add(item, BUILDINGS[tile.type].cost[item] ?? 0);
+  if(tile.type==='lab')for(const layer of tile.floors??[]){
+    returnDevice(state,'lab');refundItems(state,layer.inbuf);refundItems(state,layer.outbuf);
+  }
   if (tile.type === 'belt') {
     spillBelt(state,tile);
   } else if(isTower(tile))refundItems(state,towerStock(tile));
@@ -476,8 +493,8 @@ export function removeSelection(state:GameState,tiles:Tile[],sorters:readonly So
   return { ok: true, refund };
 }
 
-export function setRecipe(state: GameState, x: number, y: number, recipeId: RecipeId): OperationResult {
-  const tile = state.tiles[key(x, y)];
+export function setRecipe(state: GameState, x: number, y: number, recipeId: RecipeId,level=0): OperationResult {
+  const tile = floorAt(state.tiles[key(x, y)],level);
   if (!tile || !('recipe' in tile)) return { ok: false, reason: '这里没有可设置配方的机器' };
   if(tile.recipe==='discharge'&&tile.progress>0)return {ok:false,reason:'电池放电中'};
   const recipe = RECIPES[recipeId];
@@ -486,7 +503,7 @@ export function setRecipe(state: GameState, x: number, y: number, recipeId: Reci
   const minimum=INDUSTRY_RECIPE_TIER[recipeId]??1;
   if((tile.tier??1)<minimum) return {ok:false,reason:`该配方需要 ${minimum===2?'II':'III'} 级设备`};
   // Divert incompatible loads already on the way when changing recipes.
-  const diverted=(state.sorters??[]).filter(f=>f.to===key(x,y) && f.cargo && !recipe.in[f.cargo.id]);
+  const diverted=(state.sorters??[]).filter(f=>f.to===key(x,y) && (f.toStorey??0)===level && f.cargo && !recipe.in[f.cargo.id]);
   const loads:Inventory={};
   for(const f of diverted) {
     const id=f.cargo!.id;
@@ -506,15 +523,15 @@ export function setRecipe(state: GameState, x: number, y: number, recipeId: Reci
   return { ok: true };
 }
 
-export function collectOutputs(state: GameState, x: number, y: number): CollectionResult {
-  const tile = state.tiles[key(x, y)];
+export function collectOutputs(state: GameState, x: number, y: number,level=0): CollectionResult {
+  const tile = floorAt(state.tiles[key(x, y)],level);
   if (!tile || !('outbuf' in tile)) return { ok: false, collected: 0 };
   let collected = 0;
   for (const item of Object.keys(tile.outbuf) as ItemId[]) {
     const amount = tile.outbuf[item] ?? 0;
     if (amount > 0) {
-      if(state.kits && !fits(bag(state),item,amount,BAG)) continue;
-      state.inv[item] = (state.inv[item] ?? 0) + amount;
+      if(state.kits && !fits(bag(state),bagKey(item),amount,BAG)) continue;
+      unpack(state,item,amount);
       delete tile.outbuf[item];
       collected += amount;
     }
@@ -595,6 +612,7 @@ function acceptItem(state: GameState, tile: Tile, id: ItemId,storey=0): boolean 
     tile.stock[id]=(tile.stock[id]??0)+1;
     state.stats.delivered++;record(state,'stored',id);return true;
   }
+  if(tile.type==='lab')tile=labReceiver(tile,id,storey)!;
   if (!('inbuf' in tile)) return false;
   tile.inbuf[id] = (tile.inbuf[id] ?? 0) + 1;
   return true;
@@ -611,7 +629,7 @@ function updateSorters(state:GameState,dt:number, grid:GridReport) {
     const next=Math.min(1,cargo.progress+dt*eff/SORTER_TIME*INDUSTRY_RATE[arm.tier??1]);
     if(next<.77) { cargo.progress=next; continue; }
     const run=dest.type==='belt'?beltRun(state,dest):null;
-    const p=run?(.5-run.start)/run.length:0;
+    const p=run?((connections(state).landings.get(arm)??.5)-run.start)/run.length:0;
     const blocked=dest.type==='belt'
       ? dest.items.some(it=>Math.abs(it.p-p)*run!.length<parcelGap(dest))
       : !acceptsAt(dest,cargo.id,arm.toStorey??0);
@@ -643,7 +661,7 @@ function updateBelts(state: GameState, dt: number, grid:GridReport): void {
     for(const link of connections(state).outgoing.get(belt) ?? []) {
       if(link.sorter && (link.sorter.cargo||!grid.bySorter.get(link.sorter)?.eff)) continue;
       const run=beltRun(state,belt);
-      const pick=belt.items.findIndex(it=>(link.sorter ? run.start+it.p*run.length>=.5 : it.p>=1) && acceptsAt(link.target,it.id,link.targetStorey??0));
+      const pick=belt.items.findIndex(it=>(link.sorter ? run.start+it.p*run.length>=(connections(state).landings.get(link.sorter)??.5)-1e-9 : it.p>=1) && acceptsAt(link.target,it.id,link.targetStorey??0));
       if(pick<0) continue;
       const {id,p,from}=belt.items[pick];
       if(link.sorter) link.sorter.cargo={id,progress:0,pickup:p,from};
@@ -768,13 +786,18 @@ function pushTank(state:GameState,tile:BufferTile, grid:GridReport){
 function pushOutputs(state: GameState, tile: MachineTile, grid:GridReport): void {
   for (const item of Object.keys(tile.outbuf) as ItemId[]) {
     if (!tile.outbuf[item]) continue;
-    const links = connections(state).outgoing.get(tile);
+    const root=tile.type==='lab'?state.tiles[key(tile.x,tile.y)]:tile;
+    const links = connections(state).outgoing.get(root);
     if (!links) continue;
     const ports=tile.type==='refinery'&&tile.recipe?Object.keys(RECIPES[tile.recipe].out):[];
     const offset = outputCursor.get(tile) ?? 0;
     for (let i = 0; i < links.length; i++) {
       const index = (offset + i) % links.length;
       const { target, entry, sorter } = links[index];
+      if(tile.type==='lab' && floorAt(root,links[index].sourceStorey)!==tile){
+        // A ground outlet can drain upper floors without a dedicated outlet.
+        if(links[index].sourceStorey || links.some(l=>floorAt(root,l.sourceStorey)===tile))continue;
+      }
       // Keep co-products on dedicated sorters even when one belt backs up.
       if(ports.length===2&&ports[((sorter?.outlet??index)+Number(!!tile.swapOutputs))%2]!==item)continue;
       if(sorter) {
@@ -934,7 +957,9 @@ export function tick(state: GameState, dt: number): void {
       if (tile.pulse > 0) tile.pulse = Math.max(0, tile.pulse - dt * 3.5);
       pushStorage(state,tile,grid);
     } else if ('recipe' in tile) {
-      tickMachine(state, tile, dt, grid.byTile.get(tile)?.eff??0, map,grid);
+      const eff=grid.byTile.get(tile)?.eff??0;
+      tickMachine(state,tile,dt,eff,map,grid);
+      if(tile.type==='lab'&&tile.floors)for(const layer of tile.floors)tickMachine(state,layer,dt,eff,map,grid);
     }
   }
   if (state.active) {
@@ -1043,6 +1068,7 @@ export function loadFromJSON(text: string): LoadResult {
   if(!validGeology(raw.geology)) return {ok:false,reason:'矿点储量无效'};
   if(raw.jobs!==undefined&&!validJobs(raw.jobs)) return {ok:false,reason:'制造队列无效'};
   const state = raw as unknown as GameState;
+  retireMatrixJobs(state);
   if(state.kits!==undefined&&(!isRecord(state.kits)||!Number.isSafeInteger(state.kits.belt??0)||(state.kits.belt??0)<0))
     return {ok:false,reason:'传送带数量无效'};
   if(state.beltQuarters!==undefined&&(!state.kits||!Number.isInteger(state.beltQuarters)||
@@ -1102,6 +1128,7 @@ export function loadFromJSON(text: string): LoadResult {
     const step=pitch(tile.y,state.geology?.rings);
     if(tile.type==='belt'&&tile.fine!==undefined&&(tile.fine!==true||!state.kits||tile.bridge))return {ok:false,reason:'精铺标记无效'};
     if(tile.type==='belt'&&tile.fine?!fineAligned(tile,state.geology?.rings):!Number.isInteger(tile.y)||!Number.isInteger(tile.x)||state.gridWidth!==320 && tile.x%step) return {ok:false,reason:'存档建筑未对齐纬圈'};
+    if('recipe' in tile&&!validFloors(tile))return {ok:false,reason:'研究站分层数据无效'};
     const layers=tile.type==='belt'?[tile,...tile.bridge?[tile.bridge]:[],...Array.isArray(tile.decks)?tile.decks:[]]:[tile];
     for(const layer of layers) {
       if(!isRecord(layer)) return {ok:false,reason:'存档建筑数据无效'};

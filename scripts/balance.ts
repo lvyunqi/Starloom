@@ -86,7 +86,7 @@ table('发射台|装填秒|箭/分|板/分|末箭达轨秒|III 级造箭机|III 
   return [rank[t],fmt(sec),rpm,6*rpm,fmt(sec*goal.rockets+seconds),Math.ceil(rpm/recipeRate('rocket',3).perMinute),Math.ceil(6*rpm/recipeRate('panel',3).perMinute),machinePower('launchpad',t)];
 }));
 p('## 一箭六板每分钟的稳态样例');
-p('以下仅排外层 40 分钟的稳态供料，每道配方独立设线，不含首层、科研和任务。等级是起步下限，硬门槛优先。同级专臂按每种物料分别向上取整。单点矿机保守估算，系外矿预存。光伏按全场额定负载配足。设备费用含逐级升级、采集、分拣、发射与光伏，未含前期过渡厂、储物箱和随地形变化的带长。活动能耗按净加工时间积分，普通机器空转也占额定电力。');
+p('以下仅排外层 40 分钟的稳态供料，每道配方独立设线，不含首层、科研和任务。等级是起步下限，硬门槛优先。同级专臂按每种物料分别向上取整。单点矿机保守估算，系外矿预存。光伏按全场额定负载配足。设备费用含整机替换或逐级升级、采集、分拣、发射与光伏，未含前期过渡厂、储物箱和随地形变化的带长。活动能耗按净加工时间积分，普通机器空转也占额定电力。');
 table('起步|满载 MW|加工采集发射 MJ|建造件制造标称秒|设备清单',sets.map((s,i)=>[rank[i+1],fmt(s.power/1000),fmt(s.activeMJ),fmt(s.craft),Object.entries(s.counts).map(([k,n])=>equipment[k as Kit].name+'×'+n).join('、')]));
 for(const [i,s] of sets.entries())p(rank[i+1]+' 起步，制造与升级共需 '+names(s.cost)+'。');
 table('原料|件/分|I 起步采集台/干线|II 起步采集台/干线|III 起步采集台/干线',sets[0].feeds.map((f,i)=>[ITEMS[f.id].name,fmt(f.perMinute),...sets.map(s=>(s.feeds[i].machines||'外运')+'/'+s.feeds[i].belts)]));
@@ -103,6 +103,8 @@ table('物料|来源工序或产地|用途|工程|全流程|功能', (Object.key
   for(const b of Object.values(equipment))if(Object.hasOwn(b.cost,id))uses.push(b.name);
   if(TECHS.some(t=>t.cost[id]))uses.push('科研');
   if(Object.values(INDUSTRY_UPGRADE_COST).some(x=>x[id]))uses.push('升级');
+  if(id.startsWith('kit_'))uses.push('建造');
+  if(/_(2|3)$/.test(id))uses.push('整机升级');
   if(id==='freighter'||id==='drone')uses.push('机库');
   if(id in fuelMJ)uses.push('补能');
   if(id==='rod'||id==='warp')uses.push('航行');
@@ -122,7 +124,7 @@ table('工序|等级|秒/批|批/分|每分进料|每分出料|kW|MJ/批|臂进/
   return [RECIPES[id].name,rank[t],fmt(v.seconds),fmt(v.perMinute),names(v.input),names(v.output),fmt(v.power),fmt(v.energyMJ),v.feeds+'/'+v.exits];
 })));
 p('## 设备、背包和能源');
-p('II 级每件追加 '+names(INDUSTRY_UPGRADE_COST[2])+'，III 级再追加 '+names(INDUSTRY_UPGRADE_COST[3])+'。带和分拣器走高速物流、相位物流，其余可升级设备走高效工艺、奇点制造。制造队列的秒数为标称值，每件按模拟帧提交。');
+p('传送带、分拣器、熔炉与装配机每次升级消耗目标等级整机一件，可直接升至 III 级。其他设备 II 级每件追加 '+names(INDUSTRY_UPGRADE_COST[2])+'，III 级再追加 '+names(INDUSTRY_UPGRADE_COST[3])+'。制造队列的秒数为标称值，每件按模拟帧提交。');
 table('建造件|研究|制造秒|成本|I / II / III kW', (Object.keys(equipment) as Kit[]).map(id=>{
   const b=equipment[id],name=TECHS.find(t=>id!=='sorter'&&t.unlocks.buildings?.includes(id))?.name??'开局';
   const kw=id==='sorter'?tiers.map(t=>fmt(sorterPower(t))).join(' / '):id==='spaceRelay'?BUILDINGS[id].power:id==='tower'||id==='relay'?'≤'+BUILDINGS[id].power:BUILDINGS[id].power<=0?BUILDINGS[id].power:tiers.map(t=>fmt(machinePower(id,t))).join(' / ');
