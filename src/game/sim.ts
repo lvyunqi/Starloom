@@ -234,14 +234,19 @@ export function canPlace(state: GameState, type: BuildingId, x: number, y: numbe
   if(fine&&fineBlocked(state,{x,y},level))return {ok:false,reason:'占地冲突'};
   // The preview also checks this, but placement must enforce it at the
   // simulation boundary so direct callers cannot put a building on a belt.
-  const occupiesBelt=type==='wind'||type==='solar'||type==='thermal'||type==='nuclear'||type==='fusionPlant'||type==='pole'||type==='pylon'||type==='spaceRelay';
-  if(occupiesBelt&&Object.values(state.tiles).some(t=>{
+  const portBuilding=['smelter','assembler','refinery','chemical','separator','lab','ejector','launchpad','exchange'].includes(type);
+  if(type!=='belt'&&Object.values(state.tiles).some(t=>{
     if(t.type!=='belt')return false;
     if(t.fine){
       const reach=span(type)/2+1/8;
       return Math.abs(offset(x,t.x)/pitch(t.y,state.geology?.rings))<reach&&Math.abs(y-t.y)<reach;
     }
     const dx=Math.abs(offset(x,t.x)/pitch(t.y,state.geology?.rings)),dy=Math.abs(y-t.y);
+    const edge=Math.max(dx,dy),axis=dx===0||dy===0;
+    // The immediate service lane stays available for a building's ports.
+    // Interior belt cells remain blocked, including the centre of large models.
+    if(portBuilding&&((span(type)===2&&axis&&edge===1)||(span(type)===3&&axis&&edge===1)||
+      (span(type)===4&&edge===2)))return false;
     return overlaps({x,y},span(type),t,1,state.geology?.rings);
   }))return {ok:false,reason:'建筑占地与现有传送带冲突'};
   if(state.gridWidth && coversDeposit(getMap(state),type,x,y,span(type))) return {ok:false,reason:'矿点占用'};

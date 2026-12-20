@@ -65,3 +65,9 @@ it('rejects placing a power building over any conveyor lane, including a fine la
   expect(canPlace(s,'wind',29,70).ok).toBe(false);
   expect(canPlace(s,'pole',29,70).ok).toBe(false);
 });
+it('keeps conveyor landing cells clear inside wide building footprints',()=>{
+  const s=newGame();
+  s.tiles['24,17']={type:'belt',x:24,y:17,dir:0,items:[]};
+  expect(canPlace(s,'assembler',24,17).ok).toBe(false);
+  expect(canPlace(s,'smelter',24,17).ok).toBe(false);
+});
