@@ -60,6 +60,26 @@ try{
   await tap('close-panel');
   await page.waitForFunction(()=>window.__starloom.state.drops?.[0]?.alt===0);
   await page.locator('.drop-tag').first().waitFor();
+  // Split the thrown stack over two nearby positions, clear of the pilot.
+  await page.evaluate(()=>{
+    const {state:s}=window.__starloom,d=s.drops[0];
+    d.count-=3;
+    s.drops.push({...d,count:3,x:d.x+.65});
+  });
+  await page.waitForFunction(()=>window.__starloom.state.drops.length===1);
+  await page.locator('.drop-tag[data-stack-id="sorter:7"]').waitFor();
+  const pose=()=>page.evaluate(()=>{
+    const {stage:v,state:s}=window.__starloom,mesh=v.cargo.packages;
+    const m=mesh.instanceMatrix.array;
+    return {radius:Math.hypot(m[12],m[13],m[14]),axis:[m[0],m[1],m[2]],drop:{...s.drops[0]}};
+  });
+  const initial=await pose();
+  await page.waitForFunction(({axis,radius})=>{
+    const m=window.__starloom.stage.cargo.packages.instanceMatrix.array;
+    return Math.abs(Math.hypot(m[12],m[13],m[14])-radius)>.12 &&
+      Math.hypot(m[0]-axis[0],m[1]-axis[1],m[2]-axis[2])>.18;
+  },initial);
+  assert.deepEqual((await pose()).drop,initial.drop);
   await shot('dropped');
   await page.evaluate(()=>{
     const {stage:v,state:s}=window.__starloom,d=s.drops[0];

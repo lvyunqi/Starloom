@@ -6,7 +6,7 @@
 
 - 在线试玩：<https://starloom.mryunqi.com/>（手机请横屏）
 - Android 安装包：<https://starloom.mryunqi.com/starloom.apk>
-- 当前版本 1.49
+- 当前版本 1.50
 - 架构说明：[ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## 关于
@@ -66,7 +66,7 @@ npm run build    # 类型检查并构建到 dist/web
 npm test         # Vitest 单测，外加一次配平表校验
 ```
 
-横屏 E2E 脚本在 `tests/e2e/`，用 playwright-core 调本机 Chrome。先 `npm run build`，再设置 `CHROMIUM_PATH`，例如 `node tests/e2e/run-e2e.mjs`。
+横屏 E2E 脚本在 `tests/e2e/`，用 playwright-core 调本机 Chrome。先 `npm run build`，再设置 `CHROMIUM_PATH`。运行 `node tests/e2e/harvest.mjs` 验证采集、掉落物聚堆与拾取，运行 `node tests/e2e/sorter-picking.mjs` 验证分拣器选中与回收。
 
 Android 工程需要 JDK 21 和 Android SDK，正式安装包由 GitHub Actions 构建和签名。往 `main` 推送后，工作流会跑测试、部署 GitHub Pages 并生成新的 APK；只改资源时不重新打包，直接复用上一个包。
 

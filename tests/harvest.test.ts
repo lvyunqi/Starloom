@@ -6,7 +6,7 @@ import {expandWorld} from '../src/game/layout';
 import {buildLine,preview} from '../src/game/construction';
 import {cell,forest} from '../src/game/forest';
 import {harvestByHand,oreTarget,treeTarget} from '../src/game/harvest';
-import {collect,discard,distance,fall,cargoCounts,spill,PICKUP_RANGE} from '../src/game/drops';
+import {collect,discard,distance,fall,cargoCounts,spill,offset,PICKUP_RANGE} from '../src/game/drops';
 import {burn,loadFuelChamber} from '../src/game/expedition';
 import {orbitalProfile,orbitPoint,parcelDistance,recoverParcel} from '../src/game/orbit';
 import {makeEnvelope,validateEnvelope} from '../src/save/envelope';
@@ -110,6 +110,105 @@ it('throws kits and materials clear of pickup at seams and poles and falls from 
     expect(collect(copy,d,0)).toBe(5);
     expect(copy.kits?.sorter).toBe(5);
   }
+});
+
+it('gathers nearby grounded cargo into same-item piles and preserves inventory totals',()=>{
+  const s=game();
+  s.drops=[
+    {id:'iron_ore',count:4,x:24,y:70,alt:0,vy:0,ready:0},
+    {id:'iron_ore',count:3,x:25,y:70,alt:0,vy:0,ready:0},
+    {id:'copper_ore',count:2,x:25,y:70,alt:0,vy:0,ready:0},
+    {id:'iron_ore',count:5,x:80,y:70,alt:0,vy:0,ready:0}
+  ];
+  fall(s,.25);fall(s,.25);
+  expect(s.drops).toHaveLength(3);
+  expect(s.drops?.reduce((n,d)=>n+d.count,0)).toBe(14);
+  expect(s.drops?.filter(d=>d.id==='iron_ore').map(d=>d.count).sort()).toEqual([5,7]);
+  expect(s.drops?.find(d=>d.id==='copper_ore')?.count).toBe(2);
+  s.inv={};s.kits={};s.time=2;
+  expect(collect(s,{x:24,y:70},0)).toBe(9);
+  expect(s.inv.iron_ore).toBe(7);
+  expect(s.inv.copper_ore).toBe(2);
+  expect(s.drops).toHaveLength(1);
+  expect(restore(s).drops).toEqual(s.drops);
+});
+
+it('chooses the closest pile within 12 metres and leaves distant cargo in place',()=>{
+  const s=game();
+  spill(s,'wood',2,home,0);
+  spill(s,'wood',4,offset(home,0,20),0);
+  spill(s,'wood',1,offset(home,0,11),0);
+  spill(s,'wood',8,offset(home,Math.PI,12.1),0);
+  spill(s,'wood',16,offset(home,Math.PI/2,12),0);
+  fall(s,.5);
+  expect(s.drops?.map(d=>d.count)).toEqual([18,5,8]);
+});
+
+it('rebuilds an in-progress ground gather after a save round trip',()=>{
+  const s=game();
+  s.drops=[
+    {id:'stone',count:2,x:24,y:70,alt:0,vy:0,ready:0},
+    {id:'stone',count:3,x:25,y:70,alt:0,vy:0,ready:0}
+  ];
+  fall(s,.2);
+  const copy=restore(s);
+  for(let i=0;i<3;i++)fall(copy,.2);
+  expect(copy.drops).toHaveLength(1);
+  expect(copy.drops?.[0].count).toBe(5);
+});
+
+it('slides across the map seam and polar cap only after landing',()=>{
+  for(const [a,b] of [
+    [{x:MAP_W-1,y:70},{x:0,y:70}],
+    [{x:0,y:0},{x:MAP_W/4,y:0}]
+  ]){
+    const s=game();
+    spill(s,'coal',4,a,0);
+    spill(s,'coal',3,b,100);
+    fall(s,.1);
+    const item=s.drops![1];
+    expect(item.alt).toBeGreaterThan(0);
+    expect(item.x).toBe(b.x);
+    item.alt=.001;
+    fall(s,.1);
+    expect(item.alt).toBe(0);
+    expect(distance(a,item)).toBeLessThan(distance(a,b));
+    expect(distance(a,item)).toBeGreaterThan(0);
+    fall(s,.4);
+    expect(s.drops).toMatchObject([{count:7,...a}]);
+  }
+});
+
+it('keeps the moving stack when its destination is picked up and replaced',()=>{
+  const s=game();
+  spill(s,'wood',4,home,0);
+  s.time=2;
+  spill(s,'wood',6,offset(home,0,10),0);
+  fall(s,.2);
+  expect(collect(s,home,0)).toBe(4);
+  spill(s,'stone',1,home,0);
+  fall(s,.6);
+  expect(cargoCounts(s).loose).toEqual({wood:6,stone:1});
+  expect(collect(s,home,0)).toBe(0);
+  s.time=4;
+  expect(collect(s,home,0)).toBe(7);
+  expect(s.inv).toEqual({wood:10,stone:1});
+});
+
+it('leaves old piles available and preserves overflow when new cargo arrives',()=>{
+  const s=game();
+  spill(s,'wood',8,home,0);
+  s.time=2;
+  spill(s,'wood',6,offset(home,0,8),0);
+  fall(s,.6);
+  s.inv={coal:3900,wood:98};
+  expect(collect(s,home,0)).toBe(2);
+  s.time=4;
+  fall(s,.1);
+  expect(s.drops).toMatchObject([{count:12}]);
+  expect(collect(s,home,0)).toBe(0);
+  s.inv.coal=3800;
+  expect(collect(s,home,0)).toBe(12);
 });
 
 it('keeps stacked kits in synchronous orbit for multiple revolutions, including partial retrieval',()=>{
