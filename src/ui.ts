@@ -22,7 +22,8 @@ import {
 } from './index-reexports';
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary, WorldSettings } from './index-reexports';
 import { BAG,STACK,bins,bag,equipment,isKit,used,kitSeconds } from './game/inventory';
-import type {Kit} from './game/types';
+import type {Kit,Sorter} from './game/types';
+import {sorterCard,patchSorter} from './sorterPanel';
 import {glyph} from './cargoIcon';
 import {cargoCounts} from './game/drops';
 import {slots} from './inventorySlots';
@@ -48,7 +49,7 @@ export interface UIInfo {
   copied: RecipeId | null;
   buildMode: BuildingId | null;
   beltDir: number;
-  selected: { x: number; y: number; layer?:number; storey?:number; details?:boolean } | null;
+  selected: { x: number; y: number; layer?:number; storey?:number; details?:boolean; sorter?:Sorter } | null;
   inspectLeft?: boolean;
   hoverTile: { x: number; y: number } | null;
   ghostOk: boolean;
@@ -663,6 +664,27 @@ export class UI {
   private renderInspector(state: GameState, t: Tile, info: UIInfo, grid:GridReport) {
     const ps=grid.byTile.get(t)??grid.offline;
     const b = BUILDINGS[t.type as BuildingId];
+    const tierTools=(tier:number|undefined,action:string,id?:number)=>{
+      const current=tier??1;
+      if(current>=3)return '<span class="tag">III 级 · 已达上限</span>';
+      const next=current+1,tech=upgradeTech(id!==undefined||t.type==='belt',next),cost=INDUSTRY_UPGRADE_COST[next as 2|3];
+      const ready=state.done.includes(tech);
+      const price=Object.entries(cost).map(([k,n])=>ITEMS[k as ItemId].name+' ×'+n).join(' · ');
+      return '<button class="btn '+(ready?'good':'locked')+'" data-action="'+action+'"'+(id===undefined?'':' data-id="'+id+'"')+' '+(ready?'':'disabled')+' title="'+price+'">升级至 '+(next===2?'II':'III')+' 级 · '+(ready?price:'需'+TECHS.find(v=>v.id===tech)!.name)+'</button>';
+    };
+    const arm=info.selected?.sorter;
+    if(arm){
+      const i=state.sorters?.indexOf(arm)??-1;
+      const details=!!info.selected?.details;
+      const key=['sorter',i,arm.tier,details,state.done.length,arm.from,arm.to].join(':');
+      if(this.inspectorKey!==key){
+        this.inspectorKey=key;
+        this.inspectorWrap.classList.toggle('dock-left',!!info.inspectLeft);
+        this.inspectorWrap.innerHTML=sorterCard(state,arm,i,details,tierTools(arm.tier,'upgrade-sorter',i));
+      }
+      if(details)patchSorter(this.inspectorWrap,arm,grid);
+      return;
+    }
     const root=state.tiles[t.x+','+t.y];
     const layers=root.type==='belt'?paths(root):[];
     const key = [t.type, t.x, t.y, 'recipe' in t && t.recipe,t.type==='refinery'&&t.swapOutputs, 'tier' in t&&t.tier, state.done.length, info.copied, layers.length,info.selected?.layer,info.selected?.storey,info.selected?.details,t.type==="storage"&&t.stacked,t.facing,(state.sorters??[]).map(f=>f.tier??1).join(','),state.sorters?.length].join(':');
@@ -686,14 +708,6 @@ export class UI {
         '<button class="btn ghost" data-action="close-inspector" aria-label="取消选择">✕</button></div></div>';
       return;
     }
-    const tierTools=(tier:number|undefined,action:string,id?:number)=>{
-      const current=tier??1;
-      if(current>=3)return '<span class="tag">III 级 · 已达上限</span>';
-      const next=current+1,tech=upgradeTech(id!==undefined||t.type==='belt',next),cost=INDUSTRY_UPGRADE_COST[next as 2|3];
-      const ready=state.done.includes(tech);
-      const price=Object.entries(cost).map(([k,n])=>ITEMS[k as ItemId].name+' ×'+n).join(' · ');
-      return '<button class="btn '+(ready?'good':'locked')+'" data-action="'+action+'"'+(id===undefined?'':' data-id="'+id+'"')+' '+(ready?'':'disabled')+' title="'+price+'">升级至 '+(next===2?'II':'III')+' 级 · '+(ready?price:'需'+TECHS.find(v=>v.id===tech)!.name)+'</button>';
-    };
     let html = '';
     // dynamic fields are marked with data-dyn and updated in place (avoids rebuilding buttons every 0.2 s)
     if (t.type === 'belt') {

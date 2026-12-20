@@ -72,6 +72,22 @@ try {
   await page.evaluate(()=>window.__starloom.state.tiles['20,60'].outbuf.iron_ingot=1);
   await page.waitForFunction(()=>window.__starloom.state.tiles['23,60'].slots.iron_ingot===1);
   await page.locator('[data-action="cancel-build"]').tap();
+  // The short beam overlaps both its furnace and the belt in screen space.
+  const beam=await page.evaluate(()=>{
+    const [arm]=window.__starloom.stage.sorterCenters();
+    return {x:arm.px,y:arm.py};
+  });
+  await page.touchscreen.tap(beam.x,beam.y);
+  assert.match(await page.locator('#inspector').innerText(),/熔炉 .*口 → 地面传送带/);
+  await page.locator('[data-action="close-inspector"]').tap();
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[beam]});
+  await page.locator('.selection-strip [data-action="detach"]').waitFor({timeout:5000});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await page.locator('.selection-strip [data-action="detach"]').tap();
+  assert.deepEqual(await page.evaluate(()=>{
+    const s=window.__starloom.state;
+    return [s.sorters.length,s.kits.sorter,s.tiles['21,60'].type,s.tiles['20,60'].type];
+  }),[0,2,'belt','smelter']);
 
   await page.evaluate(()=>{
     const g=window.__starloom,s=structuredClone(g.state);

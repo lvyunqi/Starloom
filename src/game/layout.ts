@@ -183,8 +183,7 @@ export function portPad(a:PortOwner,side:number,slot:number) {
   const lip=a.wide?(tripleFace(a.type)?.09:.18):.56;
   return {x:wrap(p.x+dx*lip*(a.pitch??1)),y:p.y+dy*lip};
 }
-export function portName(a:Point & {wide?:boolean;type?:string},b:Point) {
-  const p=socket(a,b);
+export function portName(a:PortOwner,b:Point,p:{side:number;slot:number}=socket(a,b)) {
   return ['北','东','南','西'][p.side]+(a.type==='storage'?String(p.slot+1):a.wide?String(p.slot+2):'')+'口';
 }
 

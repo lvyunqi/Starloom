@@ -169,7 +169,7 @@ export class RemovalPreview {
   private shift='';
   private deck?:THREE.BufferGeometry;
   private red=new THREE.MeshBasicMaterial({color:0xff152c,transparent:true,opacity:.56,depthTest:false,depthWrite:false});
-  private cross:THREE.SpriteMaterial;
+  readonly cross:THREE.SpriteMaterial;
   constructor() {
     const cv=document.createElement('canvas');
     cv.width=cv.height=64;
