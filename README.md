@@ -68,6 +68,8 @@ npm test         # Vitest 单测，外加一次配平表校验
 
 横屏 E2E 脚本在 `tests/e2e/`，用 playwright-core 调本机 Chrome。先 `npm run build`，再设置 `CHROMIUM_PATH`。运行 `node tests/e2e/harvest.mjs` 验证采集、掉落物聚堆与拾取，运行 `node tests/e2e/sorter-picking.mjs` 验证分拣器选中与回收。
 
+AI / 自动化测试用的资产展示页在 [showcase.html](docs/showcase.md)（开发服务器 `/showcase.html`，构建产物 `dist/web/showcase.html`）：只读、参数驱动、动画可冻结，可单独打开给单个或多个资产生成截图。玩法界面里没有入口。
+
 Android 工程需要 JDK 21 和 Android SDK，正式安装包由 GitHub Actions 构建和签名。往 `main` 推送后，工作流会跑测试、部署 GitHub Pages 并生成新的 APK；只改资源时不重新打包，直接复用上一个包。
 
 ## 目录
@@ -76,6 +78,7 @@ Android 工程需要 JDK 21 和 Android SDK，正式安装包由 GitHub Actions 
 - `src/geo/`、`src/render3d/`：球面几何与渲染
 - `src/input/`、`src/platform/`、`src/save/`：输入、存储、资源更新、存档
 - `src/main.ts`、`src/ui.ts` 与各面板文件：入口和界面
+- `src/showcase/`、`src/render3d/showcase.ts`、`showcase.html`：只读的资产展示页（AI / 视觉测试用，玩法里没有入口），见 [docs/showcase.md](docs/showcase.md)
 - `resources/`：物品与配方目录，可随资源包更新
 - `docs/`：玩法、配平与设计文档
 - `android/`：Capacitor Android 工程

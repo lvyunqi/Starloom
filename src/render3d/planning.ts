@@ -16,7 +16,7 @@ import { MAP_H } from '../game/data';
 type Cell={x:number;y:number};
 const point=(a:Cell,h:number)=>new THREE.Vector3(...tilePoint(MAP_W-1-a.x,a.y,h));
 const turn=(a:Cell,d:Direction)=>new THREE.Quaternion(...beltQuat(MAP_W-1-a.x,a.y,(4-d)%4));
-export const assemblerScale=2;
+export { assemblerScale } from './scale';
 export const mount=socket;
 // Longitude is shorter at high latitudes. Match both the model and its
 // projected ports to the width of this ring, including 90 degree rotations.

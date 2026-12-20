@@ -106,6 +106,7 @@
 - 拆分出的面板模块：`character.ts`（机甲燃料与速率舱）、`towerPanel.ts`（物流塔）、`survey.ts`（星图/工业配平）、`technology.ts`（科技树）、`mineralHUD.ts`（矿田标签）、`iconKit.ts`（SVG 图标）。
 - 输入：`input/gestures.ts`（触控手势）、`input/joystick.ts`（虚拟摇杆与键盘）、`input/demolition.ts`（范围拆除）、`input/storage.ts`（储存箱拖放与拆分）。
 - 开始界面、更新弹窗以及存档 / 帮助 / 胜利面板打开时暂停模拟，其余面板不暂停；Android 返回键依次关闭更新弹窗、拆除、面板、建造或选中。
+- 资产展示页：`showcase.html` + `src/showcase/`（配置解析与浏览器 API）+ `src/render3d/showcase.ts`（场景）。独立的展示场景，只复用 `geoKit` / `animKit` / `oreKit` / `robot` / `robotMotion` / `beltKit` / `powerLights` 与共用的 `render3d/scale.ts`（`machineScale` 从 `Stage` 抽出，`assemblerScale` 仍在 `planning.ts` 并从 `scale.ts` 取值），不 import `Stage`、`src/main.ts`、存档或平台层。研究站与杆塔的着色器材质来自 `powerLights.ts`，喂的是合成的「已供电」瓦片。玩法入口没有链接；Vite 的 PWA 插件对它不注入 manifest / Service Worker，`workbox` 也不预缓存它。用法与隔离约定见 `docs/showcase.md`。
 
 ### 场景配乐
 
@@ -155,7 +156,7 @@
 ## 8. 测试
 
 - 单测：`tests/` 下 36 个 `.test.ts` 文件，覆盖模拟、球面几何、存档、布局、物流、石化、能源、星系、科技图、配平等；`npm test` 末尾还会校验 `docs/industry-balance.md` 是否与当前数据一致。
-- E2E：`tests/e2e/` 下按功能拆分的脚本（`run-e2e.mjs`、`factory.mjs`、`character.mjs`、`research.mjs`、`planet.mjs`、`cargo.mjs`、`launch.mjs`、`layers.mjs`、`outlets.mjs`、`music.mjs` 等），使用 playwright-core 连接本机 Chrome，在 844×390 横屏视口运行，需先构建并设置 `CHROMIUM_PATH`。`music.mjs` 还会检查实际音频输出、四首曲目缓存、切换过渡、前后台恢复和离线启动。
+- E2E：`tests/e2e/` 下按功能拆分的脚本（`run-e2e.mjs`、`factory.mjs`、`character.mjs`、`research.mjs`、`planet.mjs`、`cargo.mjs`、`launch.mjs`、`layers.mjs`、`outlets.mjs`、`music.mjs` 等），使用 playwright-core 连接本机 Chrome，在 844×390 横屏视口运行，需先构建并设置 `CHROMIUM_PATH`。`music.mjs` 还会检查实际音频输出、四首曲目缓存、切换过渡、前后台恢复和离线启动。`showcase.mjs` 用 1280×800 视口验收资产展示页（确定性、高度、机位、升级框体与矩阵染色、URL 参数、与 PWA / 游戏入口的隔离），参考图写到 `tests/e2e/artifacts/showcase-*.png`。
 
 ## 9. 已知限制
 

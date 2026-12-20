@@ -26,7 +26,8 @@ import {terrain} from '../game/coast';
 import {skimVelocity,SKIM_HEIGHT} from '../game/flight';
 import {floorAltitude,floorPort} from './storey';
 import { radius,socket as resolvePort } from '../game/layout';
-import {cellScale, mount as socketPoint,assemblerScale,type Dock } from './planning';
+import {cellScale, mount as socketPoint,type Dock } from './planning';
+import { machineScale } from './scale';
 import { PortHints, Blueprint, RemovalPreview, arm, beamHeight, parcelSize, suspendedY } from './planning';
 import { OreMarkers } from './oreMarkers';
 import { sorterSpan,sorterTile,beltRun,beltMouth,endsAtMachine,accepts,connections,entries,outputs } from '../game/logistics';
@@ -75,7 +76,6 @@ export interface BotState { x: number; y: number }
 
 const ORE_COLORS: Record<string, number> = { iron_ore: 0x8aa2c4, copper_ore: 0xe0874a, coal: 0x3a4250, stone: 0xb9a98a };
 const ITEM_ALT = TILE_ALT + 1.64;
-const machineScale = (type: string) => type==='assembler'?assemblerScale:type === 'miner' ? 1.15 : radius(type as Tile['type']) ? 2 : 1;
 /** Third-person camera that orbits the engineer robot. */
 export class BotCamera {
   yaw: number;        // heading around the local up axis (0 = looking north/-y)
