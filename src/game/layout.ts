@@ -1,4 +1,4 @@
-import {coversFineLane,crossesFine} from './beltGrid';
+import {coversFineLane,crossesFine,fineDock} from './beltGrid';
 import {gridNeighbor,pitch,snapColumn,type Rings} from './rings';
 import {coversDeposit} from './clearance';
 import { DIRS, MAP_H, MAP_W } from './data';
@@ -179,7 +179,12 @@ export function portName(a:Point & {wide?:boolean;type?:string},b:Point) {
   return ['北','东','南','西'][p.side]+(a.type==='storage'?String(p.slot+1):a.wide?String(p.slot+2):'')+'口';
 }
 
-export function beltLanding(s:GameState,t:Tile,p:ReturnType<typeof socket>) {
+export function beltLanding(s:GameState,t:Tile,p:ReturnType<typeof socket>,fine=false) {
+  if(fine && t.wide) {
+    if(t.type==='storage')return fineDock(t,p.side,p.slot);
+    if(t.type==='smelter')return fineDock(t,p.side,p.slot+1);
+    if(t.type==='assembler')return {x:p.x,y:p.y};
+  }
   if(t.type==='storage') return storageBeltCell(t,p.side,p.slot,s);
   if(t.type==='smelter' && t.wide) return {x:p.x,y:p.y};
   if(t.type==='assembler' && t.wide) {

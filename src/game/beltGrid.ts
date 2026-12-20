@@ -6,21 +6,8 @@ import type {Cell} from './stroke';
 export const DIVISIONS=4;
 export const UNIT=1/DIVISIONS;
 export const lengthOf=(b:{fine?:boolean})=>b.fine?UNIT:1;
-export const beltCost=(s:GameState,count:number)=>Math.ceil((count-(s.beltQuarters??0))/DIVISIONS);
-export function spendQuarter(s:GameState) {
-  if(!s.beltQuarters) {
-    s.kits!.belt!--;
-    s.beltQuarters=DIVISIONS;
-  }
-  s.beltQuarters--;
-}
-export function refundQuarter(s:GameState) {
-  s.beltQuarters=(s.beltQuarters??0)+1;
-  if(s.beltQuarters===DIVISIONS) {
-    s.kits!.belt=(s.kits!.belt??0)+1;
-    s.beltQuarters=0;
-  }
-}
+// Fractional addresses are internal. Show the integer fine-grid index in the HUD.
+export const finePosition=(p:Cell)=>'小格 '+p.x*DIVISIONS+','+p.y*DIVISIONS;
 const dx=(a:number,b:number)=>wrapColumn(b-a+MAP_W/2)-MAP_W/2;
 const key=(p:Cell)=>p.x+','+p.y;
 export function snapLane(p:Cell,rings?:Rings,fine=false){

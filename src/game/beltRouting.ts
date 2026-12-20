@@ -2,7 +2,33 @@ import {address,blocked,offset,type Point} from './layout';
 import {gridNeighbor,pitch} from './rings';
 import {coversDeposit} from './clearance';
 import type {Direction,GameState} from './types';
-import type {Draft} from './stroke';
+import {extendStroke,type Draft} from './stroke';
+
+// Never commit a partial approach to an unreachable pad. For a fine lane
+// try both L shapes, keeping the original run and all earlier bends intact.
+export function dockRoute(s:GameState,path:Draft[],target:Point,exit:Direction,level:number) {
+  const tail=path.at(-1)!;
+  if(!tail.fine&&!path.some(c=>c!==tail&&c.x===target.x&&c.y===target.y)&&
+      shortApproach(s,path,target,exit,level))return true;
+  const approaches:Point[][]=[[target]];
+  if(tail.fine&&tail.x!==target.x&&tail.y!==target.y){
+    const w=Math.abs(offset(tail.x,target.x))/pitch(tail.y,s.geology?.rings);
+    const h=Math.abs(tail.y-target.y);
+    const xFirst=w===h?tail.dir%2===1:w>h;
+    approaches.push([xFirst?{x:tail.x,y:target.y}:{x:target.x,y:tail.y},target]);
+  }
+  for(const approach of approaches) {
+    const candidate=path.map(c=>({...c}));
+    if(approach.some(p=>extendStroke(candidate,p,true,exit,s,level)))continue;
+    const last=candidate.at(-1)!;
+    if(address(last)!==address(target)||(last.rise??last.level??0)!==level||
+      (candidate.at(-2)?.dir??last.feed)===(exit+2)%4)continue;
+    last.dir=exit;
+    path.splice(0,path.length,...candidate);
+    return true;
+  }
+  return false;
+}
 
 function available(s:GameState,p:Point,level:number,dir:Direction) {
   if(coversDeposit(s._map,'belt',p.x,p.y,1)) return false;
@@ -14,7 +40,7 @@ function available(s:GameState,p:Point,level:number,dir:Direction) {
 
 // Route only the short approach. Lock earlier strokes and ramps. A breadth
 // first pass minimises length, ties prefer fewer bends, then the current axis.
-export function dockRoute(s:GameState,path:Draft[],target:Point,exit:Direction,level:number) {
+function shortApproach(s:GameState,path:Draft[],target:Point,exit:Direction,level:number) {
   const rings=s.geology?.rings;
   const distance=(p:Point)=>Math.abs(offset(p.x,target.x))/pitch(p.y,rings)+Math.abs(p.y-target.y);
   const head=path[0];

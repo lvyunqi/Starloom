@@ -46,7 +46,7 @@ import {Gait} from './robotMotion';
 import { getOreKit, type OreId } from './oreKit';
 import { getFarOreGeometry } from './oreLod';
 import { getAnimKit, type RotorPart } from './animKit';
-import { buildDeck, makeBeltTexture, endInset, elevation } from './beltKit';
+import { BELT_SURFACE, buildDeck, makeBeltTexture, endInset, elevation } from './beltKit';
 
 // Render longitude is mirrored relative to grid x, so grid +x ("east") is screen-right when looking at the planet from outside.
 const SX = (x: number) => MAP_W - 1 - x;
@@ -1515,7 +1515,7 @@ export class Stage {
       const input=this.defaultEntry.get(b)!;
       for(const u of [.15,.5,.85]) {
         const c=lanePoint(b,input,u,beltRun(s,b),this.merges.has(b));
-        const pt=this.projectDir(c.x,c.y,TILE_ALT+.78+elevation(b,u));
+        const pt=this.projectDir(c.x,c.y,BELT_SURFACE+elevation(b,u));
         if(!pt.visible) continue;
         const d=Math.hypot(pt.px-px,pt.py-py);
         if(d<best) {best=d;nearest=b;}

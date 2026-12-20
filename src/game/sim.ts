@@ -1,8 +1,8 @@
-import {DIVISIONS,fineBlocked,fineAligned,lengthOf,refundQuarter,spendQuarter} from './beltGrid';
+import {DIVISIONS,fineBlocked,fineAligned,lengthOf} from './beltGrid';
 import {powerReport,isGenerator,type GridReport} from './powerGrid';
 import {clearTrees} from './harvest';
 import {validFelled} from './forest';
-import {spillBin,spillBelt,fall,validDrops} from './drops';
+import {spillBin,spillBelt,fall,validDrops,restoreBeltRemainder} from './drops';
 import { validParcels } from './orbit';
 import { validJobs } from './craftPlan';
 // Deterministic simulation logic. This module has no browser or rendering dependencies.
@@ -23,6 +23,8 @@ import {
   RECIPES,
   SAIL_GOAL,
   START_BUILDINGS,
+  START_X,
+  START_Y,
   START_INV,
   START_RECIPES,
   TECHS,
@@ -66,8 +68,7 @@ import type {
   Tile,
 } from './types.js';
 
-export const START_X = 24;
-export const START_Y = 18;
+export {START_X, START_Y};
 export {MINER_TIME,EJECTOR_TIME};
 
 export interface Neighbor { x: number; y: number }
@@ -239,7 +240,7 @@ export function canPlace(state: GameState, type: BuildingId, x: number, y: numbe
   if (type === 'miner' && !harvest(getMap(state),{x,y,facing}).ore) {
     return { ok: false, reason: '采集扇区内无矿脉，旋转或移近矿区' };
   }
-  if(state.kits) return (fine&&state.beltQuarters)||(state.kits[type]??0)>0?{ok:true}:{ok:false,reason:building.short+'库存不足'};
+  if(state.kits) return (state.kits[type]??0)>0?{ok:true}:{ok:false,reason:building.short+'库存不足'};
   for (const item of Object.keys(building.cost) as ItemId[]) {
     const amount = building.cost[item] ?? 0;
     const owned = state.inv[item] ?? 0;
@@ -295,8 +296,7 @@ export function place(state: GameState, type: BuildingId, x: number, y: number, 
     if (INDUSTRY_RECIPE_TIER[recipe] || !recipeDef || recipeDef.building !== type || !unlocked(state).recipes.has(recipe)) recipe = null;
   }
   const cost = BUILDINGS[type].cost;
-  if(options.fine) spendQuarter(state);
-  else if(state.kits) state.kits[type]!--;
+  if(state.kits) state.kits[type]!--;
   else for (const item of Object.keys(cost) as ItemId[]) state.inv[item] = (state.inv[item] ?? 0) - (cost[item] ?? 0);
 
   let tile: Tile;
@@ -344,16 +344,13 @@ export function canRemove(s:GameState,tiles:Tile[]) {
     for(const [id,n] of Object.entries(items)) load[id]=(load[id]??0)+(n??0);
   }
   for(const f of arms) if(f.cargo) add({[f.cargo.id]:1});
-  let quarters=s.beltQuarters??0;
   for(const t of tiles) {
-    if(t.type==='belt'&&t.fine){quarters++;continue;}
     load[t.type]=(load[t.type]??0)+(t.type==='storage'?bins(t).length:1);
     if(isTower(t))add(towerStock(t));
     if(t.type==='tank')add(t.stock);
     if('inbuf' in t) {add(t.inbuf);add(t.outbuf);if('recipe' in t&&t.recipe==='discharge'&&t.progress>0)add({battery_pack:1});}
     if(isGenerator(t)&&t.fire)add({[t.fire.id]:1});
   }
-  if(quarters>=DIVISIONS)load.belt=(load.belt??0)+Math.floor(quarters/DIVISIONS);
   return canReturn(s,load);
 }
 
@@ -411,8 +408,7 @@ export function removeSelection(state:GameState,tiles:Tile[]):RemovalResult {
     if (amount > 0) refund[item] = (refund[item] ?? 0) + amount;
   };
   for(const tile of chosen) {
-  if(state.kits&&tile.type==='belt'&&tile.fine) refundQuarter(state);
-  else if(state.kits) state.kits[tile.type]=(state.kits[tile.type]??0)+(tile.type==='storage'?bins(tile).length:1);
+  if(state.kits) state.kits[tile.type]=(state.kits[tile.type]??0)+(tile.type==='storage'?bins(tile).length:1);
   else for (const item of Object.keys(BUILDINGS[tile.type].cost) as ItemId[]) add(item, BUILDINGS[tile.type].cost[item] ?? 0);
   if (tile.type === 'belt') {
     spillBelt(state,tile);
@@ -1011,6 +1007,8 @@ export function loadFromJSON(text: string): LoadResult {
   if(!validGeology(raw.geology)) return {ok:false,reason:'矿点储量无效'};
   if(raw.jobs!==undefined&&!validJobs(raw.jobs)) return {ok:false,reason:'制造队列无效'};
   const state = raw as unknown as GameState;
+  if(state.kits!==undefined&&(!isRecord(state.kits)||!Number.isSafeInteger(state.kits.belt??0)||(state.kits.belt??0)<0))
+    return {ok:false,reason:'传送带数量无效'};
   if(state.beltQuarters!==undefined&&(!state.kits||!Number.isInteger(state.beltQuarters)||
     state.beltQuarters<0||state.beltQuarters>=DIVISIONS))return {ok:false,reason:'传送带余料无效'};
   delete state._map;
@@ -1076,5 +1074,6 @@ export function loadFromJSON(text: string): LoadResult {
       else delete layer.pitch;
     }
   }
+  restoreBeltRemainder(state,{x:START_X,y:START_Y});
   return { ok: true, state };
 }

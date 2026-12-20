@@ -28,6 +28,14 @@ export function offset(p:Point,heading:number,metres:number) {
   const uv=dirToUV(v[0],v[1],v[2]);
   return {x:(1-uv.u)*MAP_W-.5,y:uv.v*MAP_H-.5};
 }
+// Legacy quarter credits used to buy one fine cell each. Preserve that
+// number of placements once, even if the player's bag is already full.
+export function restoreBeltRemainder(s:GameState,p:Point) {
+  const n=s.beltQuarters;
+  delete s.beltQuarters;
+  if(n)spill(s,'belt',n-stow(s,'belt',n),p);
+}
+
 export function spill(s:GameState,id:CargoId,count:number,p:Point,alt=2) {
   if(count<=0)return;
   const list=s.drops??=[];

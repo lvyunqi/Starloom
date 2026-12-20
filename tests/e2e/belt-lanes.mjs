@@ -49,6 +49,36 @@ try {
     });
     console.log(info);return info;
   };
+  const port=()=>pos(25,72.83,2.6);
+  const checkPort=async (count)=>{
+    await frame();
+    const info=await page.evaluate(()=>{
+      const {reason,summary,pathCount,anchor}=window.__starloom.ui.info;
+      return {reason,summary,pathCount,anchor};
+    });
+    console.log('Outlet',info);
+    assert.equal(info.reason,'');
+    assert.equal(info.pathCount,count);
+    assert.deepEqual(info.anchor,{x:25,y:73});
+    assert.equal(info.summary,'南2口出料 · 传送带 ×'+count);
+  };
+  await touch('touchStart',port());
+  await touch('touchMove',pos(25.75,73));
+  await touch('touchEnd');await checkPort(4);
+  await tap('clear-plan');await tap('fine-lanes');await frame();
+  await touch('touchStart',port());
+  await touch('touchMove',pos(25.75,73));
+  await checkPort(4);
+  await touch('touchMove',pos(25.75,74));
+  await checkPort(8);
+  await touch('touchMove',pos(25.25,73));
+  await checkPort(2);
+  await touch('touchMove',port());
+  await checkPort(1);
+  await touch('touchMove',pos(24.25,73));
+  await touch('touchEnd');await checkPort(4);
+  await shot('outlet-turn');
+  await tap('clear-plan');await tap('fine-lanes');await frame();
   const first=await drag([24,73.25,0],[25.5,73.25,0]);
   assert.deepEqual(first.anchor,{x:24,y:73.25});
   assert.equal(first.pathCount,7);
@@ -79,7 +109,7 @@ try {
     const s=window.__starloom.state;
     return {lanes:Object.values(s.tiles).filter(t=>t.fine).map(t=>[t.y,t.items.length]),stock:s.kits.belt,rest:s.beltQuarters};
   });
-  assert.equal(installed.stock,86);assert.equal(installed.rest,2);
+  assert.equal(installed.stock,76);assert.equal(installed.rest,undefined);
   assert.deepEqual(installed.lanes,[...Array(7).fill([73,0]),...Array(7).fill([73.25,0])]);
   await page.waitForTimeout(550);
   await shot('front-lane');

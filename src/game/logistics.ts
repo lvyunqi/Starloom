@@ -183,7 +183,15 @@ function directDock(b:Pick<BeltTile,"level"|"rise"|"dir"|"feed"|"elevated">,side
 function dockLanes(s:GameState,box:Tile,side:number,slot:number,level:number) {
   const near=s.tiles[address(fineDock(box,side,slot))];
   if(near?.type==='belt'&&near.fine){
-    const lanes=paths(near).filter(b=>directDock(b,side,level));
+    const lanes=paths(near).filter(b=>{
+      const flow=directDock(b,side,level);
+      if(flow!=='out'||b.feed!==undefined)return !!flow;
+      // Rounding a corner in front of another door must not tap that door.
+      return ![(side+1)%4,(side+3)%4].some(d=>{
+        const n=adjacent(s,b,d);
+        return n?.type==='belt'&&paths(n).some(t=>t.dir===(d+2)%4&&(t.rise??t.level??0)===level);
+      });
+    });
     if(lanes.length)return lanes;
   }
   const cell=storageBeltCell(box,side,slot,s);

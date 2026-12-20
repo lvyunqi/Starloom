@@ -1,5 +1,5 @@
 import {bindBeltNudge} from './input/beltNudge';
-import {DIVISIONS} from './game/beltGrid';
+import {finePosition} from './game/beltGrid';
 import {powerReport,isPole,type GridReport} from './game/powerGrid';
 import {patchQueue,patchRecipeTimes} from './craftQueue';
 import {circuitHud,powerHeader,updateCircuit} from './powerHud';
@@ -612,7 +612,7 @@ export class UI {
       this.buildbar.innerHTML=tabs+'<div class="bb-drawer">'+scroll+'</div>'+'<div class="bb-hint"><span class="bb-gt"></span><span class="bb-costline"></span></div>';
     }
     for(const btn of this.buildbar.querySelectorAll<HTMLElement>('.bb')) {
-      const id=btn.dataset.id as Kit,n=(state.kits?.[id]??0)+(id==='belt'?(state.beltQuarters??0)/DIVISIONS:0);
+      const id=btn.dataset.id as Kit,n=state.kits?.[id]??0;
       btn.classList.toggle('sel',id==='sorter'?info.sorting:info.buildMode===id);
       btn.classList.toggle('locked',id!=='sorter'&&!u.buildings.has(id));
       btn.classList.toggle('poor',!n);
@@ -623,7 +623,7 @@ export class UI {
     const gtTxt = info.buildMode ? BUILDINGS[info.buildMode].hint : '选择建筑 · 拖动预览';
     if (gtEl && gtEl.textContent !== gtTxt) gtEl.textContent = gtTxt;
     const costEl = this.buildbar.querySelector('.bb-costline') as HTMLElement | null;
-    const costHtml=info.buildMode?'库存 '+((state.kits?.[info.buildMode]??0)+(info.buildMode==='belt'?(state.beltQuarters??0)/DIVISIONS:0)):'';
+    const costHtml=info.buildMode?'库存 '+(state.kits?.[info.buildMode]??0):'';
     if (costEl && costEl.innerHTML !== costHtml) costEl.innerHTML = costHtml;
     this.patchBuildbar();
     this.buildbar.classList.toggle('hidden', info.dysonMode);
@@ -763,7 +763,7 @@ export class UI {
     const turn=t.type==='belt'?'':'<button class="btn" data-action="turn" title="旋转">↻</button>';
     html=html.replace('<div class="ins-actions">','<div class="ins-actions">'+turn+links);
     const power=b.category==='power';
-    const head = '<div class="ins-card '+(t.type==='storage'?'stock-hud':'machine-hud')+'"><div class="ins-head">' + name + '<span class="ins-pos">' + t.x + ',' + t.y + '</span><button class="btn ghost ins-close" data-action="close-inspector" aria-label="关闭">✕</button></div>';
+    const head = '<div class="ins-card '+(t.type==='storage'?'stock-hud':'machine-hud')+'"><div class="ins-head">' + name + '<span class="ins-pos">' + (t.type==='belt'&&t.fine?finePosition(t):pos) + '</span><button class="btn ghost ins-close" data-action="close-inspector" aria-label="关闭">✕</button></div>';
     if (this.inspectorKey !== key || !this.inspectorWrap.querySelector('.ins-card')) {
       // Dock once on open. Don't move controls under a finger during camera movement.
       if(this.inspectorWrap.dataset.site!==pos || !this.inspectorWrap.querySelector('.machine-hud,.power-hud')){
