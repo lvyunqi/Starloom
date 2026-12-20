@@ -63,12 +63,27 @@ it('keeps demand local even when global generation exceeds total demand',()=>{
   const grid=powerReport(s);
   expect(grid.total.supply).toBeGreaterThan(grid.total.demand);
   expect(grid.total.eff).toBe(.5);
-  expect(powerHeaderState(grid)).toBe('bad');
+  expect(powerHeaderState(grid)).toBe('warn');
   expect(grid.byTile.get(dark)).toBe(grid.offline);
   expect(fieldAt(s,{x:14,y:70},grid.nodes)).toBe(s.tiles['11,70']);
   advance(s,.25);
   expect(powered.progress).toBeGreaterThan(0);
   expect(dark.progress).toBe(0);
+});
+
+it('powers a large building when only part of its footprint enters a field',()=>{
+  const s=newGame();
+  s.tiles['10,70']={type:'wind',x:10,y:70};
+  const assembler=s.tiles['14,70']=newMachine('assembler',14,70);
+  const grid=powerReport(s);
+  expect(grid.byTile.get(assembler)).not.toBe(grid.offline);
+  expect(grid.byTile.get(assembler)?.demand).toBeGreaterThan(0);
+});
+
+it('keeps the top-bar indicator red only when total generation is below total demand',()=>{
+  const s=newGame();
+  s.tiles['14,70']=newMachine('assembler',14,70);
+  expect(powerHeaderState(powerReport(s))).toBe('bad');
 });
 
 it('colors the top-bar circuit indicator by the tightest powered local grid',()=>{
@@ -120,8 +135,8 @@ it('charges the space relay once and reports overload separately from uncovered 
   s.tiles['25,70']=newMachine('smelter',25,70);
   const b=s.tiles['56,70']=newMachine('smelter',56,70);
   const grid=powerReport(s);
-  expect(grid.byTile.get(b)).toBe(grid.offline);
-  expect(grid.byTile.get(a)?.demand).toBe(450);
+  expect(grid.byTile.get(b)).not.toBe(grid.offline);
+  expect(grid.byTile.get(a)?.demand).toBe(630);
   const relayRegion=grid.regions.find(r=>r.nodes.some(n=>n.type==='spaceRelay'))!;
   expect(loadRatio(relayRegion)).toBeGreaterThan(2);
 });

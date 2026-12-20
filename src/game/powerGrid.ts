@@ -4,7 +4,7 @@ import {flightProfile} from './expedition';
 import {isTower,specs} from './freight';
 import {solarEfficiency,windEfficiency} from './astronomy';
 import {record} from './production';
-import {offset,radius,type Point} from './layout';
+import {footprint,offset,radius,span,type Point} from './layout';
 import {pitch} from './rings';
 import type {BufferTile,BuildingId,GameState,GeneratorTile,ItemId,MachineTile,Sorter,Tile} from './types';
 
@@ -68,13 +68,25 @@ function topology(s:GameState,tiles:Tile[],arms:Sorter[]){
   const offline=empty();
   // A load can use one circuit only. A disconnected pole cannot steal an
   // overlapping load from a circuit that contains a generator.
-  function covering(points:Point[]){
+  function covering(points:Point[],area?:Tile){
     let best=Infinity,result=offline;
     for(const point of points){
-      for(let y=Math.ceil(point.y-15);y<=point.y+15;y++){
+      // A load occupies an area. Treat each occupied grid cell as a small
+      // square so touching any part of a service field powers the building.
+      // The previous centre-only test left large machines dark at field edges.
+      const cells=area?footprint(area,span(area.type)):[point];
+      const range=area?18:15;
+      for(let y=Math.ceil(point.y-range);y<=point.y+range;y++){
         const row=rows.get(y);
         if(row)for(const n of row){
-          const d=distance(s,n,point);
+          let d=Infinity;
+          for(const cell of cells){
+            if(!area){d=Math.min(d,distance(s,n,point));break;}
+            const pitchAtCell=Math.max(pitch(Math.round(cell.y),s.geology?.rings),1);
+            const dx=Math.max(0,Math.abs(offset(n.x,cell.x)/pitchAtCell)-.5);
+            const dy=Math.max(0,Math.abs(n.y-cell.y)-.5);
+            d=Math.min(d,Math.hypot(dx,dy));
+          }
           if(d>field(n.type))continue;
           const group=byTile.get(n)!;
           const score=d+(live.has(group)?0:100);
@@ -86,7 +98,7 @@ function topology(s:GameState,tiles:Tile[],arms:Sorter[]){
   }
   for(const t of tiles){
     if(byTile.has(t)||BUILDINGS[t.type].power<=0)continue;
-    const group=covering([t]);
+    const group=covering([t],t);
     group.tiles.push(t);byTile.set(t,group);
   }
   for(const arm of arms){

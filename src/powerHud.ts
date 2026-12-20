@@ -17,10 +17,11 @@ export function circuitReadout(region: Region) {
   };
 }
 
-/** The compact top-bar indicator reflects every local circuit, not just the global sum. */
+/** The top bar reports the global balance. Local outages remain visible in circuit HUDs. */
 export function powerHeaderState(grid: GridReport): 'bad'|'warn'|'good' {
   const circuits=[...grid.regions,grid.offline];
-  if(circuits.some(r=>r.demand>r.supply+1e-6)) return 'bad';
+  if(grid.total.demand>grid.total.supply+1e-6) return 'bad';
+  if(circuits.some(r=>r.demand>r.supply+1e-6)) return 'warn';
   if(circuits.some(r=>r.demand>0&&r.supply>0&&r.demand/r.supply>=.85)) return 'warn';
   return 'good';
 }
