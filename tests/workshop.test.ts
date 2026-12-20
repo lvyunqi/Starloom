@@ -40,7 +40,8 @@ it('can feed a second crate and reclaim its contents without loss',()=>{
   expect(box.upper![0].iron_ore).toBe(1);
   expect(transfer(s,box,'iron_ore',false)).toBe(1);
   remove(s,5,40);
-  expect(s.inv.coal).toBe(2400);
+  expect(s.inv.coal??0).toBe(0);
+  expect(s.drops).toMatchObject([{id:'coal',count:2400}]);
   expect(s.kits?.storage).toBe(2);
 });
 it('carries cargo up a ramp, across an occupied cell and back down',()=>{
@@ -65,7 +66,7 @@ it('keeps full-bag refunds atomic, including cargo in upper boxes',()=>{
   expect(cancelJob(s,0)).toBe(false);
   expect(remove(s,5,40).ok).toBe(false);
   expect(JSON.stringify(s)).toBe(before);
-  s.inv.coal=3800;
+  s.inv.coal=3900;
   expect(canRemove(s,[box])).toBe(true);
   expect(canRemove(s,[box,{type:'wind',x:9,y:40}])).toBe(false);
 });

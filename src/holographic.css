@@ -82,6 +82,17 @@
 #ui .bag-sheet h2 {flex:none}
 #ui .bag-sheet .recipe b em {color:#c1dceb;font-size:11px;white-space:nowrap}
 #ui .bag-sheet .recipe b .chain-time {color:#80f5d2}
+#ui .harvest-status {
+  position:absolute;bottom:23%;left:50%;transform:translateX(-50%);z-index:7;
+  padding:9px 16px 11px;pointer-events:auto;white-space:nowrap;color:#c9fbff;font-size:13px;
+  background:linear-gradient(90deg,#68ffff var(--progress),#1b475b var(--progress)) bottom/100% 2px no-repeat,#061a2cce;
+  border:1px solid #63d8f66b;border-radius:5px;letter-spacing:.04em
+}
+#ui .drop-actions,#ui .cargo-line {display:flex;align-items:center;justify-content:space-between;gap:4px;color:#a1eefd;font-size:12px;min-height:32px}
+#ui .drop-actions {position:sticky;top:0;z-index:3;background:#071d2ee6;padding:3px 4px}
+#ui .drop-actions button {font-size:12px;color:#ffe0ad;background:#372b2290;border:1px solid #ffd48c66;padding:6px 8px;border-radius:4px}
+#ui #modal .slot[aria-pressed=true] {border-color:#ffd28a;background:#a77e3a46}
+#ui .cargo-line {border-top:1px solid #a1eefd26}
 #ui .bag-sheet .bag-left,#ui .bag-recipes {
   overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;
   border:none;padding:6px 10px 12px;scrollbar-width:thin;min-height:0;

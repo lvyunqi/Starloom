@@ -1,11 +1,11 @@
 import { SPHERE_RADIUS as R } from '../geo/sphere';
 import { rotationHours, TAU } from './astronomy';
 import { ITEMS } from './data';
-import { bag, fits, BAG } from './inventory';
-import type { GameState, ItemId } from './types';
+import { isKit, take, stow, type CargoId } from './inventory';
+import type { GameState } from './types';
 
 export interface Orbit { epoch:number; lon:number; lat:number; offset:number }
-export type Parcel = Orbit & { id:ItemId };
+export type Parcel = Orbit & { id:CargoId;count?:number };
 export const MAX_PARCELS = 12;
 
 // Compressed home-world units. Keep seed-dependent synchronous orbit heights
@@ -46,19 +46,19 @@ export function validOrbit(value:unknown):value is Orbit {
 }
 export function validParcels(value:unknown):value is Parcel[] {
   return Array.isArray(value) && value.length<=MAX_PARCELS &&
-    value.every((p:Parcel)=>validOrbit(p) && typeof p.id==='string' && Object.hasOwn(ITEMS,p.id));
+    value.every((p:Parcel)=>validOrbit(p) && typeof p.id==='string' && (Object.hasOwn(ITEMS,p.id)||isKit(p.id)) &&
+      (p.count===undefined||Number.isSafeInteger(p.count)&&p.count>0&&p.count<=100));
 }
-export function releaseParcel(s:GameState, track:Orbit, id:ItemId) {
+export function releaseParcel(s:GameState, track:Orbit, id:CargoId,count=1) {
   const parcels=s.parcels??=[];
-  if(!Object.hasOwn(ITEMS,id) || !s.inv[id] || parcels.length>=MAX_PARCELS) return false;
+  if((!Object.hasOwn(ITEMS,id)&&!isKit(id)) || count>100 || parcels.length>=MAX_PARCELS || !take(s,id,count)) return false;
   const used = new Set(parcels.map(p=>p.offset));
   let offset=0;
   for(let i=0;i<MAX_PARCELS;i++){
     offset=(i%2===0?1:-1)*(18+Math.floor(i/2)*9);
     if(!used.has(offset))break;
   }
-  s.inv[id]!--;
-  parcels.push({...track,offset,id});
+  parcels.push({...track,offset,id,count});
   return true;
 }
 
@@ -69,8 +69,15 @@ export function parcelDistance(s:GameState, track:Orbit, parcel:Parcel) {
 }
 export function recoverParcel(s:GameState, track:Orbit, index:number) {
   const parcel=s.parcels?.[index];
-  if(!parcel || parcelDistance(s,track,parcel)>80 || !fits(bag(s),parcel.id,1,BAG))return false;
-  s.parcels!.splice(index,1);
-  s.inv[parcel.id]=(s.inv[parcel.id]??0)+1;
-  return true;
+  if(!parcel || parcelDistance(s,track,parcel)>80)return false;
+  return stowParcel(s,index)>0;
+}
+export function stowParcel(s:GameState,index:number) {
+  const parcel=s.parcels?.[index];
+  if(!parcel)return 0;
+  const count=parcel.count??1,n=stow(s,parcel.id,count);
+  if(!n)return 0;
+  if(n===count)s.parcels!.splice(index,1);
+  else parcel.count=count-n;
+  return n;
 }

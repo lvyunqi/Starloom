@@ -46,12 +46,13 @@ try{
   await tap('remove-building');
   const result=await page.evaluate(()=>{
     const {state:s}=window.__starloom;
-    return {box:s.tiles['21,70'],kits:s.kits,inv:s.inv,charge:s.charge};
+    return {box:s.tiles['21,70'],kits:s.kits,inv:s.inv,drops:s.drops,charge:s.charge};
   });
   assert.deepEqual(result.box.slots,{coal:32});
   assert.equal(result.box.capacity,24);
   assert.equal(result.kits.storage,1);
-  assert.deepEqual(result.inv,{iron_ore:13});
+  assert.deepEqual(result.inv,{});
+  assert.deepEqual(result.drops.map(d=>[d.id,d.count]),[['iron_ore',13]]);
   assert.ok(result.charge>20);
   await page.waitForFunction(()=>window.__starloom.stage.editing.group.children.length===0);
   await shot('lower');

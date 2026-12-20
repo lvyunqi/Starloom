@@ -104,6 +104,13 @@ function itemGlyphs(tiny: boolean): Record<ItemId, string> {
       path('#FFB36C', 'M9 13L18 10L21 19L12 22Z', '#994C2A'),
       detail(line('#FFDFAC', 'M11 15L16 13')),
     ),
+    wood: wrap(
+      path('#97562e','M3 17L18 5L26 7L29 15L13 28L5 26Z',ink),
+      path('#c28249','M3 17L18 5L26 7L11 19Z'),
+      line('#562f20','M15 22L27 12M9 15L20 7'),
+      path('#f7cd88','M3 17L11 18L14 26L7 28L3 24Z',ink),
+      detail(line('#a36438','M7 21L9 21L10 24L7 24Z')),
+    ),
     coal: wrap(
       path('#6E7A8F', 'M3 22L4 11L12 5L20 7L24 17L15 26L8 25Z'),
       path('#47536A', 'M3 22L4 11L12 15L15 26L8 25Z'),

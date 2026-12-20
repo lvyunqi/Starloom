@@ -171,8 +171,8 @@ export function isGenerator(tile:Tile):tile is GeneratorTile{
 }
 
 function generatorKW(state:GameState,tile:BufferTile,dt:number){
-  const rated=-BUILDINGS[tile.type].power;
-  if(dt===0)return tile.fire?rated:0;
+  const rated=(id:ItemId)=>-BUILDINGS[tile.type].power*(ITEMS[id].fuel?.powerFactor??1);
+  if(dt===0)return tile.fire?rated(tile.fire.id):0;
   if(!tile.fire){
     const id=(Object.keys(tile.inbuf) as ItemId[]).find(item=>ITEMS[item]?.fuel?.plant===tile.type&&(tile.inbuf[item]??0)>0);
     if(id){
@@ -188,7 +188,7 @@ function generatorKW(state:GameState,tile:BufferTile,dt:number){
     const moved=Math.min(tile.inbuf[id]!,MACHINE_OUT_CAP-queued);
     tile.inbuf[id]!-=moved;tile.outbuf[id]=(tile.outbuf[id]??0)+moved;queued+=moved;
   }
-  const output=dt>0?Math.min(rated,tile.fire.mj*1000/dt):rated;
+  const output=Math.min(rated(tile.fire.id),tile.fire.mj*1000/dt);
   if(dt>0){
     tile.fire.mj=Math.max(0,tile.fire.mj-output*dt/1000);
     if(tile.fire.mj<=1e-9)delete tile.fire;

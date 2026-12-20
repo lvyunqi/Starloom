@@ -21,13 +21,15 @@ import {
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary, WorldSettings } from './index-reexports';
 import { BAG,BOX,STACK,bag,bins,equipment,isKit,used,kitSeconds } from './game/inventory';
 import type {Kit,Inventory} from './game/types';
-const glyph=(id:string)=>id==='sorter'?'<svg class="ico" viewBox="0 0 32 32"><path fill="#68ddc5" d="M3 24h7v4H3zm19-20h7v4h-7zM5 20l17-13 4 5L9 25z"/><circle cx="16" cy="16" r="5" fill="#ffbe63" stroke="#172b39" stroke-width="2"/></svg>':isKit(id)?buildingIcon(id as BuildingId):itemIcon(id as ItemId);
-function slots(inv:Record<string,number|undefined>,capacity:number,action='',suffix='') {
+import {glyph} from './cargoIcon';
+import {cargoCounts} from './game/drops';
+function slots(inv:Record<string,number|undefined>,capacity:number,action='',selected='') {
   const cells:string[]=[];
   for(const [id,n] of Object.entries(inv)) for(let left=n??0;left>0 && cells.length<256;left-=STACK) {
     const name=isKit(id)?equipment[id].name:ITEMS[id as ItemId]?.name;
     if(!name) continue;
-    const attr=action==='orbit-drop' && !isKit(id)?'data-action="orbit-drop" data-id="'+id+'"':action && !isKit(id)?'data-stack="'+id+suffix+':'+((n??0)-left)+'"':'disabled';
+    const key=id+':'+((n??0)-left);
+    const attr=action?'data-action="pick-stack" data-id="'+key+'" aria-pressed="'+(key===selected)+'"':'disabled';
     cells.push('<button class="slot" title="'+name+'" '+attr+'>'+glyph(id)+'<b>'+Math.min(STACK,left)+'</b></button>');
   }
   return '<div class="slots">'+cells.join('')+'<span class="slot"></span>'.repeat(Math.max(0,capacity-cells.length))+'</div>';
@@ -155,6 +157,10 @@ export class UI {
         this.music.setVolume(this.music.volume || 55, !this.music.silent);
         this.music.save();
         this.updateMusic();
+      }
+      else if(action==='pick-stack'){
+        this.dropKey=this.dropKey===el.dataset.id?'':el.dataset.id!;
+        this.patchBag(this.lastState!);
       }
       else if (action === 'panel') { this.openPanel(el.dataset.panel as Panel); }
       else if(action==='pick-chamber'||action==='cancel-chamber'){
@@ -460,7 +466,9 @@ export class UI {
     this.toastTimer = window.setTimeout(() => { this.toastEl.className = ''; }, 2400);
   }
 
+  private dropKey='';
   openPanel(p: Panel) {
+    this.dropKey='';
     this.modal.classList.toggle('atlas-mode',p==='atlas');
     this.panel = p;
     this.modal.classList.toggle('hidden', !p);
@@ -912,9 +920,12 @@ export class UI {
     const row = (name: string, made: number, used: number, stored: number) =>
       '<div class="rate"><span>' + name + '</span><span style="--pct:' + made / max * 100 + '%">' + fmt(made) +
       '</span><span style="--pct:' + used / max * 100 + '%">' + fmt(used) + '</span><span>' + fmt(stored) + '</span></div>';
+    const {moving,loose}=cargoCounts(state);
+    const stock=[...new Set([...Object.keys(moving),...Object.keys(loose)])] as (ItemId|Kit)[];
+    const ledger=stock.map(id=>'<div class="cargo-line"><span>'+(isKit(id)?equipment[id].name:ITEMS[id].name)+'</span><span>输送中 '+(moving[id]??0)+'</span><span>散落 / 在轨 '+(loose[id]??0)+'</span></div>').join('');
     const html = '<p>工厂 · 件 / 分　' + (seconds < 60 ? '采样 ' + Math.floor(seconds) + ' 秒，按分钟估算' : '最近 60 秒') + '</p>' +
       '<div class="rate heading"><span>物品</span><span>产出</span><span>消耗</span><span>入库</span></div>' +
-      (rows.map(r => row(tinyItemIcon(r.id) + esc(ITEMS[r.id].name), r.made, r.used, r.stored)).join('') || '<p>暂无生产记录</p>');
+      (rows.map(r => row(tinyItemIcon(r.id) + esc(ITEMS[r.id].name), r.made, r.used, r.stored)).join('') || '<p>暂无生产记录</p>')+ledger;
     if (rates.dataset.sig !== html) { rates.dataset.sig = html; rates.innerHTML = html; }
     const groups = new Map<string, { label: string; hint: string; t: Tile; count: number }>();
     const grid=powerReport(state),ps=grid.total;
@@ -970,12 +981,18 @@ export class UI {
     const orbit=this.info?.flight?.orbit;
     const entries=orbit?(s.parcels??[]).map((p,i)=>{
       const d=Math.ceil(parcelDistance(s,orbit,p));
-      return '<button class="slot" data-action="orbit-pick" data-id="'+i+'" '+(d>80?'disabled':'')+' title="'+ITEMS[p.id].name+'">'+glyph(p.id)+'<b>'+d+'m</b></button>';
+      return '<button class="slot" data-action="orbit-pick" data-id="'+i+'" '+(d>80?'disabled':'')+' title="'+(isKit(p.id)?equipment[p.id].name:ITEMS[p.id].name)+'">'+glyph(p.id)+'<b>'+(p.count??1)+' · '+d+'m</b></button>';
     }).join(''):'';
-    const sig=JSON.stringify([all,!!orbit,entries]);
+    const [key,offset]=this.dropKey.split(':'),id=key as ItemId|Kit;
+    const n=Math.min(STACK,(all[id]??0)-Number(offset));
+    if(!(n>0))this.dropKey='';
+    const sig=JSON.stringify([all,!!orbit,entries,this.dropKey]);
     if(left.dataset.sig!==sig) {
       left.dataset.sig=sig;
-      left.innerHTML='<div class="bag-craft-head">储存格　'+used(all)+' / '+BAG+(orbit?' · 点选投放 1 件':'')+'</div>'+slots(all,BAG,orbit?'orbit-drop':'');
+      const drop=(amount:number)=>'<button data-action="discard" data-id="'+id+'" data-value="'+amount+'">'+(orbit?'投放':'丢出')+' ×'+amount+'</button>';
+      const actions=n>0?'<span>'+(isKit(id)?equipment[id].name:ITEMS[id].name)+'</span>'+drop(1)+(n>1?drop(n):''):
+        '<span>储存格　'+used(all)+' / '+BAG+'</span><small>点选物品 · '+(orbit?'轨道投放':'丢出')+'</small>';
+      left.innerHTML='<div class="drop-actions">'+actions+'</div>'+slots(all,BAG,'discard',this.dropKey);
       if(orbit)left.insertAdjacentHTML('afterbegin','<div class="bag-craft-head">同步轨道 · 回收范围 80 m</div><div class="slots">'+entries+'</div>');
     }
     patchQueue(this.modal,jobs,glyph);
@@ -1063,6 +1080,7 @@ export class UI {
       '<p><b>移动与视角</b><br>移动　左摇杆 / WASD / 方向键<br>旋转　拖动地表　　缩放　双指捏合 / 滚轮</p>' +
       '<p><b>飞行</b><br>起降　空格　　升降　R / C　　加速　Shift<br>到达同步轨道高度后自动环绕，可从背包投放与回收<br>重力范围内松开升降会下坠；持续加速至逃逸速度自动脱离<br>速率芯　V　　脱离引力区后可用，再按暂停</p>' +
       '<p><b>建造</b><br>拖动预览 → 旋转 → 确认<br>连续铺带　按住拖动　　坡道　升高 / 降低</p>' +
+      '<p><b>野外采集</b><br>着陆后轻点附近的矿石或树冠，移动或再次点按停止。背包已满时，物资留在地面。<br>在背包点选一格，可丢出单件或整组。靠近至 16 米内自动拾取。</p>' +
       '<p><b>首条产线</b><br>轻点建筑查看详情，长按选中后可拖动或回收。<br>风机供电 · 采矿机扇区覆盖铁矿<br>矿机 → 传送带 → 分拣器 → 熔炉（铁锭）<br>铁锭 + 铜锭 → 装配机（电路板）</p>' +
       '<p><b>背包与仓储</b><br>背包 F · 40 格　　储存箱 24 格 / 层<br>整组转移　拖放　　拆分　长按物品 → 调整数目</p>' +
       '<p><b>运输</b><br>行星内　运输机　　行星间　货运火箭<br>跨星系　星际物流塔 + 曲率芯</p>' +

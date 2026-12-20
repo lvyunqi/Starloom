@@ -1,5 +1,7 @@
 import { MAX_BELT_LEVEL } from '../game/layout';
 import {ATMOSPHERE_HEIGHT,BURST_FACTOR,type Velocity} from '../game/flight';
+import {validDrops} from '../game/drops';
+import {validFelled} from '../game/forest';
 import { validOrbit, validParcels, type Orbit } from '../game/orbit';
 import {flightTier,FLIGHT_TIERS} from '../game/data';
 import {validFreight} from './freight';
@@ -179,6 +181,8 @@ export function validateEnvelope(raw: unknown): ValidationResult {
   if (!Array.isArray(g.done)) return { ok: false, reason: '科技完成列表无效' };
   if(g.chambers!==undefined&&(!Array.isArray(g.chambers)||g.chambers.length!==6||g.chambers.some(slot=>slot!==null&&(!isObj(slot)||typeof slot.id!=='string'||!ITEMS[slot.id as keyof typeof ITEMS]?.fuel||typeof slot.count!=='number'||!Number.isSafeInteger(slot.count)||slot.count<1||slot.count>99))))return {ok:false,reason:'机甲燃料舱数据无效'};
   if(g.core!==undefined&&(!isObj(g.core)||typeof g.core.id!=='string'||!ITEMS[g.core.id as keyof typeof ITEMS]?.fuel||typeof g.core.mj!=='number'||g.core.mj<=0||g.core.mj>ITEMS[g.core.id as keyof typeof ITEMS].fuel!.mj))return {ok:false,reason:'机甲燃烧核心数据无效'};
+  if(g.drops!==undefined&&!validDrops(g.drops))return {ok:false,reason:'掉落物无效'};
+  if(g.felled!==undefined&&!validFelled(g.felled))return {ok:false,reason:'林地记录无效'};
   if(g.parcels!==undefined&&!validParcels(g.parcels))return {ok:false,reason:'在轨物品无效'};
   if(g.boostLeft!==undefined&&(typeof g.boostLeft!=='number'||!Number.isFinite(g.boostLeft)||g.boostLeft<0||g.boostLeft>15))return {ok:false,reason:'速率芯余量无效'};
   if(g.burstCell!==undefined&&(typeof g.burstCell!=='string'||!Object.hasOwn(ITEMS,g.burstCell)||!ITEMS[g.burstCell as keyof typeof ITEMS].boost))return {ok:false,reason:'机甲速率物品无效'};

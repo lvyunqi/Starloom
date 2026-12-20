@@ -5,6 +5,9 @@ import {CargoView} from './cargo';
 import {InstanceWindow,SurfaceView,VisibleRanges,upload} from './visibility';
 import {FleetView} from './fleet';
 import {pitch,snapColumn} from '../game/rings';
+import {footprint} from '../game/forest';
+import {HarvestBeam} from './harvestBeam';
+import type {Target} from '../game/harvest';
 import {biosphere} from './biome';
 import {textureUrl} from '../platform/resources';
 import type {GeneratedMap} from '../game/types';
@@ -208,6 +211,18 @@ export class Stage {
   private botSmooth = new THREE.Vector3();
   private botForward = new THREE.Vector3(0, 0, -1);
   private botHeading = 0;
+  get heading(){return this.botHeading;}
+  harvesting?:Target;
+  private beam=new HarvestBeam();
+  private treeRevision=-1;
+  private cleared=new Set<string>();
+  pickTree(px:number,py:number) {
+    const ray=new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(px/this.width*2-1,1-py/this.height*2),this.camera);
+    const ground=ray.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(),SPHERE_RADIUS),new THREE.Vector3());
+    if(ground)ray.far=ground.distanceTo(ray.ray.origin);
+    return this.biome?.pickTree(ray);
+  }
   private gait = new Gait();
   private flightPose = 0;
   private flightTilt = 0;
@@ -509,6 +524,7 @@ export class Stage {
   private deposits?:GeneratedMap;
   buildTerrain(map:GeneratedMap,mode:EcologyMode) {
     this.deposits=map;
+    this.treeRevision=-1;
     this.biome?.dispose();
     const {res}=map;
     if (this.terrainMesh) { this.scene.remove(this.terrainMesh); this.terrainMesh.geometry.dispose(); }
@@ -649,6 +665,14 @@ export class Stage {
       this.oreRevision=-1;
       this.markers.rebuild(state);
     }
+    if(rebuild||this.treeRevision!==(state._treeRevision??0)){
+      this.treeRevision=state._treeRevision??0;
+      if(rebuild){
+        this.cleared=new Set();
+        for(const t of Object.values(state.tiles) as Tile[])footprint(t,(x,y)=>this.cleared.add(x+','+y));
+      }
+      this.biome?.clearSites(this.cleared,state.felled);
+    }
     if(!rebuild) return;
     this.factoryTiles=state.tiles;
     this.displayGrid=undefined;
@@ -679,12 +703,6 @@ export class Stage {
     this.windTiles = [];
     const groups: Record<string, { x: number; y: number; alt?:number; storey?:number }[]> = {};
     this.covered = new Set(Object.keys(state.tiles));
-    const cleared=new Set(this.covered);
-    for(const t of Object.values(state.tiles) as Tile[]) {
-      const r=radius(t.type);
-      for(let i=-r;i<=r;i++) for(let j=-r;j<=r;j++) cleared.add(((t.x+i*(t.pitch??1)+MAP_W)%MAP_W)+','+(t.y+j));
-    }
-    this.biome?.clearSites(cleared);
     const belts: BeltTile[] = [];
     this.lanes = belts;
     for (const k in state.tiles) {
@@ -916,6 +934,16 @@ export class Stage {
         box.scale.setScalar(2.4);
         box.updateMatrix();
         this.cargo.put(parcel.id,box.matrix);
+      }
+      for(const d of (state as WalkMap).drops??[]){
+        const box=this.itemDummy;
+        box.position.set(...tilePoint(d.x,d.y,d.alt+1.65));
+        if(!this.view.sees(box.position,6))continue;
+        box.quaternion.set(...tileQuat(d.x,d.y));
+        box.rotateY(d.alt?this.time*1.9:.55);
+        box.scale.setScalar(1.32);
+        box.updateMatrix();
+        this.cargo.put(d.id,box.matrix,true);
       }
       const pointOnBelt=(t:BeltTile,run:ReturnType<typeof beltRun>,distance:number,entry?:Direction)=>{
         const p=this.starts.has(t)?Math.max(.5,distance):this.stops.has(t)?Math.min(.5,distance):distance;
@@ -1377,6 +1405,11 @@ export class Stage {
     sm.setLength(SPHERE_RADIUS + 0.32 + this.botAlt);
     this.botGroup.position.copy(sm);
     const fr = this.frameAt(sm);
+    const t=this.harvesting,end=t?V(tilePoint(t.x,t.y,t.height)):undefined;
+    if(end){
+      this.botHeadingTarget=Math.atan2(end.dot(fr.east),end.dot(fr.north));
+      this.botHeading+=angleDiff(this.botHeadingTarget,this.botHeading)*(1-Math.exp(-15*dt));
+    }
     const m = new THREE.Matrix4().makeBasis(fr.east, fr.up, fr.north);
     const q = new THREE.Quaternion().setFromRotationMatrix(m);
     q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.botHeading));
@@ -1394,8 +1427,10 @@ export class Stage {
     this.flightTilt=lerp(this.flightTilt,pitch*airbornePose,response);
     this.flightBank=lerp(this.flightBank,-clamp(turn*1.8,-.65,.65)*forward*airbornePose,response);
     this.jetIntensity=lerp(this.jetIntensity,this.thrust,1-Math.exp(-10*dt));
+    model.armR.rotation.y=0;
     poseRobot(model,this.gait,this.time,
       this.flightPose,this.flightTilt,this.flightBank,this.flightClimb,this.jetIntensity);
+    this.beam.update(this.scene,model,end,dt,this.time);
     // the ground ring marks the tile under the robot; it fades/shrinks as the robot climbs
     const ringMesh = this.botGroundRing;
     if (ringMesh) {

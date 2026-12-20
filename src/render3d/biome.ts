@@ -2,7 +2,7 @@ import * as T from 'three';
 import {upload,type SurfaceView} from './visibility';
 import { MAP_H, MAP_W } from '../game/data';
 import { type EcologyMode } from '../game/galaxy';
-import { randomAt } from '../game/deposits';
+import {forest,plants,type Plant} from '../game/forest';
 import type { GeneratedMap } from '../game/types';
 import { SPHERE_RADIUS as R, tileDir, tileQuat } from '../geo/sphere';
 import {treeShape,canopyMaterial} from './homeTrees';
@@ -97,42 +97,34 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
     `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(.24,roughnessFactor,smoothstep(-.01,.0,land));');
   };
   const group=new T.Group();
-  const rng=(i:number)=>randomAt(seed+17,i);
   const plantMat=canopyMaterial(time);
   const shadeMat=new T.MeshBasicMaterial({transparent:true,opacity:.35,color:0x031317,depthWrite:false});
   const dummy=new T.Object3D();
-  const sets:{mesh:T.InstancedMesh;shadow:T.InstancedMesh;points:{x:number;y:number;m:T.Matrix4}[];active:{x:number;y:number;m:T.Matrix4}[]}[]=[];
+  type Instance=Plant & {m:T.Matrix4};
+  const sets:{mesh:T.InstancedMesh;shadow:T.InstancedMesh;points:Instance[];active:Instance[];visible:Instance[]}[]=[];
   for(let type=0;type<3;type++){
-    const points:{x:number;y:number;m:T.Matrix4}[]=[];
-    const count=type===2?7400:mode==='abundant'?3800:mode==='frontier'?1150:2250;
-    for(let i=0;i<count;i++) {
-      const k=100000*type+i*6;
-      const local=i< (type===2?2600:240);
-      const x=local?24+40*(rng(k)-.5):rng(k)*MAP_W;
-      const y=local?67+36*(rng(k+1)-.5):20+rng(k+1)*120;
-      const h=altitude(x,y);
-      if(h<.032||map.res[Math.round(y)*MAP_W+snapColumn(x,Math.round(y),map.rings)]||Math.hypot(x-24,y-68)<3.7) continue;
-      if(type!==2 && rng(k+3)>(.43+.36*Math.sin(x*1.1+y*.75)+.25*Math.sin(y*.7))) continue;
-      const scale=(type===2?.4:.57)+rng(k+2)*.73;
+    const points:Instance[]=[];
+    for(const p of type===2?plants(map,type):forest(map).trees[type]){
+      const {x,y,scale}=p;
       dummy.position.set(...tileDir(MAP_W-1-x,y)).multiplyScalar(R+.17);
       dummy.quaternion.set(...tileQuat(MAP_W-1-x,y));
-      dummy.rotateY(rng(k+4)*tau);
+      dummy.rotateY(p.spin);
       dummy.scale.setScalar(scale);
       dummy.updateMatrix();
-      points.push({x,y,m:dummy.matrix.clone()});
+      points.push({...p,m:dummy.matrix.clone()});
     }
     const shape=type===2?meadow():treeShape(type===0,seed);
     const mesh=new T.InstancedMesh(shape,type===2?new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:1}):plantMat,points.length);
     const shadow=new T.InstancedMesh(new T.CircleGeometry(type===2?.7:2.4,10).rotateX(-Math.PI/2).translate(0,.09,0),shadeMat,points.length);
     group.add(mesh,shadow);
-    sets.push({mesh,shadow,points,active:points.slice()});
+    sets.push({mesh,shadow,points,active:points.slice(),visible:[]});
   }
-  function clearSites(covered:Set<string>) {
+  function clearSites(covered:Set<string>,felled?:Record<number,true>) {
     for(const set of sets) {
       // Keep the complete procedural list separate from the active instance
       // list. Camera culling can now be recomputed without regenerating any
       // vegetation or disturbing the deterministic seed layout.
-      set.active=set.points.filter(({x,y})=>!covered.has(snapColumn(x,Math.round(y),map.rings)+','+Math.round(y)));
+      set.active=set.points.filter(({x,y,k})=>!felled?.[k]&&!covered.has(snapColumn(x,Math.round(y),map.rings)+','+Math.round(y)));
       set.mesh.frustumCulled=set.shadow.frustumCulled=false;
     }
     revision=-1;
@@ -145,15 +137,23 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
     for(const set of sets) {
       const radius=set===sets[2]?3:20;
       let n=0;
-      for(const {m} of set.active) {
+      for(const p of set.active) {
+        const {m}=p;
         if(!view.sees(centre.setFromMatrixPosition(m),radius)) continue;
+        set.visible[n]=p;
         set.mesh.setMatrixAt(n,m);
         set.shadow.setMatrixAt(n++,m);
       }
       set.mesh.count=set.shadow.count=n;
+      set.visible.length=n;
+      set.mesh.boundingSphere=null;
       upload(set.mesh.instanceMatrix,n);
       upload(set.shadow.instanceMatrix,n);
     }
+  }
+  function pickTree(ray:T.Raycaster){
+    const hit=ray.intersectObjects([sets[0].mesh,sets[1].mesh],false)[0];
+    if(hit?.instanceId!==undefined)return sets[hit.object===sets[0].mesh?0:1].visible[hit.instanceId];
   }
   function dispose(){
     group.removeFromParent();
@@ -161,5 +161,5 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
       m.dispose();m.geometry.dispose();(m.material as T.Material).dispose();
     }
   }
-  return {group,geo,mat,clearSites,updateVisibility,dispose,time};
+  return {group,geo,mat,pickTree,clearSites,updateVisibility,dispose,time};
 }

@@ -26,7 +26,7 @@ const names=(x:Inventory)=>Object.entries(x).map(([id,n])=>ITEMS[id as ItemId].n
 const tech=(id:TechId)=>TECHS.find(t=>t.id===id)!.name;
 const rank=['','I','II','III'];
 const ids=Object.keys(RECIPES) as RecipeId[];
-const sources:Partial<Record<ItemId,string>>={iron_ore:'固矿',copper_ore:'固矿',coal:'固矿',stone:'固矿',titanium_ore:'固矿',water:'岸边无限抽取',oil:'有限油井',lodestone:'射电脉冲星系岩星',prism_ore:'蓝巨星系热岩星'};
+const sources:Partial<Record<ItemId,string>>={iron_ore:'固矿',copper_ore:'固矿',wood:'机甲伐木',coal:'固矿',stone:'固矿',titanium_ore:'固矿',water:'岸边无限抽取',oil:'有限油井',lodestone:'射电脉冲星系岩星',prism_ore:'蓝巨星系热岩星'};
 const base=requirements(shell),all=campaign(),g=generateGalaxy();
 const order={rocket:goal.rockets,panel:goal.panels};
 const sets=tiers.map(t=>planLine(order,40,t));

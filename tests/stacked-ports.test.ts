@@ -31,14 +31,15 @@ it('refunds only the chosen floor, its sorter and in-flight cargo atomically',()
   expect(installSorter(s,'20,60','22,60',1,2,port).ok).toBe(true);
   box.slots.coal=15;box.upper![0].iron_ore=100;
   s.sorters![1].cargo={id:'iron_ore',progress:.4};
-  s.inv={coal:3600}; // Two kit stacks, one box, one ore stack, no room for the extra ore.
+  s.inv={coal:3700}; // No room for the sorter cargo after the kit refund.
   const before=JSON.stringify(s);
   expect(removeStorageLayer(s,box,1).ok).toBe(false);
   expect(JSON.stringify(s)).toBe(before);
   s.inv={};
   expect(removeStorageLayer(s,box,0).ok).toBe(false);
   expect(removeStorageLayer(s,box,1).ok).toBe(true);
-  expect(s.inv).toEqual({iron_ore:101});
+  expect(s.inv).toEqual({iron_ore:1});
+  expect(s.drops).toMatchObject([{id:'iron_ore',count:100,alt:13.3}]);
   expect(s.kits).toMatchObject({storage:1,sorter:3});
   expect(box).toMatchObject({slots:{coal:15},capacity:24,stacked:0,upper:[]});
   expect(s.sorters).toHaveLength(1);
@@ -109,7 +110,8 @@ it('retains parallel sorter lanes and cargo across saves, moving and recycling',
   expect(deck.items[0]?.id).toBe('iron_ore');
   const prior=restored.inv.iron_ore??0;
   expect(removeSelection(restored,[deck]).ok).toBe(true);
-  expect(restored.inv.iron_ore).toBe(prior+1);
+  expect(restored.inv.iron_ore??0).toBe(prior);
+  expect(restored.drops).toMatchObject([{id:'iron_ore',count:1}]);
   expect(restored.sorters).toHaveLength(1);
   expect(restored.kits?.sorter).toBe(3);
   expect(relocate(restored,[restored.tiles['20,60'],restored.tiles['22,60']],0,3,true)).toBe('');

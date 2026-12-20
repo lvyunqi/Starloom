@@ -1,14 +1,15 @@
 import * as T from 'three';
 import {upload,type SurfaceView} from './visibility';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import {itemIcon} from '../iconKit';
+import {glyph} from '../cargoIcon';
+import {equipment,isKit,type CargoId} from '../game/inventory';
 import {ITEMS,MAP_W,RECIPES} from '../game/data';
 import {tilePoint} from '../geo/sphere';
 import type {ItemId,Tile} from '../game/types';
 import {parcelSize} from './planning';
 
 const raw=new Set<ItemId>(['iron_ore','copper_ore','stone','coal','titanium_ore','lodestone','prism_ore']);
-const ids=Object.keys(ITEMS) as ItemId[];
+const ids=[...Object.keys(ITEMS),...Object.keys(equipment)] as CargoId[];
 const columns=Math.ceil(Math.sqrt(ids.length));
 const cells=new Map(ids.map((id,i)=>[id,i]));
 const capacity=800;
@@ -27,7 +28,7 @@ function artwork() {
     ctx.beginPath();ctx.arc(x+48,y+48,44,0,Math.PI*2);ctx.fill();ctx.stroke();
     const img=new Image();
     img.onload=()=>{ctx.drawImage(img,x+8,y+8,80,80);atlas.needsUpdate=true;};
-    img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(itemIcon(id).replace('<svg ','<svg width="96" height="96" '));
+    img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(glyph(id).replace('<svg ','<svg width="96" height="96" '));
   });
   return atlas;
 }
@@ -44,7 +45,7 @@ function badgeBatch(atlas:T.Texture,top:boolean) {
   };
   const mesh=new T.InstancedMesh(geo,mat,capacity);
   mesh.frustumCulled=false;mesh.count=0;mesh.renderOrder=3;
-  return {mesh,put(id:ItemId,m:T.Matrix4) {
+  return {mesh,put(id:CargoId,m:T.Matrix4) {
     const k=cells.get(id);
     if(k===undefined||mesh.count>=capacity) return;
     cell.setXY(mesh.count,k%columns,columns-1-Math.floor(k/columns));
@@ -100,12 +101,12 @@ export class CargoView {
     batch.flush();
   }
   clear(){this.rocks.count=this.packages.count=this.labels.mesh.count=0;}
-  put(id:ItemId,m:T.Matrix4) {
-    const batch=raw.has(id)?this.rocks:this.packages;
+  put(id:CargoId,m:T.Matrix4,loose=false) {
+    const batch=!loose&&!isKit(id)&&raw.has(id)?this.rocks:this.packages;
     if(batch.count>=capacity) return;
     if(batch===this.packages) this.labels.put(id,m);
     batch.setMatrixAt(batch.count,m);
-    batch.setColorAt(batch.count++,this.color.set(ITEMS[id].color));
+    batch.setColorAt(batch.count++,this.color.set(isKit(id)?'#61bfd1':ITEMS[id].color));
   }
   flush() {
     this.labels.flush();

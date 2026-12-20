@@ -1,4 +1,7 @@
 import {powerReport,isGenerator,type GridReport} from './powerGrid';
+import {clearTrees} from './harvest';
+import {validFelled} from './forest';
+import {spillBin,spillBelt,fall,validDrops} from './drops';
 import { validParcels } from './orbit';
 import { validJobs } from './craftPlan';
 // Deterministic simulation logic. This module has no browser or rendering dependencies.
@@ -315,6 +318,7 @@ export function place(state: GameState, type: BuildingId, x: number, y: number, 
   if(options.wide) tile.wide=true;
   if(tile.type!=='belt') tile.facing=options.dir ?? 1;
   state.tiles[key(x, y)] = tile;
+  if(state.gridWidth)clearTrees(state,getMap(state),tile);
   state.stats.placed += 1;
   if (BUILDINGS[type].power > 0 && powerReport(state).byTile.get(tile)!.eff < 1) state.events.push({ kind: 'power' });
   return { ok: true, tile };
@@ -327,11 +331,6 @@ function refundItems(state: GameState, items: Inventory): void {
   }
 }
 
-function beltReturns(belts:BeltTile[]) {
-  const load:Record<string,number>={belt:belts.length};
-  for(const b of belts) for(const it of b.items) load[it.id]=(load[it.id]??0)+1;
-  return load;
-}
 export function canRemove(s:GameState,tiles:Tile[]) {
   if(tiles.some(t=>isTower(t)&&busy(s,key(t.x,t.y))))return false;
   if(!s.kits) return true;
@@ -343,9 +342,7 @@ export function canRemove(s:GameState,tiles:Tile[]) {
   }
   for(const f of arms) if(f.cargo) add({[f.cargo.id]:1});
   for(const t of tiles) {
-    if(t.type==='belt') {add(beltReturns([t]));continue;}
     load[t.type]=(load[t.type]??0)+(t.type==='storage'?bins(t).length:1);
-    if(t.type==='storage') bins(t).forEach(add);
     if(isTower(t))add(towerStock(t));
     if(t.type==='tank')add(t.stock);
     if('inbuf' in t) {add(t.inbuf);add(t.outbuf);if('recipe' in t&&t.recipe==='discharge'&&t.progress>0)add({battery_pack:1});}
@@ -373,7 +370,7 @@ export function removeStorageLayer(s:GameState,box:StorageTile,index:number):Rem
 
   const arms=(s.sorters??[]).filter(f=>
     (f.from===site&&(f.fromStorey??0)===index)||(f.to===site&&(f.toStorey??0)===index));
-  const refund={...layers[index]};
+  const refund:Inventory={};
   if(!s.kits)for(const [item,n] of Object.entries(BUILDINGS.storage.cost))
     refund[item as ItemId]=(refund[item as ItemId]??0)+n;
   const cargo=arms.flatMap(f=>f.cargo?[{[f.cargo.id]:1}]:[]);
@@ -383,6 +380,7 @@ export function removeStorageLayer(s:GameState,box:StorageTile,index:number):Rem
   for(const arm of arms)detachSorter(s,s.sorters!.indexOf(arm));
   if(s.kits)s.kits.storage=(s.kits.storage??0)+1;
   refundItems(s,refund);
+  spillBin(s,box,layers[index],index);
   layers.splice(index,1);
   [box.slots,...box.upper]=layers;
   box.stacked=layers.length-1;
@@ -410,13 +408,13 @@ export function removeSelection(state:GameState,tiles:Tile[]):RemovalResult {
   if(state.kits) state.kits[tile.type]=(state.kits[tile.type]??0)+(tile.type==='storage'?bins(tile).length:1);
   else for (const item of Object.keys(BUILDINGS[tile.type].cost) as ItemId[]) add(item, BUILDINGS[tile.type].cost[item] ?? 0);
   if (tile.type === 'belt') {
-    for (const item of tile.items) add(item.id, 1);
+    spillBelt(state,tile);
   } else if(isTower(tile))refundItems(state,towerStock(tile));
   else if(tile.type==='tank'){
     refundItems(state,tile.stock);refundItems(state,tile.inbuf);refundItems(state,tile.outbuf);
   }
   else if(tile.type==='storage') {
-    for(const bin of bins(tile)) refundItems(state,bin);
+    bins(tile).forEach((bin,i)=>spillBin(state,tile,bin,i));
   } else if ('inbuf' in tile) {
     if('recipe' in tile&&tile.recipe==='discharge'&&tile.progress>0)add('battery_pack',1);
     for (const item of Object.keys(tile.inbuf) as ItemId[]) add(item, tile.inbuf[item] ?? 0);
@@ -516,9 +514,9 @@ export function changeBridge(s: GameState, t: BeltTile, action: 'add' | 'reverse
   } else if (action === 'reverse' && t.bridge) {
     t.bridge.dir = (t.bridge.dir + 2) % 4 as Direction;
   } else if (action === 'remove' && t.bridge) {
-    if(!canReturn(s,beltReturns([t.bridge]))) return {ok:false,reason:'背包空间不足'};
+    if(!canReturn(s,{belt:1})) return {ok:false,reason:'背包空间不足'};
     if(s.kits) s.kits.belt=(s.kits.belt??0)+1; else refundItems(s,cost);
-    for (const it of t.bridge.items) addItem(s,it.id);
+    spillBelt(s,t.bridge);
     delete t.bridge;
   } else return {ok:false};
   invalidateLinks(s);
@@ -880,6 +878,7 @@ export function tick(state: GameState, dt: number): void {
   if (!(dt > 0) || !Number.isFinite(dt)) return;
   startWindow(state);
   state.time += dt;
+  fall(state,dt);
   work(state,dt);
 
   advanceRockets(state,dt);
@@ -1035,6 +1034,8 @@ export function loadFromJSON(text: string): LoadResult {
     ?{id:raw.core.id as ItemId,mj:Math.min(ITEMS[raw.core.id as ItemId].fuel!.mj,raw.core.mj)}:undefined;
   state.burstCell=typeof raw.burstCell==='string'&&ITEMS[raw.burstCell as ItemId]?.boost?raw.burstCell as ItemId:undefined;
   state.burstCount=typeof raw.burstCount==='number'?Math.max(0,Math.min(50,Math.floor(raw.burstCount))):0;
+  state.drops=validDrops(raw.drops)?raw.drops:[];
+  state.felled=validFelled(raw.felled)?raw.felled:{};
   state.parcels=validParcels(raw.parcels)?raw.parcels:[];
   state.boostLeft=typeof raw.boostLeft==='number'?Math.min(15,Math.max(0,raw.boostLeft)):0;
   if (typeof raw.seed !== 'number' || !raw.seed) state.seed = 20261216;
