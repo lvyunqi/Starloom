@@ -30,7 +30,7 @@ import './holographic.css';
 import {createUpdater,prepareResources} from './platform/updates';
 import {removeSelection,removeStorageLayer,upgradeIndustry} from './game/sim';
 import {beltSegment,paths} from './game/logistics';
-import type {Dock,StorageTile} from './game/types';
+import type {Dock,StorageTile,Sorter} from './game/types';
 import { workshop,enqueue,cancelLatest,transfer } from './game/inventory';
 import { relocate } from './game/relocate';
 import { beltLanding, beltOrigin, beltOwner, snap, owner, offset, socket, socketAt, portPad, STORAGE_SLOTS, storageBeltCell, wrap, span, radius, expandWorld, LAT_SHIFT, portName, storageLevel, STOREY_HEIGHT, BELT_HEIGHT, hasDockLevel, MAX_BELT_LEVEL } from './game/layout';
@@ -87,7 +87,7 @@ async function boot() {
   let beltDir = 1;                       // 0=north(up) 1=east(right) 2=south 3=west, same order as DIRS
   let selected:UIInfo["selected"] = null;
   function inspected():Tile|undefined {
-    if(!selected) return;
+    if(!selected||selected.sorter) return;
     const tile=state.tiles[coord(selected)];
     return tile?.type==='belt'?paths(tile)[selected.layer??0]:tile;
   }
@@ -221,7 +221,9 @@ async function boot() {
     };
   }
   let strokeDirty=false;
-  function refreshUI() { strokeDirty=false; ui.updateState(state, currentInfo());
+  function refreshUI() {
+    if(selected?.sorter&&!state.sorters?.includes(selected.sorter))selected=null;
+    strokeDirty=false; ui.updateState(state, currentInfo());
     mineralHUD.update(state,stage,stage.botAlt>ATMOSPHERE_HEIGHT||ui.startVisible||!!ui.panel||!!selected?.details||stage.mode!=='planet'||!!buildMode||sorting||demolition.active);
   }
   function hasCell() { return (state.boostLeft??0)>0 || !!(state.burstCell && state.burstCount); }
@@ -230,7 +232,7 @@ async function boot() {
   function syncFlightTier() { stage.setFlightTier(flightTierNow());stage.walkSpeed=walkSpeed(state.done); }
 
   function clampSelection() {
-    if (selected && !state.tiles[selected.x + ',' + selected.y]) selected = null;
+    if (selected && !state.tiles[coord(selected)]) selected = null;
   }
 
   // ---------- actions ----------
@@ -627,12 +629,20 @@ async function boot() {
     strokeDirty=true;
   }
 
-  function onTap(px: number, py: number,details=true) {
+  function selectArm(sorter:Sorter,details:boolean) {
+    const source=state.tiles[sorter.from];
+    if(!source||!state.sorters?.includes(sorter))return;
+    exitTool();gather.stop();
+    selected={x:source.x,y:source.y,sorter,details};
+    refreshUI();
+  }
+
+  function onTap(px: number, py: number,details=true,detail=stage.pickSelection(state,px,py)) {
     if (stage.mode === 'dyson') return;
-    const t = tileAt(px, py);
-    if(demolition.active) { demolition.toggle(stage.pickObject(state,px,py)); return; }
+    if(demolition.active) { demolition.toggle(detail&&('sorter' in detail?detail.sorter:detail.tile)); return; }
     if (bridging || stack) return;
-    const detail=stage.pickObjectDetail(state,px,py);
+    if(detail&&'sorter' in detail){selectArm(detail.sorter,details);return;}
+    const t = tileAt(px, py);
     if((buildMode||sorting) && detail) exitTool();
     if (buildMode || sorting) {
       if(t) { anchor=buildMode?snap(state,t,buildMode):t; snapPump(anchor); path=[{...anchor,dir:beltDir as Direction}]; focus=null; stopped=''; refreshUI(); }
@@ -670,8 +680,10 @@ async function boot() {
   const gestures = new Gestures(canvas, {
     onTap,
     onLongPress:(x,y)=>{
-      if(stage.mode!=='planet'||ui.panel||demolition.active||anchor||sorting||stack||bridging||!stage.pickObject(state,x,y))return false;
-      onTap(x,y,false);
+      if(stage.mode!=='planet'||ui.panel||demolition.active||anchor||sorting||stack||bridging)return false;
+      const hit=stage.pickSelection(state,x,y);
+      if(!hit)return false;
+      onTap(x,y,false,hit);
       ui.haptic();
       return true;
     },
@@ -692,10 +704,22 @@ async function boot() {
     onPinch: (factor) => zoom(factor),
     onWheel: (deltaY) => zoom(1 / Math.max(.1,1 + deltaY * .0012)),
     onPaintStart: (x,y)=>{ beforeStroke=snapshot(); painting=true; draw(x,y,true); },
+    onPaintHold:(x,y)=>{
+      if(beforeStroke?.anchor||moving.length||ui.panel)return false;
+      const hit=stage.pickSelection(state,x,y);
+      if(!hit||!('sorter' in hit))return false;
+      beforeStroke=null;
+      selectArm(hit.sorter,false);
+      ui.haptic();
+      return true;
+    },
     onPaintMove: (x,y)=>{ if(painting) draw(x,y); },
     onPaintEnd: (cancelled,tap)=>{
-      if(tap&&!sorting&&!moving.length&&!beforeStroke?.anchor&&(!path[0]?.fine||!!state.tiles[coord(path[0])])&&stage.pickObject(state,tap.x,tap.y)) {
-        pendingFace=null;beforeStroke=null;painting=false;onTap(tap.x,tap.y);return;
+      if(tap&&!moving.length&&!beforeStroke?.anchor&&(!path[0]?.fine||!!state.tiles[coord(path[0])])) {
+        const hit=stage.pickSelection(state,tap.x,tap.y);
+        if(hit&&(!sorting||'sorter' in hit)){
+          pendingFace=null;beforeStroke=null;painting=false;onTap(tap.x,tap.y,true,hit);return;
+        }
       }
       if(cancelled && beforeStroke) ({delta,anchor,end,fromMachine,toMachine,path,focus,beltDir,height,sorterFromStorey,sorterToStorey,sourceDock,targetDock,stopped}=beforeStroke);
       pendingFace=null; beforeStroke=null;
@@ -704,8 +728,8 @@ async function boot() {
     },
     isMoveTarget:(x,y)=>{
       if(!selected||selected.details||stage.mode!=='planet'||ui.panel||demolition.active||buildMode||sorting)return false;
-      const hit=stage.pickObjectDetail(state,x,y);
-      return !!hit&&hit.tile===inspected()&&hit.storey===(selected.storey??0);
+      const hit=stage.pickSelection(state,x,y);
+      return !!hit&&'tile' in hit&&hit.tile===inspected()&&hit.storey===(selected.storey??0);
     },
     onMoveStart:(x,y)=>{
       const target=inspected();
@@ -883,8 +907,9 @@ async function boot() {
       case 'build-button': toggleBuild(id as BuildingId); break;
       case 'upgrade-industry':
       case 'upgrade-sorter': {
-        const target=inspected();
-        if(!target) break;
+        const arm=selected?.sorter;
+        const target=arm?state.tiles[arm.from]:inspected();
+        if(!target||arm&&state.sorters?.[Number(id)]!==arm) break;
         const result=upgradeIndustry(state,target,action==='upgrade-sorter'?Number(id):undefined);
         if(result.ok) {invalidateLinks(state);stage.signature='';save.markDirty();ui.haptic();ui.toast('设备已升级 · 生产与物流速度提升','good');}
         else ui.toast(result.reason||'升级失败','warn');
@@ -939,12 +964,14 @@ async function boot() {
       }
       case 'confirm-remove': {
         const list=demolition.tiles;
-        const r=removeSelection(state,list);
+        const count=list.length+demolition.sorters.length;
+        const r=removeSelection(state,list,demolition.sorters);
         if(!r.ok) {ui.toast(r.reason!,'warn');break;}
         music.sound('recycle');
         demolition.close();
         save.markDirty(); ui.haptic(); refreshUI();
-        ui.toast('已拆除 '+list.length+' 格');
+        stage.signature='';
+        ui.toast('已拆除 '+count+' 项');
         break;
       }
       case 'sorter':
@@ -953,8 +980,10 @@ async function boot() {
         if(!state.kits?.sorter){ui.openPanel('bag');ui.focusKit('sorter');break;}
         moving=[];height=0;clearPlan(); buildMode=null; selected=null; bridging=false; sorting=!sorting; refreshUI(); break;
       case 'detach':
+        if(selected?.sorter&&state.sorters?.[Number(id)]!==selected.sorter)break;
         if(!detachSorter(state,Number(id))) {ui.toast('背包空间不足','warn');break;}
-        music.sound('recycle');
+        if(selected?.sorter)selected=null;
+        ui.toast('已回收分拣器');music.sound('recycle');
         stage.signature=''; save.markDirty(); refreshUI(); break;
       case 'turn': {
         const t=selected && tileAtPoint(selected.x,selected.y);
@@ -1404,7 +1433,7 @@ async function boot() {
     } else if (stage.mode === 'dyson') {
       stellar ??= new StellarScene();
       stellar.render(stage.renderer, canvas, undefined, now, state.dyson.sails,undefined,1,state.project);
-    } else if(ui.panel!=='station'&&ui.panel!=='industry') stage.render(state, dtReal, { stacking:!!stack,edit:stack?[stack]:moving.length?moving:selected&&!selected.details?[inspected()!].filter(Boolean):[],delta:moving.length?delta:{x:0,y:0},valid:!moving.length||!ui.info?.reason, links:[],removing:demolition.tiles,focus,facing:beltDir as Direction, sorting, end,sourceDock,targetDock,startStorey:sorterFromStorey,endStorey:sorterToStorey, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !stack && !moving.length && !!(showGhost && ghost), selected: selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
+    } else if(ui.panel!=='station'&&ui.panel!=='industry') stage.render(state, dtReal, { stacking:!!stack,edit:stack?[stack]:moving.length?moving:selected&&!selected.sorter&&!selected.details?[inspected()!].filter(Boolean):[],delta:moving.length?delta:{x:0,y:0},valid:!moving.length||!ui.info?.reason, links:[],removing:demolition.tiles,removingSorters:demolition.sorters,selectedSorter:selected?.sorter,focus,facing:beltDir as Direction, sorting, end,sourceDock,targetDock,startStorey:sorterFromStorey,endStorey:sorterToStorey, bridging, line: planned?.cells, hoverTile: ghost, ghostOk: okGhost, showGhost: !stack && !moving.length && !!(showGhost && ghost), selected: selected?.sorter?null:selected, ghostType: buildMode, bot: { x: stage.botFx, y: stage.botFy, moving: stage.botMoving } });
 
     uiAcc += dtReal;
     if (uiAcc >= 0.2) { uiAcc = 0; refreshUI(); }

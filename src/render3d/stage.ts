@@ -2,6 +2,7 @@ import { orbitalProfile, escapeSpeed, orbitPoint, type Orbit } from '../game/orb
 import { ATMOSPHERE_HEIGHT, TAKEOFF_HEIGHT, BURST_FACTOR, clearsGravity, coastDirection, baseFlightPower, flightPower, orbitalFlightPower, descentSpeed, flightStep, stopped } from '../game/flight';
 import {lanePoint} from '../game/tracks';
 import {CargoView} from './cargo';
+import {pickSorter,sorterCenters,SorterMarks} from './sorterPicking';
 import {InstanceWindow,SurfaceView,VisibleRanges,upload} from './visibility';
 import {FleetView} from './fleet';
 import {UNIT} from '../game/beltGrid';
@@ -103,6 +104,8 @@ export interface RenderHints {
   links:{from:string;to:string}[];
   stacking:boolean;edit:Tile[];delta:{x:number;y:number};valid:boolean;
   removing: Tile[]; focus: number|null;
+  removingSorters?: readonly Sorter[];
+  selectedSorter?: Sorter;
   line?: { x: number; y: number; dir:Direction; level?:number; rise?:number }[];
   facing:Direction; sorting:boolean; bridging:boolean; end: {x:number;y:number}|null;
   sourceDock?:Dock;targetDock?:Dock;
@@ -164,6 +167,7 @@ export class Stage {
   private preview = new Blueprint();
   private editing=new RemovalPreview();
   private removal = new RemovalPreview();
+  private sorterMarks=new SorterMarks(this.removal.cross);
   private markers=new OreMarkers();
   private portHints=new PortHints();
   private stops=new Map<BeltTile,number>();
@@ -688,6 +692,7 @@ export class Stage {
     this.cameraRevision=-1;
     this.windWindow=this.portWindow=this.beltWindow=undefined;
     this.liveArms.clear();
+    this.sorterMarks.clear();
     this.powerLights.reset();
     for (const m of this.buildingMeshes) { this.scene.remove(m); (m as any).dispose?.(); }
     this.buildingMeshes = [];
@@ -1485,13 +1490,25 @@ export class Stage {
     // slow device → drop bloom + render at 1x pixel ratio; check twice so a one-off hitch does not count
     if (fps < 22 && this.fpsChecks >= 2) { this.setQuality('low'); this.renderer.setPixelRatio(1); this.resize(this.width, this.height); }
   }
-  pickObjectDetail(s:WalkMap,px:number,py:number):{tile:Tile;storey:number}|undefined {
+  sorterCenters(){return sorterCenters(this,this.liveArms);}
+  // Construction picks endpoints only. Inspection and demolition also pick
+  // the installed arms, with a single depth test against the same surfaces.
+  pickObjectDetail(s:WalkMap,px:number,py:number){
+    const hit=this.pickSelection(s,px,py,false);
+    return hit&&'tile' in hit?hit:undefined;
+  }
+  pickSelection(s:WalkMap,px:number,py:number,withSorters=true):{tile:Tile;storey:number}|{sorter:Sorter}|undefined {
     const ray=new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(px/this.width*2-1,1-py/this.height*2),this.camera);
     const ground=ray.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(),SPHERE_RADIUS),new THREE.Vector3());
     if(ground) ray.far=ground.distanceTo(ray.ray.origin)+.2;
     const objects=this.beltMesh?[this.beltMesh,...this.buildingMeshes]:this.buildingMeshes;
-    for(const hit of ray.intersectObjects(objects,false)) {
+    const hits=ray.intersectObjects(objects,false);
+    if(withSorters&&this.liveArms.size){
+      const sorter=pickSorter(this,this.liveArms,ray,px,py,hits[0]?.distance);
+      if(sorter)return {sorter};
+    }
+    for(const hit of hits) {
       if(hit.object===this.beltMesh && hit.faceIndex!=null) {
         let lo=0,hi=this.beltFaces.length;
         while(lo+1<hi) {
@@ -1613,6 +1630,7 @@ export class Stage {
       this.preview.update(state,cells,type,this.kit.bodies[type],machineScale(type),!!view.ghostOk,view.focus,view.links,view.end,view.startStorey,view.endStorey,view.sourceDock?.port,view.targetDock?.port);
       this.editing.update(state,view.edit,this.kit.bodies,machineScale,view.delta,view.valid,view.stacking,view.selected?.storey);
       this.removal.update(state,view.removing,this.kit.bodies,machineScale);
+      this.sorterMarks.update(this.carriers,view.selectedSorter,view.removingSorters);
       const selected=view.selected?view.edit[0]??state.tiles[view.selected.x+','+view.selected.y]:undefined;
       this.setSelected(selected??null,view.selected?.storey??0);
       this.fields.update(state,this.time,type,cells,view.edit,view.delta,selected,view.edit.length?view.valid:!!view.ghostOk,

@@ -4,6 +4,7 @@ export interface GestureHandlers {
   onTap(x: number, y: number): void;
   onOrbit(dx: number, dy: number): void;
   onPinch(factor: number): void;
+  onPaintHold?(x:number,y:number):boolean;
   onPaintStart(x: number, y: number): void;
   onPaintMove(x: number, y: number): void;
   onPaintEnd(cancelled:boolean,tap?:{x:number;y:number}): void;
@@ -76,8 +77,17 @@ export class Gestures {
     this.last = p;
     if (this.pts.size === 1) {
       this.held=false; this.start = p; this.startTime = e.timeStamp; this.moved = 0;
-      if (this.h.isPaintMode()) { this.painting = true; this.h.onPaintStart(p.x, p.y); }
-      else {
+      if (this.h.isPaintMode()) {
+        this.painting = true;
+        this.h.onPaintStart(p.x, p.y);
+        if(this.h.onPaintHold)this.holdTimer=window.setTimeout(()=>{
+          if(!this.painting||this.pts.size!==1||this.moved>7)return;
+          if(this.h.onPaintHold!(p.x,p.y)){
+            this.painting=false;
+            this.held=true;
+          }
+        },430);
+      } else {
         // A held selection belongs to the move gesture, even on a slow frame.
         this.moveCandidate=this.h.isMoveTarget(p.x,p.y);
         if(this.moveCandidate) return;

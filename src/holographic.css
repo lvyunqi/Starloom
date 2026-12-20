@@ -61,6 +61,11 @@
   #ui:has(.dock-left :is(.machine-hud,.power-hud)) #speed {max-width:110px}
 }
 #ui .machine-hud .ins-actions {margin:8px 0 0}
+@media(min-width:700px) {
+  #ui #inspector:has(.sorter-hud) {width:264px}
+  #ui #inspector:not(.dock-left):has(.sorter-hud) {right:calc(var(--sar) + 12px)}
+  #ui #inspector.dock-left:has(.sorter-hud) {left:calc(var(--sal) + 12px)}
+}
 #ui .ins-card .diagnosis:not(:empty) {color:#ffdb94;border-left:2px solid;padding:3px 6px;margin:5px 0;background:#5a391b47}
 #ui #inspector .selection-strip {background:var(--holo-trim),var(--holo-glass);border-color:var(--holo-line)}
 #ui .power-hud {text-shadow:0 1px 3px #00101d}

@@ -334,12 +334,25 @@ function refundItems(state: GameState, items: Inventory): void {
   }
 }
 
+// A sorter can be selected directly and via either endpoint. Resolve the
+// union once so capacity checks and refunds cover precisely the same links.
+function connectedArms(s:GameState,chosen:Set<Tile>,explicit:readonly Sorter[]) {
+  const arms=new Set(explicit);
+  for(const f of s.sorters??[]) {
+    const from=sorterTile(s,f.from,f.fromStorey),to=sorterTile(s,f.to,f.toStorey);
+    if((from&&chosen.has(from))||(to&&chosen.has(to))) arms.add(f);
+  }
+  return arms;
+}
+
 export function canRemove(s:GameState,tiles:Tile[]) {
+  return fitsRemoval(s,tiles,connectedArms(s,new Set(tiles),[]));
+}
+
+function fitsRemoval(s:GameState,tiles:Tile[],arms:Set<Sorter>) {
   if(tiles.some(t=>isTower(t)&&busy(s,key(t.x,t.y))))return false;
   if(!s.kits) return true;
-  const chosen=new Set(tiles);
-  const arms=s.sorters?.filter(f=>chosen.has(sorterTile(s,f.from,f.fromStorey)!)||chosen.has(sorterTile(s,f.to,f.toStorey)!))??[];
-  const load:Record<string,number>={sorter:arms.length};
+  const load:Record<string,number>={sorter:arms.size};
   function add(items:Inventory|Record<string,number>) {
     for(const [id,n] of Object.entries(items)) load[id]=(load[id]??0)+(n??0);
   }
@@ -392,7 +405,11 @@ export function removeStorageLayer(s:GameState,box:StorageTile,index:number):Rem
   return {ok:true,refund};
 }
 
-export function removeSelection(state:GameState,tiles:Tile[]):RemovalResult {
+export function removeSelection(state:GameState,tiles:Tile[],sorters:readonly Sorter[]=[]):RemovalResult {
+  if(sorters.length){
+    const installed=new Set(state.sorters);
+    if(sorters.some(f=>!installed.has(f)))return {ok:false,reason:'选区已变化'};
+  }
   const chosen=new Set(tiles);
   const cells=new Set<Tile>();
   for(const t of chosen) {
@@ -402,7 +419,9 @@ export function removeSelection(state:GameState,tiles:Tile[]):RemovalResult {
     cells.add(cell);
   }
   if(tiles.some(t=>isTower(t)&&busy(state,key(t.x,t.y))))return {ok:false,reason:'物流塔仍有在途航班'};
-  if(!chosen.size || !canRemove(state,[...chosen])) return {ok:false,reason:'背包空间不足，无法回收'};
+  const arms=connectedArms(state,chosen,sorters);
+  if(!chosen.size&&!arms.size)return {ok:false,reason:'没有选中设备'};
+  if(!fitsRemoval(state,[...chosen],arms)) return {ok:false,reason:'背包空间不足，无法回收'};
   const refund: Inventory = {};
   const add = (item: ItemId, amount: number): void => {
     if (amount > 0) refund[item] = (refund[item] ?? 0) + amount;
@@ -428,7 +447,7 @@ export function removeSelection(state:GameState,tiles:Tile[]):RemovalResult {
   refundItems(state, refund);
   for(let i=(state.sorters?.length ?? 0)-1;i>=0;i--) {
     const f=state.sorters![i];
-    if(chosen.has(sorterTile(state,f.from,f.fromStorey)!)||chosen.has(sorterTile(state,f.to,f.toStorey)!)) detachSorter(state,i);
+    if(arms.has(f)) detachSorter(state,i);
   }
   for(const cell of cells) {
     const k=key(cell.x,cell.y);
