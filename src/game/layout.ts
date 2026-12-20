@@ -169,6 +169,10 @@ export function socket(a:PortOwner,b:Point & {dir?:number;fine?:boolean}) {
     a.wide?Math.max(-1,Math.min(1,cross)):0;
   return socketAt(a,side,slot);
 }
+// Keep an automatically inferred source port fixed once the drag has a target.
+export function sorterPortForTarget(a:PortOwner,b:Point,previous?:{side:number;slot:number},locked=false) {
+  return locked&&previous?socketAt(a,previous.side,previous.slot):socket(a,b);
+}
 export const tripleFace=(type?:string)=>type==='storage'||type==='smelter'||type==='assembler';
 export function mounting(a:PortOwner,b:Point,choice?:{side:number;slot:number}) {
   const p=choice?socketAt(a,choice.side,choice.slot):socket(a,b);

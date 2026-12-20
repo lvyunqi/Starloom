@@ -3,7 +3,7 @@ import {BoxGeometry,Group,InstancedMesh,Scene} from 'three';
 import {newGame,newMachine} from '../src/game/sim';
 import {powerReport} from '../src/game/powerGrid';
 import {circuitReadout} from '../src/powerHud';
-import {PowerLights,unpowered} from '../src/render3d/powerLights';
+import {PowerLights,inactiveProducer,unpowered} from '../src/render3d/powerLights';
 import {arm} from '../src/render3d/planning';
 
 it('reports zero supply on an idle disconnected pole, and zero load on a live one',()=>{
@@ -25,6 +25,7 @@ it('updates same-model lamps independently on loss and restoration without per-f
   const s=newGame();
   const a=s.tiles['11,70']=newMachine('smelter',11,70);
   const b=s.tiles['80,70']=newMachine('smelter',80,70);
+  a.working=true;b.working=true;
   s.tiles['10,70']={type:'wind',x:10,y:70};
   const lights=new PowerLights();
   const mesh=new InstancedMesh(new BoxGeometry(),lights.material,2);
@@ -41,6 +42,22 @@ it('updates same-model lamps independently on loss and restoration without per-f
   lights.update(powerReport(s),2.01);
   expect(status()).toEqual([1,0]);
   expect(lights.material.uniforms.clock.value).toBe(2.01);
+});
+
+it('lights idle production machines red even when their local grid has spare power',()=>{
+  const s=newGame();
+  const machine=s.tiles['11,70']=newMachine('assembler',11,70,'gear');
+  s.tiles['10,70']={type:'wind',x:10,y:70};
+  const lights=new PowerLights(),mesh=new InstancedMesh(new BoxGeometry(),lights.material,1);
+  lights.bind(mesh,[machine],s);
+  lights.update(powerReport(s),1);
+  expect(unpowered(powerReport(s).byTile.get(machine))).toBe(false);
+  expect(inactiveProducer(machine)).toBe(true);
+  expect(mesh.instanceColor!.getX(0)).toBe(1);
+  machine.working=true;
+  lights.update(powerReport(s),1.13);
+  expect(inactiveProducer(machine)).toBe(false);
+  expect(mesh.instanceColor!.getX(0)).toBe(0);
 });
 
 it('shares mast coronas and removes the batch when rebuilding the scene',()=>{

@@ -33,7 +33,7 @@ import {beltSegment,paths} from './game/logistics';
 import type {Dock,StorageTile,Sorter} from './game/types';
 import { workshop,enqueue,cancelLatest,transfer } from './game/inventory';
 import { relocate } from './game/relocate';
-import { beltLanding, beltOrigin, beltOwner, snap, owner, offset, socket, socketAt, portPad, STORAGE_SLOTS, storageBeltCell, wrap, span, radius, expandWorld, LAT_SHIFT, portName, storageLevel, STOREY_HEIGHT, BELT_HEIGHT, hasDockLevel, MAX_BELT_LEVEL } from './game/layout';
+import { beltLanding, beltOrigin, beltOwner, snap, owner, offset, socket, socketAt, sorterPortForTarget, portPad, STORAGE_SLOTS, storageBeltCell, wrap, span, radius, expandWorld, LAT_SHIFT, portName, storageLevel, STOREY_HEIGHT, BELT_HEIGHT, hasDockLevel, MAX_BELT_LEVEL } from './game/layout';
 import { extendRow, extendStroke, retraceBelt, orient, type Draft } from './game/stroke';
 import { Demolition } from './input/demolition';
 import {onShore} from './game/coast';
@@ -497,6 +497,7 @@ async function boot() {
       anchor={x:wrap(moving[0].x+delta.x),y:moving[0].y+delta.y};
     } else if(sorting) {
       const p=hit?{x:hit.x,y:hit.y}:t;
+      const hadEnd=!!end;
       const choice=hit && hit.type!=='belt'?dock(hit,hitStorey,pad?.port??socket(hit,anchor??t)):undefined;
       if((start && (!anchor || end)) || (anchor && coord(p)===coord(anchor) && (!end||!!pad))) {
         anchor=p; end=null; sorterFromStorey=hitStorey;sorterToStorey=0;
@@ -505,7 +506,7 @@ async function boot() {
       } else if(anchor) {
         end=p;sorterToStorey=hitStorey;targetDock=choice;
         if(sourceDock && !beforeStroke?.anchor && !explicitSource) {
-          sourceDock=dock(sourceDock.t,sourceDock.storey,socket(sourceDock.t,p));
+          sourceDock=dock(sourceDock.t,sourceDock.storey,sorterPortForTarget(sourceDock.t,p,sourceDock.port,hadEnd));
         }
       }
       if(!end && pad) explicitSource=true;

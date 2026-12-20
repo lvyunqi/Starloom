@@ -75,15 +75,11 @@ export function crossesFine(s:GameState,p:Cell,b:{dir:number;level?:number;rise?
 
 // Check the reverse ordering too: a new foundation cannot bury an existing fine lane.
 export function coversFineLane(s:GameState,p:Cell,size:number) {
-  const r=size/2;
-  for(let y=p.y-r+UNIT;y<p.y+r;y+=UNIT){
-    const k=pitch(y,s.geology?.rings);
-    for(let i=-r+UNIT;i<r;i+=UNIT){
-      const t=s.tiles[wrapColumn(p.x+i*k)+','+y];
-      if(t?.type==='belt'&&t.fine)return true;
-    }
-  }
-  return false;
+  const half=size/2;
+  const rings=s.geology?.rings;
+  return Object.values(s.tiles).some(t=>t.type==='belt'&&t.fine&&
+    Math.abs(dx(t.x,p.x)/Math.max(1,pitch(Math.round(t.y),rings)))<half+UNIT/2&&
+    Math.abs(t.y-p.y)<half+UNIT/2);
 }
 
 function transition(s:GameState,p:Cell,d:number,level:number,fine:boolean) {

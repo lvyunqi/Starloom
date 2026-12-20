@@ -5,6 +5,7 @@ import type {GameState,Tile} from '../game/types';
 // Empty networks may be 100% efficient with zero generation. Buildings without
 // a circuit entry (passive storage, etc.) keep their original luminous trim.
 export const unpowered = (r?: PowerStats) => !!r && r.supply <= 0;
+export const inactiveProducer = (t:Tile) => 'recipe' in t && !['miner','well','pump'].includes(t.type) && !t.working;
 
 type LampGroup = {mesh: THREE.InstancedMesh; tiles: Tile[]};
 const mastTips: Partial<Record<Tile['type'],number>> = {pole:18.48, pylon:32.48, spaceRelay:40.1};
@@ -119,7 +120,7 @@ export class PowerLights {
       let dirty = false;
       for (let i=0;i<mesh.count;i++) {
         const t=tiles[mesh.userData.sources?.[i]??i];
-        const dark = Number(unpowered(grid.byTile.get(t)));
+        const dark = Number(unpowered(grid.byTile.get(t))||inactiveProducer(t));
         if (remapped || flags.getX(i) !== dark) {
           flags.setXYZ(i,dark,Number(isPole(t.type)),(t.x*.7+t.y*.3)%6.28);
           dirty = true;
