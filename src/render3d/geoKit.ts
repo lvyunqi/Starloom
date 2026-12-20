@@ -1,7 +1,8 @@
 import {lineMast,orbitalRelay} from './powerModels';
 import * as THREE from 'three';
 import {PAL,TILE_ALT,box,rbox,cyl,cone,sph,torus,sides,horizontal,place,strut,radial,merge,type V3} from './parts';
-import {assemblyCell,alloyStore,gateBank,matrixLab,gradeFrame} from './factoryModels';
+import {assemblyCell,alloyStore,gateBank,gradeFrame} from './factoryModels';
+import {matrixLab} from './researchCore';
 export {PAL,TILE_ALT};
 export interface BuildingKit {
   /** solid parts (lit by scene lights), vertex coloured */

@@ -1,3 +1,4 @@
+import {glassGeometry,researchGlass,researchAlloy,researchLight,researchAura,matrixTint,auraGeometry} from './researchLight';
 import {floorAt} from '../game/labs';
 import * as THREE from 'three';
 import {isPole, type GridReport, type PowerStats} from '../game/powerGrid';
@@ -13,6 +14,13 @@ const mastTips: Partial<Record<Tile['type'],number>> = {pole:18.48, pylon:32.48,
 
 export class PowerLights {
   private clock = {value:0};
+  readonly glazing=glassGeometry();
+  readonly glass=researchGlass(this.clock);
+  readonly casing=researchAlloy(this.clock);
+  readonly core=researchLight(this.clock);
+  readonly aura=researchAura(this.clock);
+  readonly field=auraGeometry();
+  private tint=new THREE.Color();
   private groups: LampGroup[] = [];
   private next = 0;
   private lastNetwork?: GridReport['byTile'];
@@ -122,7 +130,13 @@ export class PowerLights {
       for (let i=0;i<mesh.count;i++) {
         const t=tiles[mesh.userData.sources?.[i]??i];
         const dark = Number(unpowered(grid.byTile.get(t))||inactiveProducer(t));
-        if (remapped || flags.getX(i) !== dark) {
+        if (t.type==='lab') {
+          const {r,g,b}=matrixTint(t,!!dark,this.tint);
+          if(remapped || flags.getX(i)!==Math.fround(r) || flags.getY(i)!==Math.fround(g) || flags.getZ(i)!==Math.fround(b)){
+            flags.setXYZ(i,r,g,b);
+            dirty=true;
+          }
+        } else if (remapped || flags.getX(i) !== dark) {
           flags.setXYZ(i,dark,Number(isPole(t.type)),(t.x*.7+t.y*.3)%6.28);
           dirty = true;
         }

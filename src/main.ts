@@ -30,6 +30,7 @@ import './holographic.css';
 import {createUpdater,prepareResources} from './platform/updates';
 import {removeSelection,removeStorageLayer,upgradeIndustry} from './game/sim';
 import {beltSegment,paths} from './game/logistics';
+import {floorAltitude} from './render3d/storey';
 import {buildFloor,stackable,topFloor,floorAt,stackLimit,type Stack} from './game/labs';
 import {removeLabFloor} from './game/sim';
 import type {Dock,StorageTile,Sorter} from './game/types';
@@ -374,7 +375,7 @@ async function boot() {
     let deliberate=false;
     if(fine||belt&&!moving.length&&state.kits) {
       const q=snapLane(raw,rings,true);
-      const pt=pad&&stage.projectDir(pad.pad.x,pad.pad.y,2.6+STOREY_HEIGHT*pad.storey);
+      const pt=pad&&stage.projectDir(pad.pad.x,pad.pad.y,2.6+floorAltitude(pad.t,pad.storey));
       deliberate=!!pt&&Math.hypot(px-pt.px,py-pt.py)<6;
       if(!moving.length) {
         fine=!!(path.length?path[0].fine:fineLanes);
@@ -454,7 +455,7 @@ async function boot() {
     // A neighbouring pad may project over the machine we are dragging
     // from. Ignore it while the pointer is still over the source casing.
     if(sorting&&!start&&pad&&sourceDock&&pad.t!==sourceDock.t&&pickedObject?.tile===sourceDock.t){
-      const center=stage.projectDir(pad.pad.x,pad.pad.y,2.6+STOREY_HEIGHT*pad.storey);
+      const center=stage.projectDir(pad.pad.x,pad.pad.y,2.6+floorAltitude(pad.t,pad.storey));
       if(Math.hypot(center.px-px,center.py-py)>5)pad=undefined;
     }
     // A belt is a real pickup surface, even where a projected pad overlaps it.

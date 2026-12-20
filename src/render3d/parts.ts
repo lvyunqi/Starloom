@@ -23,7 +23,7 @@ function setColor(g: THREE.BufferGeometry, hex: number, boost = 1): THREE.Buffer
   return g;
 }
 
-function paint(geo: THREE.BufferGeometry, hex: number, boost = 1): THREE.BufferGeometry {
+export function paint(geo: THREE.BufferGeometry, hex: number, boost = 1): THREE.BufferGeometry {
   const g = geo.index ? geo.toNonIndexed() : geo;
   if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
   setColor(g, hex, boost);
