@@ -1,6 +1,7 @@
 import { it,expect } from 'vitest';
 import {newGame,MAP_W,getMap} from '../src/game';
-import {expandWorld,owner,socket,footprint,beltOwner} from '../src/game/layout';
+import {newMachine} from '../src/game/sim';
+import {expandWorld,owner,socket,footprint,beltOwner,blocked} from '../src/game/layout';
 import {preview,buildLine,type Plan} from '../src/game/construction';
 import {harvest} from '../src/game/mining';
 
@@ -48,4 +49,13 @@ it('does not claim a neighboring storage mouth as occupied building ground',()=>
 it('limits the fan to two rows and one lateral lane on each side',()=>{
   const m=getMap(newGame()); m.res.fill('iron_ore');
   expect(harvest(m,{x:24,y:66}).cells).toHaveLength(7);
+});
+it('allows compact power infrastructure in a clear gap between factories',()=>{
+  const s=newGame();
+  s.tiles['28,70']={...newMachine('smelter',28,70),wide:true,size:3};
+  s.tiles['31,70']={...newMachine('assembler',31,70),wide:true,size:3};
+  for(const type of ['wind','pole','pylon','spaceRelay'] as const)
+    expect(blocked(s,{x:29,y:70},1,type),type).toBe(false);
+  s.tiles['29,70']={type:'belt',x:29,y:70,dir:1,items:[]};
+  expect(blocked(s,{x:29,y:70},1,'pole')).toBe(true);
 });

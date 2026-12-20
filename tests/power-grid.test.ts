@@ -6,6 +6,7 @@ import {span} from '../src/game/layout';
 import {enqueue} from '../src/game/inventory';
 import {installSorter} from '../src/game/logistics';
 import {validateEnvelope,makeEnvelope} from '../src/save/envelope';
+import {powerHeaderState} from '../src/powerHud';
 
 it('meters only local spare power into a moving mech after production',()=>{
   const s=newGame();
@@ -62,11 +63,21 @@ it('keeps demand local even when global generation exceeds total demand',()=>{
   const grid=powerReport(s);
   expect(grid.total.supply).toBeGreaterThan(grid.total.demand);
   expect(grid.total.eff).toBe(.5);
+  expect(powerHeaderState(grid)).toBe('bad');
   expect(grid.byTile.get(dark)).toBe(grid.offline);
   expect(fieldAt(s,{x:14,y:70},grid.nodes)).toBe(s.tiles['11,70']);
   advance(s,.25);
   expect(powered.progress).toBeGreaterThan(0);
   expect(dark.progress).toBe(0);
+});
+
+it('colors the top-bar circuit indicator by the tightest powered local grid',()=>{
+  const s=newGame();
+  s.tiles['10,70']={type:'wind',x:10,y:70};
+  s.tiles['12,70']=newMachine('smelter',12,70,'smelt_iron');
+  expect(powerHeaderState(powerReport(s))).toBe('warn');
+  s.tiles['11,70']={type:'wind',x:11,y:70};
+  expect(powerHeaderState(powerReport(s))).toBe('good');
 });
 
 it('connects across the seam at five cells, without merging overlapping fields',()=>{
