@@ -163,6 +163,7 @@ export class Stage {
   private windTiles: { x: number; y: number }[] = [];
   private cargo!:CargoView;
   private itemDummy = new THREE.Object3D();
+  private dropPhases = new WeakMap<object,number>();
   private itemColor = new THREE.Color();
   private preview = new Blueprint();
   private editing=new RemovalPreview();
@@ -957,7 +958,19 @@ export class Stage {
         box.position.set(...tilePoint(d.x,d.y,d.alt+1.65));
         if(!this.view.sees(box.position,6))continue;
         box.quaternion.set(...tileQuat(d.x,d.y));
-        box.rotateY(d.alt?this.time*1.9:.55);
+        if(d.alt){
+          box.rotateY(this.time*1.9);
+        }else{
+          // Keep the phase stable while the pile slides or changes draw slots.
+          let phase=this.dropPhases.get(d);
+          if(phase===undefined){
+            phase=(Math.imul(Math.round(d.x*16),73856093)^Math.imul(Math.round(d.y*16),19349663)^d.id.charCodeAt(0))>>>0;
+            phase=phase/0xffffffff*Math.PI*2;
+            this.dropPhases.set(d,phase);
+          }
+          box.rotateY(this.time*.52+phase);
+          box.position.setLength(SPHERE_RADIUS+1.9+.39*Math.sin(this.time*1.62+phase));
+        }
         box.scale.setScalar(1.32);
         box.updateMatrix();
         this.cargo.put(d.id,box.matrix,true);

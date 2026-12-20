@@ -1,4 +1,5 @@
 import {lengthOf} from './beltGrid';
+import {forgetGroundPlan,groundPiles} from './groundDrops';
 import {dirToUV,tileBasis,tilePoint,SPHERE_RADIUS} from '../geo/sphere';
 import {ITEMS,MAP_H,MAP_W} from './data';
 import {isKit,stow,take,type CargoId} from './inventory';
@@ -42,7 +43,7 @@ export function spill(s:GameState,id:CargoId,count:number,p:Point,alt=2) {
   // Search only the latest handful of stacks so large belt removals stay linear.
   for(let i=list.length-1;i>=Math.max(0,list.length-24);i--){
     const d=list[i];
-    if(d.id===id&&d.x===p.x&&d.y===p.y&&Math.abs(d.alt-alt)<3){
+    if(d.id===id&&d.x===p.x&&d.y===p.y&&d.alt===alt&&d.ready===s.time+1.2&&Number.isSafeInteger(d.count+count)){
       d.count+=count;
       return;
     }
@@ -68,12 +69,17 @@ export function discard(s:GameState,id:CargoId,count:number,p:Point,alt:number,h
   return true;
 }
 export function fall(s:GameState,dt:number) {
-  for(const d of s.drops??[])if(d.alt>0){
+  const list=s.drops;
+  if(!list?.length)return;
+  const piles=groundPiles(list);
+  for(const d of list){
+    if(!d.alt){piles.add(d);continue;}
     // Accelerate settling near the ground so cargo clears the dismantled deck quickly.
     d.vy-=gravity(d.alt)*(1+44*Math.exp(-d.alt/40))*dt;
     d.alt=Math.max(0,d.alt+d.vy*dt);
-    if(!d.alt)d.vy=0;
+    if(!d.alt){d.vy=0;piles.add(d);}
   }
+  piles.advance(list,dt,s.time);
 }
 export function collect(s:GameState,p:Point,alt:number,orbit?:Orbit|null) {
   let total=0;
@@ -83,7 +89,10 @@ export function collect(s:GameState,p:Point,alt:number,orbit?:Orbit|null) {
     if(s.time<d.ready||Math.abs(p.y-d.y)>1.5||Math.abs(d.alt-alt)>PICKUP_RANGE||distance(p,d,alt,d.alt)>PICKUP_RANGE)continue;
     const n=stow(s,d.id,d.count);
     total+=n;
-    if(!(d.count-=n))list.splice(i,1);
+    if(!(d.count-=n)){
+      list.splice(i,1);
+      forgetGroundPlan(list);
+    }
   }
   if(s.parcels?.length){
     const profile=orbitalProfile(s);
