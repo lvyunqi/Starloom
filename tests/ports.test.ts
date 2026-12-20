@@ -2,8 +2,8 @@ import { expect, it } from 'vitest';
 import { type StorageTile, DIRS, newGame, newMachine, changeBridge, tick, getMap, type BeltTile, type Direction, type GameState } from '../src/game';
 import {buildLine,preview} from '../src/game/construction';
 import { doorTrack,beltRun,beltStart,endsAtMachine,entries,connections, portBudget, installSorter } from '../src/game/logistics';
-import { beltOrigin,socket,sorterPortForTarget,storageBeltCell } from '../src/game/layout';
-import {beltTextureDistance} from '../src/render3d/beltKit';
+import { beltOrigin,socket,socketAt,sorterPortForTarget,sorterSourceForPointer,storageBeltCell } from '../src/game/layout';
+import {buildDeck} from '../src/render3d/beltKit';
 import { extendStroke, type Draft } from '../src/game/stroke';
 import { validateEnvelope, makeEnvelope } from '../src/save/envelope';
 import { PortHints } from '../src/render3d/planning';
@@ -20,10 +20,30 @@ it('locks an inferred sorter port once the destination is selected',()=>{
   expect(moved).toEqual(first);
   expect(sorterPortForTarget(machine,{x:20,y:65},first,false)).not.toEqual(first);
 });
-it('keeps belt chevron scale constant across normal and extended dock runs',()=>{
-  expect(beltTextureDistance(.4,{start:0})).toBeCloseTo(.4);
-  expect(beltTextureDistance(-.6,{start:-.6})).toBeCloseTo(0);
-  expect(beltTextureDistance(1,{start:-.6})).toBeCloseTo(1.6);
+it('holds a sorter channel across the unhighlighted building body and changes only to a highlighted channel',()=>{
+  const machine={...newMachine('smelter',20,60,'smelt_iron'),wide:true,size:2};
+  const held=socketAtPort(3,0);
+  expect(sorterSourceForPointer(machine,held,undefined)).toEqual(held);
+  expect(sorterSourceForPointer(machine,held,socketAtPort(3,0))).toMatchObject(held);
+  expect(sorterSourceForPointer(machine,held,socketAtPort(2,1))).toMatchObject(socketAtPort(2,1));
+  function socketAtPort(side:number,slot:number) { return {side,slot}; }
+});
+it('keeps belt chevrons the same world scale on ordinary and fine surface runs',()=>{
+  const s=newGame();
+  const regular=belt(s,40,60,1),fine:BeltTile={...belt(s,50,60,1),x:50.25,fine:true};
+  s.tiles['50.25,60']=fine;
+  const regularDeck=buildDeck(s,[regular],false),fineDeck=buildDeck(s,[fine],false);
+  const scale=(deck:import('three').BufferGeometry)=> {
+    const uv=deck.getAttribute('uv'),p=deck.getAttribute('position'),rows=new Map<number,number[]>();
+    for(let i=0;i<uv.count;i++)if(Math.abs(uv.getX(i)-.9)<1e-5)
+      rows.set(uv.getY(i),[p.getX(i),p.getY(i),p.getZ(i)]);
+    const ordered=[...rows.entries()].sort((a,b)=>a[0]-b[0]);
+    let distance=0;
+    for(let i=1;i<ordered.length;i++)distance+=Math.hypot(...ordered[i][1].map((v,j)=>v-ordered[i-1][1][j]));
+    return distance/(ordered.at(-1)![0]-ordered[0][0]);
+  };
+  expect(scale(regularDeck)).toBeCloseTo(scale(fineDeck),1);
+  regularDeck.dispose();fineDeck.dispose();
 });
 
 it('redirects a loaded straight lane only on confirmation and leaves its old downstream intact',()=>{

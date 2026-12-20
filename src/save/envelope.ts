@@ -9,7 +9,8 @@ import {validFreight} from './freight';
 import {goal} from '../game/expedition';
 import {validGeology} from '../game/deposits';
 // Save envelope: format, creation, validation and summaries. Pure logic (no DOM).
-import type { GameState } from '../game/types';
+import {validFloors,topFloor} from '../game/labs';
+import type { GameState, MachineTile, Tile } from '../game/types';
 import { isKit,used,BOX } from '../game/inventory';
 import { validJobs } from '../game/craftPlan';
 import { ITEMS, MAP_W, MAP_H, START_X, START_Y } from '../game/data';
@@ -141,6 +142,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
         if (!isObj(it) || typeof it.id !== 'string' || typeof it.p !== 'number' || !Number.isFinite(it.p) || it.p < -0.001 || it.p > 1.001) return { ok: false, reason: '传送带物品数据无效：' + k };
       }
     }
+    if(t.floors!==undefined&&!validFloors(t as unknown as MachineTile))return {ok:false,reason:'研究站分层数据无效'};
     if (type === 'storage') {
       const upper=t.upper??[];
       if(!Array.isArray(upper)||upper.length>7||upper.length!==t.stacked||t.capacity!==24*(1+upper.length)||
@@ -165,7 +167,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
         const h=storey??0;
         if(typeof h!=='number'||!Number.isInteger(h)||h<0||(tile.type==='belt'?
           ![tile,...Array.isArray(tile.decks)?tile.decks:[]].some(d=>(d.level??0)===h):
-          h>(tile.type==='storage'?Number(tile.stacked??0):0))) return {ok:false,reason:'分拣器层高无效'};
+          h>topFloor(tile as unknown as Tile))) return {ok:false,reason:'分拣器层高无效'};
         if(p!==undefined&&(!isObj(p)||typeof p.side!=='number'||![0,1,2,3].includes(p.side)||
           typeof p.slot!=='number'||!(tile.type==='storage'?[0,1,2]:tile.wide?[-1,0,1]:[0]).includes(p.slot)))
           return {ok:false,reason:'分拣器通道无效'};

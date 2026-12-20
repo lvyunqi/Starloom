@@ -9,7 +9,7 @@ const branches: {name:string;color:string;ids:TechId[]}[]=[
   {name:'能源与储运',color:'#d7de93',ids:['combustion','fluid_storage','fission','stellar_power']},
   {name:'基础科研',color:'#7fc4da',ids:['assembly','matrix_lab','energy_matrix','structure_matrix','silicon','info_matrix','dyson_theory','sail_boost']},
   {name:'机甲',color:'#89d7b4',ids:['exoskeleton','mobility_2','mobility_3','jetpack','ion_drive','solar_wing']},
-  {name:'建造物流',color:'#d7a77c',ids:['industrial_2','industrial_3','logistics_2','logistics_3']},
+  {name:'建造物流',color:'#d7a77c',ids:['lab_stack','lab_array','forge_2','forge_3','automation_2','automation_3','industrial_2','industrial_3','logistics_2','logistics_3']},
   {name:'材料电子',color:'#9caff2',ids:['petroleum','sulfur_process','separation','chemistry','carbon_materials','precision','electronics','processor_design','battery_engineering','photonics','propulsion']},
   {name:'聚变航行',color:'#c6a0ef',ids:['fusion','fusion_reactor','magnetic_confinement','fusion_propulsion','curvature','gravity_optics','phase_navigation','warp_engineering','spacetime_matrix']},
   {name:'恒星工程',color:'#eebf72',ids:['rare_materials','orbital','orbital_frame','orbital_nodes','launch_vehicle','solar_collection']}
@@ -22,6 +22,8 @@ const lanes:TechId[][]=[
   ['exoskeleton','mobility_2','mobility_3','battery_engineering','propulsion','fusion','fusion_propulsion','gravity_optics','phase_navigation','warp_engineering'],
   ['assembly','matrix_lab','petroleum','energy_matrix','chemistry','structure_matrix','industrial_2','sulfur_process','carbon_materials','precision','electronics','processor_design','curvature','spacetime_matrix','rare_materials','solar_collection'],
   ['silicon','info_matrix','dyson_theory','sail_boost','photonics','industrial_3','orbital','orbital_frame','orbital_nodes','launch_vehicle'],
+  ['lab_stack','lab_array','forge_2','forge_3'],
+  ['automation_2','automation_3'],
   ['logistics_2','logistics_3']
 ];
 const pitch=168,laneHeight=128,height=laneHeight*(lanes.length-1)+144;

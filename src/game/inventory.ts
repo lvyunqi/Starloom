@@ -1,4 +1,5 @@
-import { isKit, ORDER_LIMIT, planCraft, refundFor } from './craftPlan';
+import {bagKey,unpack} from './fabrication';
+import { isKit, ORDER_LIMIT, planCraft, retireMatrixJobs, refundFor } from './craftPlan';
 export { equipment, isKit, kitSeconds } from './craftPlan';
 import type { GameState, Inventory, ItemId, Kit, StorageTile } from './types';
 
@@ -19,19 +20,19 @@ export function take(s:GameState,id:CargoId,count:number) {
   return true;
 }
 export function stow(s:GameState,id:CargoId,count:number) {
-  const all=bag(s),held=all[id]??0;
+  const all=bag(s),held=all[bagKey(id) as CargoId]??0;
   const capacity=(BAG-used(all)+Math.ceil(held/STACK))*STACK-held;
   const n=Math.max(0,Math.min(count,capacity));
   if(n){
     if(isKit(id))(s.kits??={})[id]=held+n;
-    else s.inv[id]=held+n;
+    else unpack(s,id,n);
   }
   return n;
 }
 export function canReturn(s:GameState,...loads:Record<string,number|undefined>[]) {
   if(!s.kits) return true;
   const total:Record<string,number|undefined>=bag(s);
-  for(const load of loads) for(const [id,n] of Object.entries(load)) total[id]=(total[id]??0)+(n??0);
+  for(const load of loads) for(const [id,n] of Object.entries(load)) total[bagKey(id)]=(total[bagKey(id)]??0)+(n??0);
   return used(total)<=BAG;
 }
 export const bins=(t:StorageTile)=>[t.slots,...t.upper??[]];
@@ -42,14 +43,15 @@ export function transfer(s:GameState,t:StorageTile,id:ItemId,deposit:boolean,lay
   for(const [i,bin] of bins(t).entries()) {
     if(layer!==undefined && layer!==i) continue;
     const a=deposit?s.inv:bin,b=deposit?bin:s.inv;
-    while(count<amount && (a[id]??0)>offset && fits(deposit?b:bag(s),id,1,deposit?BOX:BAG)) {
-      a[id]!--; b[id]=(b[id]??0)+1; count++;
+    while(count<amount && (a[id]??0)>offset && fits(deposit?b:bag(s),deposit?id:bagKey(id),1,deposit?BOX:BAG)) {
+      a[id]!--; if(deposit)b[id]=(b[id]??0)+1;else unpack(s,id,1); count++;
     }
     if(count) break;
   }
   return count;
 }
 export function workshop(s:GameState) {
+  retireMatrixJobs(s);
   s.kits??={};
   s.jobs??=[];
   if(s.hand) {

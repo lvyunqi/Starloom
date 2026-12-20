@@ -31,7 +31,11 @@ describe('industry equipment tiers', () => {
     s.inv.steel=0; s.inv.circuit=0; s.inv.coil=0;
     expect(upgradeIndustry(s, smelter).ok).toBe(false);
     s.inv.steel = 2; s.inv.circuit = 2; s.inv.coil = 1;
+    s.done.push('forge_2');
+    expect(upgradeIndustry(s, smelter).ok).toBe(false);
+    s.inv.smelter_2=1;
     expect(upgradeIndustry(s, smelter).ok).toBe(true);
+    expect(s.inv.smelter_2).toBe(0);
     expect(setRecipe(s, smelter.x, smelter.y, 'titanium').ok).toBe(true);
   });
 
@@ -70,7 +74,7 @@ describe('industry equipment tiers', () => {
     s.done.push('industrial_2');
     s.inv.steel=4;s.inv.circuit=4;s.inv.coil=2;
     expect(upgradeIndustry(s,belt).reason).toContain('高速物流');
-    s.done.push('logistics_2');
+    s.done.push('logistics_2');s.inv.belt_2=1;
     expect(upgradeIndustry(s,belt).ok).toBe(true);
     expect(belt.tier).toBe(2);
   });

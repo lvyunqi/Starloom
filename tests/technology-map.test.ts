@@ -10,7 +10,7 @@ import {worldSurface} from '../src/render3d/launchShaders';
 
 describe('research branches and surface terminator',()=>{
   it('lays out the research nodes without collisions and keeps prerequisites earlier',()=>{
-    expect(TECHS).toHaveLength(48);
+    expect(TECHS).toHaveLength(54);
     const rows=Array.from(new Set(Array.from(positions.values(),p=>p.y))).sort((a,b)=>a-b);
     expect(rows.length).toBeGreaterThanOrEqual(5);
     for(let i=1;i<rows.length;i++)expect(rows[i]-rows[i-1]).toBeGreaterThanOrEqual(120);
@@ -63,7 +63,7 @@ describe('research branches and surface terminator',()=>{
   it('requires a tier III assembly line for rockets even with copied recipes',()=>{
     const s=newGame();
     s.done=TECHS.map(t=>t.id);
-    s.inv={node:1,drive:1,rod:2,fairing:1,steel:2,circuit:12,coil:1,alloy:2,processor:1,diamond:2,iron_ingot:100,gear:20};
+    s.inv={assembler_2:1,assembler_3:1,node:1,drive:1,rod:2,fairing:1,steel:2,circuit:12,coil:1,alloy:2,processor:1,diamond:2,iron_ingot:100,gear:20};
     expect(handcraft(s,'rocket').ok).toBe(false);
     expect(enqueue(s,'rocket')).toBeTruthy();
     expect(place(s,'assembler',20,20,{recipe:'rocket'}).ok).toBe(true);

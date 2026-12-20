@@ -1,3 +1,4 @@
+import {floorAt} from '../game/labs';
 import * as THREE from 'three';
 import {isPole, type GridReport, type PowerStats} from '../game/powerGrid';
 import type {GameState,Tile} from '../game/types';
@@ -82,8 +83,8 @@ export class PowerLights {
     this.halos = undefined;
   }
 
-  bind(mesh: THREE.InstancedMesh, locations: {x:number;y:number}[], state: GameState) {
-    const tiles = locations.map(p => state.tiles[p.x+','+p.y]);
+  bind(mesh: THREE.InstancedMesh, locations: {x:number;y:number;storey?:number}[], state: GameState) {
+    const tiles = locations.map(p => floorAt(state.tiles[p.x+','+p.y],p.storey)!);
     const flags = new THREE.Color();
     tiles.forEach((t,i) => mesh.setColorAt(i, flags.setRGB(0, Number(isPole(t.type)), (t.x*.7+t.y*.3)%6.28)));
     mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);

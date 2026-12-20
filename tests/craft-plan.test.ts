@@ -15,25 +15,25 @@ function game(inv:Inventory) {
 }
 
 it('reserves only missing components, shares stock between branches and crafts in sequence',()=>{
-  const s=game({iron_ingot:1,iron_ore:1,magnet:2,copper_ingot:1,copper_ore:2});
-  const plan=planCraft(s,'blue_matrix');
+  const s=game({iron_ingot:13,coil:3,circuit:3,iron_ore:1,magnet:2,copper_ingot:1,copper_ore:2});
+  const plan=planCraft(s,'lab');
   expect(plan).toMatchObject({parts:5,cost:s.inv});
-  expect(enqueue(s,'blue_matrix')).toBe('');
-  expect(s.jobs!.map(j=>j.id)).toEqual(['copper_ingot','coil','iron_ingot','copper_ingot','circuit','blue_matrix']);
+  expect(enqueue(s,'lab')).toBe('');
+  expect(s.jobs!.map(j=>j.id)).toEqual(['copper_ingot','coil','iron_ingot','copper_ingot','circuit','lab']);
   expect(Object.values(s.inv).every(n=>!n)).toBe(true);
   work(s,6.8);
-  expect(s.jobs).toMatchObject([{id:'blue_matrix',left:2.4}]);
-  expect(s.inv.circuit).toBeUndefined();
-  expect(s.inv.coil).toBeUndefined();
-  work(s,2.4);
-  expect(s.inv.blue_matrix).toBe(1);
+  expect(s.jobs).toMatchObject([{id:'lab',left:1.5}]);
+  expect(s.inv.circuit).toBe(0);
+  expect(s.inv.coil).toBe(0);
+  work(s,1.5);
+  expect(s.kits!.lab).toBe(1);
   expect(s.jobs).toEqual([]);
 });
 
 it('does not reserve anything on a late shortage, missing research or industrial prerequisite',()=>{
-  const s=game({iron_ore:6,copper_ore:2});
+  const s=game({iron_ore:6,iron_ingot:12,magnet:8,copper_ore:2});
   const before=JSON.stringify(s);
-  expect(enqueue(s,'blue_matrix')).toContain('铜矿');
+  expect(enqueue(s,'lab')).toContain('铜矿');
   expect(JSON.stringify(s)).toBe(before);
   s.done=[];
   expect(enqueue(s,'belt')).toContain('自动装配');

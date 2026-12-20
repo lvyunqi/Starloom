@@ -43,7 +43,7 @@ function group(transform: string, ...layers: string[]): string {
 // Six wide teeth and a counter-wound bore. Also used for the assembler's gears.
 const cog = 'M13 2H19L20 6.5Q22 7 23 8.5L27 7L30 12L26 15V17L30 20L27 25L23 23.5Q22 25 20 25.5L19 30H13L12 25.5Q10 25 9 23.5L5 25L2 20L6 17V15L2 12L5 7L9 8.5Q10 7 12 6.5Z M11 16a5 5 0 1 0 10 0a5 5 0 1 0-10 0Z';
 
-function itemGlyphs(tiny: boolean): Record<ItemId, string> {
+function itemGlyphs(tiny: boolean): Record<Exclude<ItemId,import('./game/types').Fabricated>, string> {
   const detail = (layer: string) => tiny ? '' : layer;
   const copperBar = path('#F4A05C', 'M3 25L5 18L9 6H15L16 14L13 25Z')
     + shade('M3 25L5 18H11L15 6L16 14L13 25Z')
@@ -330,6 +330,14 @@ const buildings: Record<BuildingId, string> = {
   ),
 };
 
+function factoryIcon(id:string){
+  const base=id.startsWith('kit_')?id.slice(4):/^(belt|sorter|smelter|assembler)_[23]$/.test(id)?id.slice(0,-2):null;
+  if(!base)return;
+  const svg=base==='sorter'?'<svg class="ico" viewBox="0 0 32 32"><path fill="#68ddc5" d="M2 24h8v5H2zM22 3h8v5h-8zM4 21L23 6l4 5L8 26z"/></svg>':buildings[base as BuildingId];
+  if(id.startsWith('kit_'))return svg;
+  const grade=id.endsWith('3')?'III':'II';
+  return svg.replace('</svg>','<rect x="15" y="18" width="17" height="14" rx="3" fill="#071521"/><text x="23.5" y="29" text-anchor="middle" fill="'+(grade==='III'?'#ffba55':'#62eaff')+'" font-size="12" font-weight="900">'+grade+'</text></svg>');
+}
 const items = itemGlyphs(false);
 const tinyItems = itemGlyphs(true);
 
@@ -340,10 +348,10 @@ export function buildingIcon(id: BuildingId): string {
 
 /** Inline item glyph for inventory and recipes. */
 export function itemIcon(id: ItemId): string {
-  return items[id];
+  return factoryIcon(id) ?? items[id as keyof typeof items];
 }
 
 /** Simplified item glyph for 16px cost chips. */
 export function tinyItemIcon(id: ItemId): string {
-  return tinyItems[id];
+  return factoryIcon(id) ?? tinyItems[id as keyof typeof tinyItems];
 }
