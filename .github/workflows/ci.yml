@@ -20,6 +20,8 @@ jobs:
       - run: npm test
       - run: npx tsc --noEmit
       - run: npx vite build
+      - name: Check ground camera and HDR bloom
+        run: CHROMIUM_PATH="$(command -v google-chrome)" node tests/e2e/camera-bloom.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: starloom-web
