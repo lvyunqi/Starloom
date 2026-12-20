@@ -84,6 +84,8 @@ async function main(action) {
   assert(notes.length<=1000 && notes.length>0);
   if(native || release.pack?.sha256!==sha256) {
     release.pack={code,minBuild:release.code,format:1,size:data.length,sha256,notes};
+  } else if(release.pack.notes!==notes) {
+    release.pack={...release.pack,notes};
   }
   release.engine=fingerprint();
   writeFileSync('dist/web/resources.bin',data);
