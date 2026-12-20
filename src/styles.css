@@ -268,7 +268,16 @@ html.native-app #start-screen { padding-inline:max(24px,var(--sal)) max(18px,var
 .pill { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 5px 9px; font-size: 12px; line-height: 1;
   display: inline-flex; align-items: baseline; gap: 1px; backdrop-filter: blur(8px); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pill em { font-style: normal; color: var(--muted); font-size: 11px; }
-.pill.good { color: var(--green); } .pill.bad { color: var(--red); }
+.pill.good { color: var(--green); } .pill.warn { color: #ffd477; } .pill.bad { color: var(--red); }
+button.pill { color: inherit; cursor: pointer; font: inherit; }
+.power-summary { border:1px solid rgba(103,178,215,.22); border-radius:14px; padding:11px 12px; margin:2px 0 12px; background:linear-gradient(135deg,rgba(26,55,76,.56),rgba(9,19,34,.5)); }
+.power-scope-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; color:#c7e5f5; }
+.power-scopes { display:flex; gap:4px; }
+.power-scopes button { border:1px solid rgba(116,178,205,.24); border-radius:9px; background:rgba(255,255,255,.04); color:#9fb8c8; padding:5px 9px; font-size:11px; }
+.power-scopes button.selected { color:#ffe0a0; border-color:rgba(245,181,89,.5); background:rgba(245,181,89,.12); }
+.power-totals { display:flex; gap:9px 18px; flex-wrap:wrap; margin-top:11px; color:#9fb8c8; font-size:12px; }
+.power-totals b { display:block; margin-top:3px; color:#e5f4fa; font-size:15px; font-variant-numeric:tabular-nums; }
+.power-scope-note { margin:8px 0 0!important; color:#8fa9ba!important; font-size:11px; line-height:1.5; }
 .pill.sail { color: #ffe08a; }
 .topbtns { margin-left: auto; display: flex; gap: 5px; }
 .tbtn { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px 7px; display: flex; flex-direction: column; align-items: center;

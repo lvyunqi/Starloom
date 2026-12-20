@@ -1,4 +1,4 @@
-import {field, gridNode, isPole, loadRatio, reach, type Region} from './game/powerGrid';
+import {field, gridNode, isPole, loadRatio, reach, type GridReport, type Region} from './game/powerGrid';
 import type {Tile} from './game/types';
 
 export function circuitReadout(region: Region) {
@@ -15,6 +15,14 @@ export function circuitReadout(region: Region) {
     output: kw(supply), demand: kw(demand),
     balance: margin < 0 ? '缺口' : '余量', margin: kw(Math.abs(margin)),
   };
+}
+
+/** The compact top-bar indicator reflects every local circuit, not just the global sum. */
+export function powerHeaderState(grid: GridReport): 'bad'|'warn'|'good' {
+  const circuits=[...grid.regions,grid.offline];
+  if(circuits.some(r=>r.demand>r.supply+1e-6)) return 'bad';
+  if(circuits.some(r=>r.demand>0&&r.supply>0&&r.demand/r.supply>=.85)) return 'warn';
+  return 'good';
 }
 
 export function powerHeader(name: string, t: Tile) {

@@ -66,6 +66,10 @@ export function beltOwner(s:GameState,p:Point,approach?:Point) {
 }
 
 export function blocked(s:GameState,p:Point,size:number,type?:BuildingId,belt?:{dir:number;level?:number;rise?:number}) {
+  // Wind turbines and grid poles have narrow structural footprints. Their
+  // placement clearance follows the model base, so an otherwise empty
+  // interstitial cell between factories remains usable for power routing.
+  const compactPowerSite=type==='wind'||type==='pole'||type==='pylon'||type==='spaceRelay';
   if(type!=='belt' && coversFineLane(s,p,size)) return true;
   if(type==='belt'&&belt&&crossesFine(s,p,belt))return true;
   const r=Math.floor(size/2);
@@ -82,6 +86,11 @@ export function blocked(s:GameState,p:Point,size:number,type?:BuildingId,belt?:{
        (type==='assembler' && t?.type==='belt' && onEdge({...p,pitch:pitch(p.y,rings),size},t))) continue;
     if(type==='belt' && t?.type==='storage' && belt && hasDockLevel(t,belt.level??0) && !belt.rise &&
        isShortDock(s,t,p,belt.dir)) continue;
+    if(t && compactPowerSite && t.type!=='belt'){
+      const modelSize=t.size??(t.wide?(t.type==='assembler'?3:span(t.type)):1);
+      if(overlaps(p,.5,t,Math.max(.5,modelSize-2),rings))return true;
+      continue;
+    }
     if(t && overlaps(p,size,t,t.size??(t.wide?(t.type==='assembler'?3:span(t.type)):1),rings)) return true;
   }
   return false;

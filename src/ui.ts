@@ -2,7 +2,7 @@ import {bindBeltNudge} from './input/beltNudge';
 import {finePosition} from './game/beltGrid';
 import {powerReport,isPole,type GridReport} from './game/powerGrid';
 import {patchQueue,patchRecipeTimes} from './craftQueue';
-import {circuitHud,powerHeader,updateCircuit} from './powerHud';
+import {circuitHud,powerHeader,powerHeaderState,updateCircuit} from './powerHud';
 import { ATMOSPHERE_HEIGHT } from './game/flight';
 import { type Orbit, gravity, escapeSpeed, orbitalProfile, parcelDistance } from './game/orbit';
 import {bindTower,patchTower} from './towerPanel';
@@ -156,6 +156,11 @@ export class UI {
         this.patchBag(this.lastState!);
       }
       else if (action === 'panel') { this.openPanel(el.dataset.panel as Panel); }
+      else if(action==='power-scope'){
+        const summary=this.modal.querySelector<HTMLElement>('.power-summary');
+        if(summary)summary.dataset.powerScope=el.dataset.id??'planet';
+        if(this.lastState)this.patchStats(this.lastState);
+      }
       else if(action==='pick-chamber'||action==='cancel-chamber'){
         const picker=this.modal.querySelector<HTMLElement>('.mech-picker')!;
         picker.hidden=action==='cancel-chamber';
@@ -475,14 +480,14 @@ export class UI {
     const grid=powerReport(state),ps=grid.total;
     const u = unlocked(state);
     // ---- topbar (compact) ----
-    const powerCls = ps.eff < 0.999 ? 'bad' : 'good';
+    const powerCls=powerHeaderState(grid);
     const active = state.active;
     const canAny = TECHS.some(t => canResearch(state, t.id).ok);
     const sails = state.dyson?.sails || 0;
     const topHtml = `
       <div class="brand" data-action="panel" data-panel="menu">星茧<span>STARLOOM</span></div>
       <div class="pills">
-        <span class="pill ${powerCls}" title="全球发电 / 需求 · kW">${Math.round(ps.supply)}<em>/${Math.round(ps.demand)}</em></span>
+        <button class="pill ${powerCls}" data-action="panel" data-panel="stats" title="点击查看电力统计。不同电网的余电不能跨网共享">${Math.round(ps.supply)}<em>/${Math.round(ps.demand)}</em></button>
         <button class="pill sail" data-action="toggle-dyson" title="星茧视图">☀ ${sails}<em>/${SAIL_GOAL}</em></button>
         <button class="pill energy" data-action="panel" data-panel="fuel" title="工程机甲"></button>
       </div>
@@ -898,7 +903,7 @@ export class UI {
       patchResearch(this.modal,state,this.techSelected,true);
       return;
     }
-    else if (p === 'stats') html = '<div class="sheet modal-sheet"><div class="sheet-head"><h2>生产统计</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body production"><div id="rates"></div><div id="issues"></div></div></div>';
+    else if (p === 'stats') html = '<div class="sheet modal-sheet"><div class="sheet-head"><h2>生产统计</h2><button class="x" data-action="close-panel">✕</button></div><div class="sheet-body production"><div id="power-summary"></div><div id="rates"></div><div id="issues"></div></div></div>';
     else if (p === 'inv') html = this.invHtml(state, info);
     else if (p === 'bag') html = this.bagHtml(state, info);
     else if (p === 'menu') html = this.menuHtml(state, info);
@@ -916,6 +921,7 @@ export class UI {
   haptic() { try { if (navigator.vibrate) navigator.vibrate(8); } catch { /* */ } }
 
   private patchStats(state: GameState) {
+    const power=this.modal.querySelector<HTMLElement>('#power-summary');
     const rates = this.modal.querySelector<HTMLElement>('#rates')!;
     const issues = this.modal.querySelector<HTMLElement>('#issues')!;
     const { seconds, rows } = production(state);
@@ -932,6 +938,19 @@ export class UI {
     if (rates.dataset.sig !== html) { rates.dataset.sig = html; rates.innerHTML = html; }
     const groups = new Map<string, { label: string; hint: string; t: Tile; count: number }>();
     const grid=powerReport(state),ps=grid.total;
+    const scope=this.modal.querySelector<HTMLElement>('[data-power-scope]')?.dataset.powerScope??'planet';
+    if(power){
+      const planets=state.galaxy?.systems.reduce((sum,system)=>sum+system.planets.length,0)??1;
+      const currentLabel=scope==='planet'?'当前星球':scope==='system'?'本星系':'全宇宙';
+      const unavailable=scope!=='planet';
+      const covered=scope==='planet'?'1 / 1':'1 / '+(scope==='system'?String(state.galaxy?.systems.find(system=>system.id===state.galaxy?.homeSystemId)?.planets.length??1):String(planets))+' 个星球已模拟';
+      const html='<section class="power-summary" data-power-scope="'+scope+'"><div class="power-scope-head"><b>电力概览 · '+currentLabel+'</b><div class="power-scopes">'+
+        [['planet','星球'],['system','星系'],['universe','宇宙']].map(([id,label])=>'<button data-action="power-scope" data-id="'+id+'" class="'+(scope===id?'selected':'')+'">'+label+'</button>').join('')+
+        '</div></div>'+(unavailable?'<p class="power-scope-note">当前版本只模拟已进入星球的地表电网，其他星球和星系尚无独立地表发电数据，暂不把未知值计作零。</p>':
+        '<div class="power-totals"><span>发电 <b>'+fmt(ps.supply)+' kW</b></span><span>需求 <b>'+fmt(ps.demand)+' kW</b></span><span>有效供电 <b>'+Math.round(ps.eff*100)+'%</b></span></div><div class="power-scope-note">'+covered+' · '+grid.regions.length+' 个独立电网 · 未接入负载 '+fmt(grid.offline.demand)+' kW</div>'+
+        '<p class="power-scope-note">各独立电网不能共享余电。机器按所连接的本地电网计算供电，因此全局发电有盈余时，局部产线仍可能缺电。</p>')+'</section>';
+      if(power.dataset.sig!==html){power.dataset.sig=html;power.innerHTML=html;}
+    }
     const map = getMap(state);
     for (const t of Object.values(state.tiles)) {
       if (!('inbuf' in t)||!('recipe' in t)) continue;
