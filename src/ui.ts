@@ -568,7 +568,7 @@ export class UI {
     const modes = ['precise', 'batch'].map((m, i) =>
       '<button class="mode ' + (info.mode === m ? 'on' : '') + '" data-action="place-mode" data-id="' + m + '">' + ['单格','批量'][i] + '</button>').join('');
     const batch = info.buildMode !== 'belt' && info.mode === 'batch' && !info.sorting && !info.bridging;
-    const guideHtml = building ? '<span class="dirs">' + (info.stacking?'叠加储存箱':info.moving?'移动 ×'+info.moving:info.sorting?'分拣器':info.bridging?'跨线桥':
+    const guideHtml = building ? '<span class="dirs">' + (info.stacking?(info.buildMode==='lab'?'叠加研究站':'叠加储存箱'):info.moving?'移动 ×'+info.moving:info.sorting?'分拣器':info.bridging?'跨线桥':
         info.buildMode==='belt'?(state.kits?'<button class="mode '+(info.fineLanes?'on':'')+'" data-action="fine-lanes" aria-pressed="'+info.fineLanes+'">精铺</button>':'')+'<button data-action="height" data-id="-1" title="下降">下降</button><span class="belt-label">'+(info.height?'高架 '+info.height:'地面')+'</span><button data-action="height" data-id="1" title="上升">上升</button>':modes) +
       '<button data-action="cancel-build" class="x" title="退出建造">✕</button></span>' : '<span class="gt">' + esc(g) + '</span>';
     if (this.guideEl.dataset.sig !== guideHtml) { this.guideEl.dataset.sig = guideHtml; this.guideEl.innerHTML = guideHtml; }
@@ -683,7 +683,18 @@ export class UI {
       const price=Object.entries(cost).map(([k,n])=>ITEMS[k as ItemId].name+' ×'+n).join(' · ');
       return '<button class="btn '+(ready?'good':'locked')+'" data-action="'+action+'"'+(id===undefined?'':' data-id="'+id+'"')+' '+(ready?'':'disabled')+' title="'+price+'">升级至 '+(next===2?'II':'III')+' 级 · '+(ready?price:'需'+TECHS.find(v=>v.id===tech)!.name)+'</button>';
     };
-    const stocks=['belt','smelter','assembler','sorter'].map(k=>[2,3].map(n=>state.inv[(k+'_'+n) as ItemId]??0).join(',')).join('/');
+    const stackControl=(target:Tile,levels:number)=>{
+      if(!stackable(target))return '';
+      const limit=stackLimit(state,target);
+      if(target.type==='lab'&&!state.done.includes('lab_stack'))return '<button class="btn locked" data-action="stack-storage" disabled title="研究「垂直实验室」后可堆叠研究站">需研究垂直实验室</button>';
+      if(levels+1>=limit)return target.type==='storage'?'':
+        '<span class="tag">'+(state.done.includes('lab_array')?'已达 8 层上限':'已达 4 层 · 研究矩阵阵列可提升至 8 层')+'</span>';
+      const name=target.type==='lab'?'研究站':'储存箱';
+      if(!state.kits?.[target.type])return '<button class="btn" data-action="stack-storage" title="制造 1 个'+name+'后即可叠加">需'+name+' ×1</button>';
+      return '<button class="btn" data-action="stack-storage" title="消耗 1 个'+name+'">'+(target.type==='lab'?'叠加研究站':'叠加')+'</button>';
+    };
+    const stocks=['belt','smelter','assembler','sorter'].map(k=>[2,3].map(n=>state.inv[(k+'_'+n) as ItemId]??0).join(',')).join('/')+
+      '/lab:'+String(state.kits?.lab??0)+'/storage:'+String(state.kits?.storage??0);
     const arm=info.selected?.sorter;
     if(arm){
       const i=state.sorters?.indexOf(arm)??-1;
@@ -712,8 +723,8 @@ export class UI {
     if(!info.selected?.details) {
       if(this.inspectorKey===key) return;
       this.inspectorKey=key;
-      const extra=stackable(base)&&top+1<stackLimit(state,base)?'<button class="btn" data-action="stack-storage">叠加</button>':
-        t.type==='belt'?'<span class="belt-layer" aria-pressed="true">'+(t.level?'高架 '+t.level:'地面')+'</span><button class="btn" data-action="select-segment">全段选择</button>':'';
+      const extra=stackControl(base,top)||
+        (t.type==='belt'?'<span class="belt-layer" aria-pressed="true">'+(t.level?'高架 '+t.level:'地面')+'</span><button class="btn" data-action="select-segment">全段选择</button>':'');
       this.inspectorWrap.innerHTML='<div class="ins-card selection-strip"><div class="ins-head">'+selector+'</div><div class="ins-quick">'+
         '<button class="btn primary" data-action="inspect-details">'+(t.type==='storage'?'打开':'详情')+'</button>'+extra+
         '<button class="btn" data-action="move-building">移动'+(top?'整组':'')+'</button><button class="btn danger" data-action="remove-building">回收'+(top?'本层':'')+'</button>'+
@@ -791,8 +802,7 @@ export class UI {
         '<div class="ins-actions">' + tools + '<button class="btn" data-action="collect"> 收取</button></div>';
     }
     if(stackable(base)&&base.type==='lab') {
-      const limit=stackLimit(state,base);
-      const stack=top+1<limit?'<button class="btn" data-action="stack-storage">叠加一层</button>':'';
+      const stack=stackControl(base,top);
       if(top||stack)html='<div class="ins-row">'+(top?selector:'')+stack+'</div>'+html;
     }
     if('inbuf' in t&&'recipe' in t) html+='<div class="buffers"></div>';
