@@ -33,7 +33,7 @@ export function contract({items,recipes}) {
 // Compare against the deployed package, even after a failed or superseded run.
 export function fingerprint(rev='HEAD') {
   const git=(...args)=>execFileSync('git',args,{encoding:'utf8'});
-  const paths=git('ls-tree','-r',rev,'--','src','android','public','index.html','package.json','package-lock.json',
+  const paths=git('ls-tree','-r',rev,'--','src','android','public','index.html','showcase.html','package.json','package-lock.json',
     'capacitor.config.ts','vite.config.ts','scripts/content.mjs').split('\n')
     .filter(row=>!assets.includes(row.split('\t')[1]));
   const catalog=JSON.parse(git('show',rev+':'+catalogPath));

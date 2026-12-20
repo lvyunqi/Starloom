@@ -1,0 +1,12 @@
+html, body { margin: 0; height: 100%; background: #070b16; overflow: hidden; }
+#showcase { position: fixed; inset: 0; }
+#gl { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: grab; }
+#gl:active { cursor: grabbing; }
+#label {
+  display: none; position: fixed; left: 12px; top: 12px; max-width: min(92vw, 900px);
+  padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; word-break: break-word;
+  background: rgba(6, 12, 24, 0.78); color: #cfe6ff; font: 12px/1.55 ui-monospace, Consolas, monospace;
+  border: 1px solid rgba(120, 180, 255, 0.28); pointer-events: none;
+}
+#label.visible { display: block; }
+#label.error { color: #ffd0cc; border-color: rgba(255, 110, 100, 0.6); background: rgba(48, 10, 12, 0.9); }
