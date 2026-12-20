@@ -2,7 +2,7 @@ import {describe,expect,it} from 'vitest';
 import {renderSound,sampleRate,type Sound} from '../src/music/timbres';
 
 describe('procedural sound effects',()=>{
-  const sounds:Sound[]=['jet','rail','belt','place','anchor','latch','recycle','research','craft','land'];
+  const sounds:Sound[]=['jet','laser','rail','belt','place','anchor','latch','recycle','research','craft','land'];
   it('synthesizes finite, bounded samples for every game cue',()=>{
     for(const id of sounds){
       const samples=renderSound(id);

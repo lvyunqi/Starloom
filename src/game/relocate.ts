@@ -1,6 +1,7 @@
 import {isTower,busy} from './freight';
 import {pitch} from './rings';
 import {onShore} from './coast';
+import {clearTrees} from './harvest';
 import {getMap} from './sim';
 import {coversDeposit} from './clearance';
 import {address,blocked,wrap,span} from './layout';
@@ -74,6 +75,7 @@ export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=fal
     return [];
   });
   s.tiles=grid.tiles;
+  if(s.gridWidth)for(const t of parts)clearTrees(s,getMap(s),s.tiles[wrap(t.x+dx)+','+(t.y+dy)]);
   invalidateLinks(s);
   return '';
 }

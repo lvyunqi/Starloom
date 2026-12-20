@@ -39,7 +39,7 @@ it('runs every allowed process and rejects every under-tier process at 30 Hz',()
 
 it('assigns every item a consumer and a source, with no unused parts',()=>{
   const uses=new Set<string>(['rocket','panel','solar_sail','warp','rod','fission_cell','boost_cell','drone','freighter',...Object.keys(fuelMJ)]);
-  const sources=new Set(['iron_ore','copper_ore','stone','oil','coal','water','lodestone','prism_ore','titanium_ore']);
+  const sources=new Set(['iron_ore','copper_ore','stone','oil','coal','wood','water','lodestone','prism_ore','titanium_ore']);
   for(const bag of [...TECHS.map(t=>t.cost),...Object.values(equipment).map(b=>b.cost),...Object.values(INDUSTRY_UPGRADE_COST),...Object.values(RECIPES).map(r=>r.in)]){
     for(const key of Object.keys(bag))uses.add(key);
   }

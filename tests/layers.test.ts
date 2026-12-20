@@ -17,7 +17,8 @@ it('follows a ramp and a corner but stops before a merge and keeps the ground cr
   expect(s.tiles['2,40']).toEqual(laneWithIron());
   function laneWithIron(){return {...lane(2,40,1),items:ground.items};}
   expect(s.kits.belt).toBe(3);
-  expect(s.inv).toEqual({coal:1});
+  expect(s.inv).toEqual({});
+  expect(s.drops).toMatchObject([{id:'coal',count:1,alt:8}]);
   expect(s.tiles['2,42']).toBeDefined();
 });
 it('preserves upper elevation when removing the ground and can move a single deck',()=>{

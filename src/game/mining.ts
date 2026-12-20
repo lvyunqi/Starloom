@@ -42,7 +42,13 @@ export function harvest(map:GeneratedMap,t:Head) {
 export function extract(s:GameState,map:GeneratedMap,t:Head,id:ItemId) {
   const h=harvest(map,t);
   if(h.ore!==id || !h.cells.length) return false;
-  const {x,y}=h.cells[0], i=y*MAP_W+x;
+  const {x,y}=h.cells[0];
+  return extractAt(s,map,x,y,id);
+}
+
+export function extractAt(s:GameState,map:GeneratedMap,x:number,y:number,id:ItemId) {
+  const i=y*MAP_W+x;
+  if(map.res[i]!==id)return false;
   if(!map.amounts || map.amounts[i]===undefined) return true;
   if(map.amounts[i]<=0) return false;
   const spent=s.geology!.spent;

@@ -1,3 +1,5 @@
+#mineral-hud .drop-tag:not([hidden]) {display:flex;align-items:center;gap:3px;padding:2px 5px;border:1px solid #6edce873;border-radius:4px;background:#031723bb;color:#cdfeff;font-size:11px}
+#mineral-hud .drop-tag svg {height:17px;width:17px}
 #mineral-hud {position:absolute;inset:0;pointer-events:none;overflow:hidden}
 #mineral-hud[hidden],#mineral-hud>[hidden] {display:none}
 #mineral-hud>div {position:absolute;left:0;top:0;white-space:pre;line-height:1.5;font-size:10px;letter-spacing:.3px;color:#c9d4d9;text-shadow:0 1px 3px #000,0 0 8px #000;translate:-50% -100%;padding:4px 9px;border-left:1px solid #e2c18a88;background:linear-gradient(90deg,#09131bbb,transparent)}

@@ -328,6 +328,13 @@
       "kind": "ore",
       "desc": "温润的橙色金属矿，熔炼成铜锭。"
     },
+    "wood": {
+      "name": "木材",
+      "color": "#c58a49",
+      "kind": "ore",
+      "desc": "砍伐获得的低热值生物质，火力输出为额定功率的 30%。",
+      "fuel": {"mj": 2.4, "plant": "thermal", "powerFactor": 0.3}
+    },
     "coal": {
       "name": "煤",
       "color": "#6e7a8f",

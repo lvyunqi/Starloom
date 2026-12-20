@@ -10,6 +10,24 @@ export function fits(inv:Record<string,number|undefined>,id:string,n:number,max:
   return used(inv)+Math.ceil(((inv[id]||0)+n)/STACK)-Math.ceil((inv[id]||0)/STACK)<=max;
 }
 export const bag=(s:GameState)=>({...s.inv,...s.kits});
+export type CargoId=ItemId|Kit;
+export function take(s:GameState,id:CargoId,count:number) {
+  const source=bag(s)[id]??0;
+  if(!Number.isSafeInteger(count)||count<=0||source<count)return false;
+  if(isKit(id))s.kits![id]=source-count;
+  else s.inv[id]=source-count;
+  return true;
+}
+export function stow(s:GameState,id:CargoId,count:number) {
+  const all=bag(s),held=all[id]??0;
+  const capacity=(BAG-used(all)+Math.ceil(held/STACK))*STACK-held;
+  const n=Math.max(0,Math.min(count,capacity));
+  if(n){
+    if(isKit(id))(s.kits??={})[id]=held+n;
+    else s.inv[id]=held+n;
+  }
+  return n;
+}
 export function canReturn(s:GameState,...loads:Record<string,number|undefined>[]) {
   if(!s.kits) return true;
   const total:Record<string,number|undefined>=bag(s);

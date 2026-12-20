@@ -15,7 +15,10 @@ import './console.css';
 import './engineer.css';
 import './flight.css';
 import { ATMOSPHERE_HEIGHT } from './game/flight';
-import { releaseParcel, recoverParcel } from './game/orbit';
+import {collect,discard} from './game/drops';
+import {HarvestControl} from './harvestControl';
+import type {CargoId} from './game/inventory';
+import { recoverParcel } from './game/orbit';
 import { FlightControls } from './input/flight';
 import type { SaveView } from './save/envelope';
 import './mineralHUD.css';
@@ -515,6 +518,7 @@ async function boot() {
       return;
     }
     const hit=detail?.tile;
+    if(hit||!t)gather.stop();
     if (hit && detail) {
       const cell=state.tiles[coord(hit)];
       selected={x:hit.x,y:hit.y,details,...(hit.type==='storage'?{storey:detail.storey}:{})};
@@ -523,6 +527,7 @@ async function boot() {
     }
     else {
       if(t) {
+        if(gather.tap(state,t,px,py)){selected=null;refreshUI();return;}
         const node=fieldAt(state,t,stage.visibleFields);
         if(node){selected={x:node.x,y:node.y,details:true};refreshUI();return;}
         const map=getMap(state),index=t.y*MAP_W+t.x,id=map.res[index];
@@ -595,6 +600,8 @@ async function boot() {
     isPaintMode: () => (sorting || (!!buildMode && !bridging && !stack && (buildMode==='belt'||mode==='batch'||!!anchor))) && stage.mode==='planet',
   });
   // UI builds its root markup in the constructor, so mount the HUD afterwards.
+  const gather=new HarvestControl(uiRoot,stage,music,message=>ui.toast(message));
+  let pickupAt=0;
   const mineralHUD=new MineralHUD(uiRoot);
 
   window.addEventListener('keydown', (e) => {
@@ -623,6 +630,7 @@ async function boot() {
   }
 
   function applyLoaded(newState: GameState, view?: SaveView) {
+    gather.stop();pickupAt=0;
     music.reset();
     const fresh=!view && !newState.gridWidth && !newState.stats?.placed;
     workshop(newState);
@@ -806,7 +814,7 @@ async function boot() {
         music.sound('recycle');
         demolition.close();
         save.markDirty(); ui.haptic(); refreshUI();
-        ui.toast('已拆除 '+list.length+' 格，材料和货物已退回');
+        ui.toast('已拆除 '+list.length+' 格');
         break;
       }
       case 'sorter':
@@ -941,7 +949,7 @@ async function boot() {
         const single=target.type==='storage'&&!!target.stacked;
         const r=single?removeStorageLayer(state,target,floor):removeSelection(state,[target]);
         if(r.ok) {
-          music.sound('recycle'); ui.toast(single?'已回收第 '+(floor+1)+' 层及其货物':'已回收设备和货物');
+          music.sound('recycle'); ui.toast(single?'已回收第 '+(floor+1)+' 层 · 箱内物品落地':'已回收设备');
           selected=null; stage.signature='';save.markDirty(); refreshUI();
         }
         else ui.toast(r.reason!,'warn');
@@ -1091,15 +1099,15 @@ async function boot() {
         ui.closePanel(); ui.toast('已重置，新世界已建立'); break;
       }
       case 'toggle-dyson': setDyson(stage.mode !== 'dyson'); break;
-      case 'orbit-drop':
+      case 'discard':
       case 'orbit-pick': {
-        if (!stage.orbit || !id) break;
-        const drop=action==='orbit-drop';
-        const ok=drop ? releaseParcel(state,stage.orbit,id as ItemId) : recoverParcel(state,stage.orbit,Number(id));
-        if(ok) { save.markDirty(); ui.haptic(); }
-        else ui.toast(drop?'轨道舱位已满':'超出回收距离或背包已满','warn');
-        refreshUI();
-        break;
+        if(!id)break;
+        const drop=action==='discard';
+        const ok=drop?discard(state,id as CargoId,Number(_value),{x:stage.botFx,y:stage.botFy},stage.botAlt,stage.heading,stage.orbit):
+          stage.orbit&&recoverParcel(state,stage.orbit,Number(id));
+        if(ok){save.markDirty();ui.haptic();if(drop)ui.toast(stage.orbit?'已投放至同步轨道':'已丢出 · 靠近自动拾取');}
+        else ui.toast(drop?'数量不足或轨道舱位已满':'超出回收距离或背包已满','warn');
+        refreshUI();break;
       }
       case 'burst':
         if (!stage.botFlying) break;
@@ -1195,6 +1203,7 @@ async function boot() {
       music.gait();
       music.thrust();
     }
+    gather.update(state,dtReal,!!(ui.panel||paused()||stage.mode!=='planet'||demolition.active||buildMode||sorting||joystick.value.active||selected));
     if (ui.startVisible) {
       stellar ??= new StellarScene();
       stellar.render(stage.renderer, ui.startScene, ui.previewGalaxy, now, SAIL_GOAL, ui.previewRotation, ui.previewZoom,undefined,
@@ -1207,6 +1216,11 @@ async function boot() {
       if(acc>=STEP)setMechPosition(state,stage.botFx,stage.botFy,stage.botAlt);
       while (acc >= STEP && n < 5) { tick(state, STEP); acc -= STEP; n++; }
       if (acc > STEP * 4) acc = 0;
+      if(state.time>=pickupAt&&(state.drops?.length||state.parcels?.length)){
+        pickupAt=state.time+.2;
+        const n=collect(state,{x:stage.botFx,y:stage.botFy},stage.botAlt,stage.orbit);
+        if(n){save.markDirty();ui.toast('自动拾取 · '+n+' 件');}
+      }
     }
     processEvents();
     clampSelection();

@@ -104,7 +104,7 @@ describe('energy and voyages',()=>{
 describe('stellar engineering',()=>{
   it('can produce each research payment before unlocking its recipes',()=>{
     const s=world();
-    const have=new Set(Object.keys(reserves));
+    const have=new Set([...Object.keys(reserves),'wood']);
     function learn(){
       for(let n=0;n<52;n++) for(const id of unlocked(s).recipes){
         if(s.done.includes('warp_engineering')&&have.has('warp')&&have.has('rod')){

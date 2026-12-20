@@ -42,8 +42,9 @@ export class Effects {
       gain.gain.setValueAtTime(0,t);
       gain.gain.linearRampToValueAtTime(.94,t+.064);
       gain.gain.exponentialRampToValueAtTime(.001,t+1.74);
-    }else if(id==='rail'||id==='place'){
-      source.playbackRate.value=.95+.10*Math.random();
+    }else if(['rail','place','belt','anchor','latch','laser'].includes(id)){
+      source.playbackRate.value=.92+.15*Math.random();
+      gain.gain.value=.84+.13*Math.random();
     }
     source.start(t);
   }

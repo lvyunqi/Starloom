@@ -1,5 +1,5 @@
 import type {ExtraItem,Product,IndustryStage} from './industry';
-export type ItemId = ExtraItem
+export type ItemId = ExtraItem | 'wood'
   | 'iron_ore' | 'copper_ore' | 'coal' | 'stone'
   | 'iron_ingot' | 'copper_ingot' | 'magnet' | 'steel' | 'graphite' | 'silicon'
   | 'glass' | 'gear' | 'coil' | 'circuit' | 'solar_sail'
@@ -35,7 +35,7 @@ import type { Galaxy, WorldSettings } from './galaxy.js';
 export type Inventory = Partial<Record<ItemId, number>>;
 
 export interface ItemDef {
-  fuel?:{mj:number;plant:Generator};
+  fuel?:{mj:number;plant:Generator;powerFactor?:number};
   boost?:{duration:number};
   name: string;
   color: string;
@@ -240,6 +240,9 @@ export interface GameState {
   boostLeft?:number;
   burstCell?:ItemId;
   burstCount?:number;
+  drops?:import('./drops').Drop[];
+  _treeRevision?:number;
+  felled?:Record<number,true>;
   parcels?:import('./orbit').Parcel[];
   visitedSystems?: string[];
   scouting?: {owner:string;system:string;left:number;total:number};

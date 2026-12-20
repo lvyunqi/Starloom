@@ -246,6 +246,7 @@ it('carries independent traffic across a bridge and refunds only the upper deck'
   expect(b.bridge?.items[0].id).toBe('coal');
   expect(validateEnvelope(makeEnvelope(s)).ok).toBe(true);
   changeBridge(s,b,'remove');
-  expect(s.inv).toEqual({...inv,coal:(inv.coal ?? 0)+1});
+  expect(s.inv).toEqual(inv);
+  expect(s.drops).toMatchObject([{id:'coal',count:1,alt:8}]);
   expect(b.items[0].id).toBe('iron_ore');
 });
