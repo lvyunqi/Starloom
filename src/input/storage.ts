@@ -1,9 +1,8 @@
+import {slots} from '../inventorySlots';
 import { BAG,BOX,STACK,bag,bins,used } from '../game/inventory';
 import type { GameState, StorageTile } from '../game/types';
 
 type Stack={item:string;layer:number;offset:number;total:number};
-type Draw=(inv:Record<string,number|undefined>,capacity:number,action:string,suffix:string)=>string;
-
 export class StoragePanel {
   private selection?:Stack;
   private amount=0;
@@ -19,7 +18,7 @@ export class StoragePanel {
     this.split=false;
     this.pane=undefined;
   }
-  update(pane:HTMLElement,s:GameState,t:StorageTile,draw:Draw,level=0) {
+  update(pane:HTMLElement,s:GameState,t:StorageTile,level=0) {
     const opening=this.pane!==pane || this.box!==t;
     if(opening) {
       this.reset();
@@ -59,8 +58,8 @@ export class StoragePanel {
     if(pane.dataset.sig!==sig) {
       pane.dataset.sig=sig;
       pane.querySelector('[data-side=box]')!.innerHTML=stocks.map((bin,i)=>
-        '<div class="bay">储存箱 '+(i+1)+' 层 <small>'+used(bin)+' / '+BOX+'</small></div><div data-layer="'+i+'">'+draw(bin,BOX,'withdraw',':'+i)+'</div>').join('');
-      pane.querySelector('[data-side=bag]')!.innerHTML='<div class="bay">背包 <small>'+used(inventory)+' / '+BAG+'</small></div>'+draw(inventory,BAG,'store',':-1');
+        '<div class="bay">储存箱 '+(i+1)+' 层 <small>'+used(bin)+' / '+BOX+'</small></div><div data-layer="'+i+'">'+slots(bin,BOX,{kind:'storage',layer:i})+'</div>').join('');
+      pane.querySelector('[data-side=bag]')!.innerHTML='<div class="bay">背包 <small>'+used(inventory)+' / '+BAG+'</small></div>'+slots(inventory,BAG,{kind:'storage',layer:-1});
       this.paint();
       if(opening&&level>0){
         const list=pane.querySelector<HTMLElement>('[data-side=box]')!;

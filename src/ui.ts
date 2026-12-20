@@ -19,21 +19,11 @@ import {
   unlocked, renewableOutputKW, planetWindPercent, canResearch, summarize, HAND_RECIPES, handcraftInfo,
 } from './index-reexports';
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary, WorldSettings } from './index-reexports';
-import { BAG,BOX,STACK,bag,bins,equipment,isKit,used,kitSeconds } from './game/inventory';
-import type {Kit,Inventory} from './game/types';
+import { BAG,STACK,bag,equipment,isKit,used,kitSeconds } from './game/inventory';
+import type {Kit} from './game/types';
 import {glyph} from './cargoIcon';
 import {cargoCounts} from './game/drops';
-function slots(inv:Record<string,number|undefined>,capacity:number,action='',selected='') {
-  const cells:string[]=[];
-  for(const [id,n] of Object.entries(inv)) for(let left=n??0;left>0 && cells.length<256;left-=STACK) {
-    const name=isKit(id)?equipment[id].name:ITEMS[id as ItemId]?.name;
-    if(!name) continue;
-    const key=id+':'+((n??0)-left);
-    const attr=action?'data-action="pick-stack" data-id="'+key+'" aria-pressed="'+(key===selected)+'"':'disabled';
-    cells.push('<button class="slot" title="'+name+'" '+attr+'>'+glyph(id)+'<b>'+Math.min(STACK,left)+'</b></button>');
-  }
-  return '<div class="slots">'+cells.join('')+'<span class="slot"></span>'.repeat(Math.max(0,capacity-cells.length))+'</div>';
-}
+import {slots} from './inventorySlots';
 import { getMap } from './game/sim';
 import { generateGalaxy, type Galaxy } from './game/galaxy';
 import { goal } from './game/expedition';
@@ -823,7 +813,7 @@ export class UI {
     } else if(isTower(t))set('tower','储能 '+fmt(t.energy)+' / '+specs[t.type].mj+' MJ　货仓 '+t.bays.length+' / '+specs[t.type].slots);
     else if (t.type === 'storage') {
       const pane=this.inspectorWrap.querySelector<HTMLElement>('[data-dyn=bins]')!;
-      this.storage.update(pane,state,t,slots,level);
+      this.storage.update(pane,state,t,level);
     } else if(t.type==='tank'){
       const id=Object.keys(t.stock).find(key=>(t.stock[key as ItemId]??0)>0) as ItemId|undefined;
       const network=connections(state);
@@ -992,7 +982,7 @@ export class UI {
       const drop=(amount:number)=>'<button data-action="discard" data-id="'+id+'" data-value="'+amount+'">'+(orbit?'投放':'丢出')+' ×'+amount+'</button>';
       const actions=n>0?'<span>'+(isKit(id)?equipment[id].name:ITEMS[id].name)+'</span>'+drop(1)+(n>1?drop(n):''):
         '<span>储存格　'+used(all)+' / '+BAG+'</span><small>点选物品 · '+(orbit?'轨道投放':'丢出')+'</small>';
-      left.innerHTML='<div class="drop-actions">'+actions+'</div>'+slots(all,BAG,'discard',this.dropKey);
+      left.innerHTML='<div class="drop-actions">'+actions+'</div>'+slots(all,BAG,{kind:'discard',selected:this.dropKey});
       if(orbit)left.insertAdjacentHTML('afterbegin','<div class="bag-craft-head">同步轨道 · 回收范围 80 m</div><div class="slots">'+entries+'</div>');
     }
     patchQueue(this.modal,jobs,glyph);
