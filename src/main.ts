@@ -1040,7 +1040,13 @@ async function boot() {
       case 'confirm-line': {
         if(stopped==='无法接通目标口' && !moving.length && buildMode==='belt') break;
         if(stack) {
-          if(!buildFloor(state,stack)){exitTool();refreshUI();break;}
+          if(!buildFloor(state,stack)){
+            const name=BUILDINGS[stack.type].short;
+            const reason=state.tiles[coord(stack)]!==stack?name+'已变化，请重新选择':
+              !state.kits?.[stack.type]?name+'库存不足，请先制造一座'+name:
+              topFloor(stack)+1>=stackLimit(state,stack)?name+'已达到当前堆叠上限':'无法叠加'+name;
+            ui.toast(reason,'warn');exitTool();refreshUI();break;
+          }
           music.sound('place');
           selected={x:stack.x,y:stack.y,storey:topFloor(stack)};invalidateLinks(state);
           exitTool();stage.signature='';save.markDirty();ui.haptic();refreshUI();break;
