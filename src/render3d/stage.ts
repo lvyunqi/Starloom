@@ -4,7 +4,8 @@ import {lanePoint} from '../game/tracks';
 import {CargoView} from './cargo';
 import {InstanceWindow,SurfaceView,VisibleRanges,upload} from './visibility';
 import {FleetView} from './fleet';
-import {pitch,snapColumn} from '../game/rings';
+import {UNIT} from '../game/beltGrid';
+import {pitch,snapColumn,wrapColumn} from '../game/rings';
 import {footprint} from '../game/forest';
 import {HarvestBeam} from './harvestBeam';
 import type {Target} from '../game/harvest';
@@ -25,7 +26,7 @@ import { STOREY_HEIGHT,radius,socket as resolvePort } from '../game/layout';
 import {cellScale, mount as socketPoint,assemblerScale,type Dock } from './planning';
 import { PortHints, Blueprint, RemovalPreview, arm, beamHeight, parcelSize, suspendedY } from './planning';
 import { OreMarkers } from './oreMarkers';
-import { sorterTile,sorterHeight,beltRun,endsAtMachine,accepts,connections,entries,outputs } from '../game/logistics';
+import { sorterTile,sorterHeight,beltRun,beltMouth,endsAtMachine,accepts,connections,entries,outputs } from '../game/logistics';
 import { BELT_SPEED } from '../game/data';
 import type { BeltTile, Direction, Tile, Sorter } from '../game/types';
 import * as THREE from 'three';
@@ -37,7 +38,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { MAP_W, MAP_H, DIRS, ITEMS, START_X, START_Y, WALK_SPEED, FLIGHT_TIERS } from '../game/index';
 import {
   tileDir as _tileDir, tilePoint as _tilePoint, tileQuat as _tileQuat, beltQuat as _beltQuat, tileBasis as _tileBasis,
-  raySpherePick, SPHERE_RADIUS,
+  SPHERE_RADIUS,
 } from '../geo/sphere';
 import { getBuildingKit, TILE_ALT } from './geoKit';
 import { buildRobot, poseRobot, type RobotModel } from './robot';
@@ -45,7 +46,7 @@ import {Gait} from './robotMotion';
 import { getOreKit, type OreId } from './oreKit';
 import { getFarOreGeometry } from './oreLod';
 import { getAnimKit, type RotorPart } from './animKit';
-import { buildDeck, makeBeltTexture, elevation } from './beltKit';
+import { buildDeck, makeBeltTexture, endInset, elevation } from './beltKit';
 
 // Render longitude is mirrored relative to grid x, so grid +x ("east") is screen-right when looking at the planet from outside.
 const SX = (x: number) => MAP_W - 1 - x;
@@ -165,8 +166,8 @@ export class Stage {
   private removal = new RemovalPreview();
   private markers=new OreMarkers();
   private portHints=new PortHints();
-  private stops=new Set<BeltTile>();
-  private starts=new Set<BeltTile>();
+  private stops=new Map<BeltTile,number>();
+  private starts=new Map<BeltTile,number>();
   private arms=new THREE.Group();
   private carriers=new Map<Sorter,ReturnType<typeof arm>>();
   private merges=new Set<BeltTile>();
@@ -587,11 +588,12 @@ export class Stage {
     const gg=new THREE.SphereGeometry(R+0.36,192,128);
     const spacing=Array.from({length:MAP_H},(_,i)=>pitch(i,map.rings));
     const gm=new THREE.ShaderMaterial({
-      uniforms:{spacing:{value:spacing}},
+      uniforms:{spacing:{value:spacing},detail:{value:0}},
       transparent:true,depthWrite:false,
       vertexShader:`varying vec3 v;
         void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
       fragmentShader:`varying vec3 v;
+        uniform float detail;
         uniform float spacing[${MAP_H}];
         float stripe(float x,float pixel,float gap,float width) {
           float d=abs(fract(x/gap+.5)-.5)*gap;
@@ -599,6 +601,7 @@ export class Stage {
         }
         float grid(float x,float pixel,float cells) {
           float result=stripe(x,pixel,1.,.45)*.34;
+          if(detail>0.)result=max(result,stripe(x,pixel,detail,.43)*.22);
           if(cells>=10.) result=max(result,stripe(x,pixel,5.,.72)*.56);
           if(cells>=20.) result=max(result,stripe(x,pixel,10.,1.08)*.75);
           return result;
@@ -627,7 +630,11 @@ export class Stage {
     this.scene.add(this.gridOverlay);
   }
 
-  setGridVisible(v: boolean) { if (this.gridOverlay) this.gridOverlay.visible = v; }
+  setGridVisible(v:boolean,detail=false) {
+    if(!this.gridOverlay)return;
+    this.gridOverlay.visible=v;
+    (this.gridOverlay.material as THREE.ShaderMaterial).uniforms.detail.value=detail?UNIT:0;
+  }
 
   /** Split visible ore into detailed and distant batches when the view or deposits change. */
   private updateOreLod() {
@@ -813,9 +820,14 @@ export class Stage {
       }
       for (const b of belts) {
         const from=entries(state,b);
-        if(endsAtMachine(state,b,b.dir)) this.stops.add(b);
-        if(endsAtMachine(state,b,from[0])) this.starts.add(b);
-        if(this.starts.has(b)||this.stops.has(b)||from.length>1) this.merges.add(b);
+        const stop=endsAtMachine(state,b,b.dir),start=endsAtMachine(state,b,from[0]);
+        const junction=start||stop||from.length>1;
+        if(junction)this.merges.add(b);
+        const inset=endInset(b,!junction&&(from[0]+2)%4!==b.dir);
+        if(stop)this.stops.set(b,.5);
+        else if(!beltMouth(state,b,b.dir))this.stops.set(b,from.length>1?1:1-inset);
+        if(start)this.starts.set(b,.5);
+        else if(!beltMouth(state,b,from[0]))this.starts.set(b,inset);
         this.defaultEntry.set(b,from[0]);
       }
       this.beltFaces=[];
@@ -946,7 +958,7 @@ export class Stage {
         this.cargo.put(d.id,box.matrix,true);
       }
       const pointOnBelt=(t:BeltTile,run:ReturnType<typeof beltRun>,distance:number,entry?:Direction)=>{
-        const p=this.starts.has(t)?Math.max(.5,distance):this.stops.has(t)?Math.min(.5,distance):distance;
+        const p=Math.max(this.starts.get(t)??-Infinity,Math.min(this.stops.get(t)??Infinity,distance));
         const from=!t.elevated && !t.bridge && entry!==undefined && entry!==t.dir ? entry : this.defaultEntry.get(t)!;
         return {path:lanePoint(t,from,p,run,this.merges.has(t)),from,p};
       };
@@ -989,7 +1001,7 @@ export class Stage {
           const next = lanePoint(t,from,p + 0.001,run,this.merges.has(t));
           this.itemDummy.up.copy(this.itemDummy.position).normalize();
           this.itemDummy.lookAt(...tilePoint(next.x,next.y,ITEM_ALT + elevation(t,p + 0.001,run)));
-          this.itemDummy.scale.set(1, 1, 1); this.itemDummy.updateMatrix();
+          this.itemDummy.scale.setScalar(t.fine?.88:1); this.itemDummy.updateMatrix();
           this.cargo.put(it.id,this.itemDummy.matrix);
         }
       }
@@ -1521,18 +1533,20 @@ export class Stage {
   pickPort(px:number,py:number) {
     return this.portHints.pick(px,py,(x,y,h)=>this.projectDir(x,y,h));
   }
-  pickTile(px: number, py: number,alt=0): { x: number; y: number } | null {
-    const ndc = new THREE.Vector2((px / this.width) * 2 - 1, -(py / this.height) * 2 + 1);
-    const rc = new THREE.Raycaster(); rc.setFromCamera(ndc, this.camera);
-    const o = rc.ray.origin, d = rc.ray.direction;
-    const hit = raySpherePick([o.x, o.y, o.z], [d.x, d.y, d.z],SPHERE_RADIUS+alt);
-    if(!hit) return null;
-    const rings=this.deposits?.rings;
-    if(pitch(hit.y,rings)===1) return {x:SX(hit.x),y:hit.y};
+  pickGrid(px:number,py:number,alt=0) {
+    const ndc=new THREE.Vector2(px/this.width*2-1,1-py/this.height*2);
+    const rc=new THREE.Raycaster();rc.setFromCamera(ndc,this.camera);
     const pos=rc.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(),SPHERE_RADIUS+alt),new THREE.Vector3());
-    if(!pos) return null;
-    const gridX=-Math.atan2(pos.z,pos.x)*MAP_W/(2*Math.PI)-.5;
-    return {x:snapColumn(gridX,hit.y,rings),y:hit.y};
+    if(!pos)return null;
+    const x=wrapColumn(-Math.atan2(pos.z,pos.x)*MAP_W/(2*Math.PI)-.5);
+    const y=Math.min(MAP_H-1,Math.max(0,Math.atan2(Math.hypot(pos.x,pos.z),pos.y)*MAP_H/Math.PI-.5));
+    return {x,y};
+  }
+  pickTile(px:number,py:number,alt=0) {
+    const p=this.pickGrid(px,py,alt);
+    if(!p)return null;
+    const y=Math.round(p.y);
+    return {x:snapColumn(p.x,y,this.deposits?.rings),y};
   }
   projectDir(x: number, y: number, alt = 0): { px: number; py: number; visible: boolean } {
     const p = tilePoint(x, y, alt);

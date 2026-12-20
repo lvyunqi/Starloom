@@ -1,3 +1,5 @@
+import {bindBeltNudge} from './input/beltNudge';
+import {DIVISIONS} from './game/beltGrid';
 import {powerReport,isPole,type GridReport} from './game/powerGrid';
 import {patchQueue,patchRecipeTimes} from './craftQueue';
 import {circuitHud,powerHeader,updateCircuit} from './powerHud';
@@ -19,7 +21,7 @@ import {
   unlocked, renewableOutputKW, planetWindPercent, canResearch, summarize, HAND_RECIPES, handcraftInfo,
 } from './index-reexports';
 import type { GameState, Tile, BuildingId, RecipeId, ItemId, SaveSummary, WorldSettings } from './index-reexports';
-import { BAG,STACK,bag,equipment,isKit,used,kitSeconds } from './game/inventory';
+import { BAG,STACK,bins,bag,equipment,isKit,used,kitSeconds } from './game/inventory';
 import type {Kit} from './game/types';
 import {glyph} from './cargoIcon';
 import {cargoCounts} from './game/drops';
@@ -31,7 +33,7 @@ import { dysonBuild } from './game/dyson';
 import { portName } from './game/layout';
 import { StoragePanel } from './input/storage';
 import { harvest } from './game/mining';
-import { accepts, adjacent, connections, portBudget, downstream,paths } from './game/logistics';
+import { accepts, adjacent, storageOutput, connections, portBudget, downstream,paths } from './game/logistics';
 import { diagnose, production } from './game/production';
 import type { BuildMode } from './game/construction';
 import { buildingIcon, itemIcon, tinyItemIcon } from './iconKit';
@@ -39,7 +41,7 @@ import { buildingIcon, itemIcon, tinyItemIcon } from './iconKit';
 export interface UIInfo {
   mode: BuildMode;
   anchor: { x: number; y: number } | null;
-  height:number;moving:number;
+  height:number;fineLanes:boolean;canNudge:boolean;moving:number;
   stacking:boolean;
   focus: number | null;
   reason: string;
@@ -125,6 +127,7 @@ export class UI {
     this.modal = root.querySelector('#modal')!;
     this.startScreen = root.querySelector('#start-screen')!;
     // A second touch may not generate a compatibility click while the first drives.
+    bindBeltNudge(root.querySelector<HTMLElement>('#plan')!,handler);
     const pressed = new Map<number, HTMLElement>();
     root.addEventListener('pointerdown', e => {
       const button = (e.target as Element).closest<HTMLElement>('button[data-action]');
@@ -558,7 +561,7 @@ export class UI {
       '<button class="mode ' + (info.mode === m ? 'on' : '') + '" data-action="place-mode" data-id="' + m + '">' + ['单格','批量'][i] + '</button>').join('');
     const batch = info.buildMode !== 'belt' && info.mode === 'batch' && !info.sorting && !info.bridging;
     const guideHtml = building ? '<span class="dirs">' + (info.stacking?'叠加储存箱':info.moving?'移动 ×'+info.moving:info.sorting?'分拣器':info.bridging?'跨线桥':
-        info.buildMode==='belt'?'<button data-action="height" data-id="-1" title="下降">下降</button><span class="belt-label">'+(info.height?'高架 '+info.height:'地面')+'</span><button data-action="height" data-id="1" title="上升">上升</button>':modes) +
+        info.buildMode==='belt'?(state.kits?'<button class="mode '+(info.fineLanes?'on':'')+'" data-action="fine-lanes" aria-pressed="'+info.fineLanes+'">精铺</button>':'')+'<button data-action="height" data-id="-1" title="下降">下降</button><span class="belt-label">'+(info.height?'高架 '+info.height:'地面')+'</span><button data-action="height" data-id="1" title="上升">上升</button>':modes) +
       '<button data-action="cancel-build" class="x" title="退出建造">✕</button></span>' : '<span class="gt">' + esc(g) + '</span>';
     if (this.guideEl.dataset.sig !== guideHtml) { this.guideEl.dataset.sig = guideHtml; this.guideEl.innerHTML = guideHtml; }
     this.guideEl.classList.toggle('hidden', info.dysonMode || !!info.selected || !g || (!!fl?.airborne && !building));
@@ -574,7 +577,8 @@ export class UI {
         '';
       const rotate=info.stacking||info.bridging||info.moving?'':info.sorting?'<button data-action="reverse-sorter" title="交换起点和终点">⇄</button>':
         '<button data-action="dir-button" title="旋转" data-id="' + (info.beltDir+1)%4 + '">↻</button>';
-      const controls='<div class="dirs shift">'+left+'</div><div class="dirs commit">'+rotate+
+      const nudge=info.canNudge?'<button class="belt-nudge" aria-label="滑动微调传送带位置" title="上下或左右滑动微调"><i></i>微调</button>':'';
+      const controls='<div class="dirs shift">'+left+nudge+'</div><div class="dirs commit">'+rotate+
         (a?'<button class="mode" data-action="clear-plan">取消</button><button class="mode on" data-action="confirm-line"' + (info.reason ? ' disabled' : '') + '>确认</button>':'')+'</div>';
       if (plan.dataset.sig !== controls) {
         plan.dataset.sig = controls;
@@ -608,7 +612,7 @@ export class UI {
       this.buildbar.innerHTML=tabs+'<div class="bb-drawer">'+scroll+'</div>'+'<div class="bb-hint"><span class="bb-gt"></span><span class="bb-costline"></span></div>';
     }
     for(const btn of this.buildbar.querySelectorAll<HTMLElement>('.bb')) {
-      const id=btn.dataset.id as Kit,n=state.kits?.[id]??0;
+      const id=btn.dataset.id as Kit,n=(state.kits?.[id]??0)+(id==='belt'?(state.beltQuarters??0)/DIVISIONS:0);
       btn.classList.toggle('sel',id==='sorter'?info.sorting:info.buildMode===id);
       btn.classList.toggle('locked',id!=='sorter'&&!u.buildings.has(id));
       btn.classList.toggle('poor',!n);
@@ -619,7 +623,7 @@ export class UI {
     const gtTxt = info.buildMode ? BUILDINGS[info.buildMode].hint : '选择建筑 · 拖动预览';
     if (gtEl && gtEl.textContent !== gtTxt) gtEl.textContent = gtTxt;
     const costEl = this.buildbar.querySelector('.bb-costline') as HTMLElement | null;
-    const costHtml=info.buildMode?'库存 '+(state.kits?.[info.buildMode]??0):'';
+    const costHtml=info.buildMode?'库存 '+((state.kits?.[info.buildMode]??0)+(info.buildMode==='belt'?(state.beltQuarters??0)/DIVISIONS:0)):'';
     if (costEl && costEl.innerHTML !== costHtml) costEl.innerHTML = costHtml;
     this.patchBuildbar();
     this.buildbar.classList.toggle('hidden', info.dysonMode);
@@ -693,9 +697,9 @@ export class UI {
         const title=b.elevated?'跨线桥':level!==exit?level+' → '+exit:level?'高架 '+level:'地面';
         return '<button class="btn belt-layer" data-action="belt-layer" data-id="'+i+'" aria-pressed="'+(t===b)+'">'+title+'</button>';
       }).join('');
-      html = '<div class="ins-row"><span>'+choices+'</span><span>方向 <b class="amber">' + DIR_NAMES[t.dir as number] + '</b></span><span>Lv.'+(t.tier??1)+' · '+Math.round(logisticsRates(t.tier??1).belt)+' 件/分</span><span><span data-dyn="b0">' + t.items.length + '</span> 件物品</span></div>' +
+      html = '<div class="ins-row"><span>'+choices+'</span><span>方向 <b class="amber">' + DIR_NAMES[t.dir as number] + '</b></span><span>Lv.'+(t.tier??1)+' · '+Math.round(logisticsRates(t.tier??1).belt)+' 件/分</span><span data-dyn="b0"></span></div>' +
         '<div class="ins-actions">'+tierTools(t.tier,'upgrade-industry')+'<button class="btn" data-action="rotate-belt">↻</button><button class="btn good" data-action="select-segment">全段选择</button>' +
-        (layers.length>1||t.level||t.rise?'':
+        (layers.length>1||t.level||t.rise||t.fine?'':
           '<button class="btn" data-action="bridge" data-id="add">架桥</button>') + '</div>';
     } else if (t.type === 'miner'||t.type==='pump'||t.type==='well') {
       html = '<div class="ins-row">Lv.'+(t.tier??1)+' · '+(t.type==='miner'?'单点采速 ':'采速 ')+Math.round((t.type==='miner'?60/MINER_TIME:60)*INDUSTRY_RATE[t.tier??1])+'/分 · 功耗 '+Math.round(b.power*INDUSTRY_POWER[t.tier??1])+' kW</div><div class="bar"><i data-dyn="bar" style="width:0%"></i></div><div class="ins-row"><span data-dyn="state">开采中 · 0%</span><span data-dyn="out">出货 —</span></div>' +
@@ -800,14 +804,21 @@ export class UI {
       const cell = adjacent(state,t,t.dir);
       const next = cell?.type === 'belt' ? downstream(t,cell) : cell;
       const id = t.items[0]?.id;
-      const links=connections(state).outgoing.get(t);
+      const network=connections(state);
+      const source=network.incoming.get(t)?.find(link=>!link.sorter&&link.source.type==='storage');
+      if(source?.source.type==='storage'){
+        const box=source.source,out=storageOutput(bins(box),network.outgoing.get(box)!,source);
+        const level=box.stacked?' · '+((out?.floor??source.sourceStorey??0)+1)+' 层':'';
+        set('ports','储存箱 '+portName(box,t)+level+' · '+(out?'待发 '+ITEMS[out.id].name:'无待发货物'));
+      }else set('ports','');
+      const links=network.outgoing.get(t);
       const direct=links?.find(link=>!link.sorter);
       if(direct) {
         const dest=direct.target;
         const label='直连'+BUILDINGS[dest.type].short+' · '+portName(dest,t)+'进料';
         set('hint',id&&!accepts(dest,id)?label+' · 下游无法接收'+ITEMS[id].name:label);
       } else if(links) set('hint','已接出料分拣器');
-      else if(!next) set('hint','末端悬空 · 接入下一格或储存箱');
+      else if(!next) set('hint',t.items.some(i=>i.p>=.999)?'末端积货 · 等待接通下游':'末端悬空 · 接入下一格或储存箱');
       else if(next.type==='belt') set('hint',next.dir===(t.dir+2)%4?'相向传送带 · 旋转其中一段':'');
       else set('hint','未连接 · 检查入口数量和配方');
     } else if(isTower(t))set('tower','储能 '+fmt(t.energy)+' / '+specs[t.type].mj+' MJ　货仓 '+t.bays.length+' / '+specs[t.type].slots);
@@ -841,7 +852,9 @@ export class UI {
       set('in', '太阳帆 ' + (t.inbuf.solar_sail || 0) + ' / 40');
       set('bag', '背包 ' + (state.inv.solar_sail || 0) + ' 枚');
     } else if (t.type === 'belt') {
-      const el = this.inspectorWrap.querySelector('[data-dyn="b0"]'); if (el) el.textContent = String(t.items.length);
+      const cargo=new Map<ItemId,number>();
+      for(const {id} of t.items)cargo.set(id,(cargo.get(id)??0)+1);
+      set('b0',Array.from(cargo,([id,n])=>ITEMS[id].name+' ×'+n).join(' · ')||'空载');
       const dirEl = this.inspectorWrap.querySelector('.ins-row b.amber'); if (dirEl) dirEl.textContent = DIR_NAMES[t.dir as number];
     } else if ('recipe' in t) {
       const mt = t as any; const rec = mt.recipe ? RECIPES[mt.recipe as RecipeId] : null;

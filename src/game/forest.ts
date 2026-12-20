@@ -38,6 +38,7 @@ export function forest(m:GeneratedMap) {
   return cache.get(m)!;
 }
 export function footprint(t:Tile,visit:(x:number,y:number)=>void) {
+  if(t.type==='belt'&&t.fine){visit(wrap(Math.round(t.x)),Math.round(t.y));return;}
   const r=radius(t.type);
   for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++)visit(wrap(t.x+i*(t.pitch??1)),t.y+j);
 }

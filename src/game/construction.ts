@@ -1,3 +1,4 @@
+import {beltCost,fineAligned,fineDock,fineStep,spendQuarter} from './beltGrid';
 import {pitch,gridNeighbor} from './rings';
 import { blocked,overlaps,span,address,radius,MAX_BELT_LEVEL,hasDockLevel,storageBeltCell,STORAGE_SLOTS } from './layout';
 import { reservedDocks, beltStart, installSorter, invalidateLinks } from './logistics';
@@ -24,6 +25,8 @@ export function preview(s: GameState, plan: Plan) {
   const cells:import('./stroke').Draft[] = [{...origin,dir}];
   const reserved=type==='belt'&&s.sorters?.length?reservedDocks(s):undefined;
   const size=s.gridWidth?span(type):1;
+  const fine=type==='belt' && !!plan.path?.[0]?.fine;
+  if(fine&&!s.kits)return {cells,reason:'当前背包不支持精铺'};
   let reason = '';
   if (!Number.isInteger(count) || count < 1 || count > (plan.path ? 128 : 12)) return { cells, reason: '数量应为 1 至 12' };
   if (recipe && RECIPES[recipe]?.building !== type) reason = '建筑与配方不匹配';
@@ -32,12 +35,13 @@ export function preview(s: GameState, plan: Plan) {
   for (let i = 0; i < count; i++) {
     if(plan.path) cells[i]=plan.path[i];
     const t = cells[i];
-    if(t.x%pitch(t.y,s.geology?.rings)) reason='未对齐当前纬圈';
+    if(!!t.fine!==fine)return {cells,reason:'请统一传送带格距'};
+    if(fine?!fineAligned(t,s.geology?.rings):t.x%pitch(t.y,s.geology?.rings)) reason='未对齐当前纬圈';
     if(type==='belt') {
       if(s.gridWidth && coversDeposit(getMap(s),type,t.x,t.y,1)) reason='矿点占用 · '+address(t);
       if(reserved?.(t)) reason='接口已有分拣器';
       if(i) {
-        const prev=cells[i-1],next=gridNeighbor(prev.x,prev.y,prev.dir,s.geology?.rings);
+        const prev=cells[i-1],next=fine?fineStep(prev,prev.dir,s.geology?.rings):gridNeighbor(prev.x,prev.y,prev.dir,s.geology?.rings);
         if(!reason && (!next||next.x!==t.x||next.y!==t.y)) reason='传送带未接上纬圈';
       }
       const level=t.level??0,exit=t.rise??level,prev=cells[i-1];
@@ -46,11 +50,12 @@ export function preview(s: GameState, plan: Plan) {
       if(cells.slice(0,i).some(c=>address(c)===address(t))) reason='传送带蓝图重叠';
     }
     const existing=s.tiles[address(t)];
+    if(type==='belt' && existing?.type==='belt' && !!existing.fine!==fine)reason='不同格距带段重叠';
     if(type==='belt' && t.feed!==undefined) {
       if(t.dir===(t.feed+2)%4) reason='出口不能回头';
       if(t.level && !Object.values(s.tiles).some(box=>box.type==='storage' && hasDockLevel(box,t.level!) &&
         STORAGE_SLOTS.some(slot=>{
-          const dock=storageBeltCell(box,t.feed!,slot,s);
+          const dock=t.fine?fineDock(box,t.feed!,slot):storageBeltCell(box,t.feed!,slot,s);
           return dock && address(dock)===address(t);
         }))) reason='该高度没有储存箱出口';
     }
@@ -72,8 +77,8 @@ export function preview(s: GameState, plan: Plan) {
       }
       continue;
     }
-    if(!reason && (blocked(s,t,size,type,t)||cells.slice(0,i).some(c=>overlaps(t,size,c,size,s.geology?.rings)))) reason='占地冲突 · '+address(t);
-    const check = canPlace(s, type, t.x, t.y,t.dir);
+    if(!reason && !fine && (blocked(s,t,size,type,t)||cells.slice(0,i).some(c=>overlaps(t,size,c,size,s.geology?.rings)))) reason='占地冲突 · '+address(t);
+    const check = canPlace(s, type, t.x, t.y,t.dir,fine,t.level);
     if (!check.ok && !reason) reason = check.reason + ' · ' + t.x + ',' + t.y;
     if (!plan.path && i < count - 1) {
       const next = neighbor(t.x,t.y,dir,s.geology?.rings);
@@ -83,7 +88,8 @@ export function preview(s: GameState, plan: Plan) {
   }
   const cost = BUILDINGS[type].cost;
   if(s.kits) {
-    const missing=count-Number(!!plan.reuse)-(s.kits[type]??0);
+    const added=count-Number(!!plan.reuse);
+    const missing=(fine?beltCost(s,added):added)-(s.kits[type]??0);
     if(missing>0) reason='还缺'+BUILDINGS[type].short+' ×'+missing;
     return {cells,reason};
   }
@@ -120,11 +126,12 @@ export function buildLine(s: GameState, plan: Plan) {
       layers.sort((a,b)=>(a.level??0)-(b.level??0));
       const base=layers.shift()!;
       s.tiles[address(t)]={...base,decks:layers};
-      if(s.kits) s.kits.belt!--;
+      if(s.kits && t.fine) spendQuarter(s);
+      else if(s.kits) s.kits.belt!--;
       else for(const id of Object.keys(BUILDINGS.belt.cost) as ItemId[]) s.inv[id]=(s.inv[id]??0)-BUILDINGS.belt.cost[id]!;
       s.stats.placed++;continue;
     }
-    const placed=place(s, plan.type, t.x, t.y, { dir: t.dir, recipe: plan.recipe,wide:!!s.gridWidth && !!radius(plan.type) });
+    const placed=place(s, plan.type, t.x, t.y, { dir: t.dir, fine:t.fine, level:t.level, recipe: plan.recipe,wide:!!s.gridWidth && !!radius(plan.type) });
     if(placed.tile?.type==='belt') {placed.tile.feed=t.feed;placed.tile.level=t.level;placed.tile.rise=t.rise;}
     if(placed.tile?.wide) placed.tile.size=span(placed.tile.type);
   }

@@ -1,3 +1,5 @@
+import {fineEntry} from './beltGrid';
+import {extendFine} from './fineStroke';
 import {coversDeposit} from './clearance';
 import {pitch,snapColumn} from './rings';
 import { beltOwner,owner,blocked,offset,wrap } from './layout';
@@ -6,13 +8,14 @@ import { neighbor } from './sim';
 import type { Direction, GameState } from './types';
 
 export type Cell = { x:number; y:number };
-export type Draft = Cell & { dir:Direction; level?:number; rise?:number; feed?:Direction; reroute?:boolean };
+export type Draft = Cell & { dir:Direction; fine?:boolean; level?:number; rise?:number; feed?:Direction; reroute?:boolean };
 const delta = (a:number,b:number) => ((b-a+MAP_W*1.5)%MAP_W)-MAP_W/2;
 const equal = (a:Cell,b:Cell) => a.x===b.x && a.y===b.y;
 
 export function extendStroke(path:Draft[], target:Cell, belt:boolean, facing:Direction, state:GameState,height=0) {
   const last=path[path.length-1];
   if(!last || equal(last,target)) return '';
+  if(belt&&last.fine)return extendFine(path,target,state,height);
   // Walk cell boundaries in crossing order, preferring the current axis at a tie.
   const dx=delta(last.x,target.x), dy=target.y-last.y;
   const rings=state.geology?.rings;
@@ -43,9 +46,17 @@ export function extendStroke(path:Draft[], target:Cell, belt:boolean, facing:Dir
       if(belt && path.length>1) path[path.length-1].dir=path[path.length-2].dir;
       continue;
     }
+    const small=belt&&fineEntry(state,tail,dir,height);
+    if(small){
+      const lane=[small,...small.decks??[]].find(b=>(b.level??0)===height);
+      if(lane?.dir===(dir+2)%4)return '前方逆向';
+      tail.dir=dir;
+      return '已接入';
+    }
     if(belt && coversDeposit(state._map,'belt',next.x,next.y,1)) return '矿点占用';
     if(path.some(c=>equal(c,next))) return '已有蓝图';
     const existing=(belt?beltOwner:owner)(state,next);
+    if(belt&&existing?.type==='belt'&&existing.fine)return '请切换精铺接入';
     if(existing && !(belt && existing.type==='belt' && !existing.bridge &&
       ![existing,...existing.decks??[]].some(t=>(t.level??0)===height || (t.rise??t.level??0)===height))) {
       if(belt && existing.type==='belt' && [existing,...existing.decks??[],...existing.bridge?[existing.bridge]:[]]

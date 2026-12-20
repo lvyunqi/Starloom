@@ -1,3 +1,4 @@
+import {UNIT,fineStep,joinLegacy,fineEntry,fineDock} from './beltGrid';
 import {DOOR_RUN,normalRun,type BeltRun} from './tracks';
 export {DOOR_RUN,normalRun,track,doorTrack,junction} from './tracks';
 import {isTower,room,supplies,specs,bayFor,type Supply} from './freight';
@@ -11,8 +12,21 @@ import { DIRS, EJECTOR_CAP, MACHINE_IN_CAP, RECIPES, ITEMS } from './data';
 import type { BeltTile, Direction, GameState, ItemId, Sorter, Tile, PortRef } from './types';
 
 export function adjacent(s: GameState, t: Tile, d: number) {
+  if(t.type==='belt') {
+    const level=(d===t.dir?t.rise:undefined)??t.level??0;
+    if(t.fine){
+      const p=fineStep(t,d,s.geology?.rings);
+      const cell=p&&s.tiles[address(p)];
+      if(cell?.type==='belt'&&cell.fine)return cell;
+      return joinLegacy(s,t,d,level);
+    }
+    const small=fineEntry(s,t,d,level);
+    if(small)return small;
+  }
   const p=gridNeighbor(t.x,t.y,d,s.geology?.rings);
-  return p?s.tiles[p.x+','+p.y]:undefined;
+  const cell=p?s.tiles[address(p)]:undefined;
+  if(t.type==='belt'&&cell?.type==='belt'&&cell.fine)return;
+  return cell;
 }
 
 export function accepts(t: Tile, item?: ItemId) {
@@ -110,14 +124,28 @@ export function remainingLanes(cell:BeltTile,removed:Set<Tile>):BeltTile|undefin
   }
   return base;
 }
+// entries() falls back to a straight rail on a free end. Keep that
+// placeholder distinct from a physical connection, including on bridges.
+export function beltMouth(s:GameState,b:BeltTile,d:number) {
+  const out=d===b.dir;
+  const links=connections(s);
+  if(out ? links.outgoing.get(b)?.some(l=>!l.sorter)
+         : links.incoming.get(b)?.some(l=>!l.sorter&&l.entry===d))return true;
+  const n=adjacent(s,b,d);
+  if(n?.type!=='belt')return false;
+  if(out) {
+    const next=downstream(b,n);
+    return !!next&&next.dir!==(d+2)%4;
+  }
+  return paths(n).some(t=>t.dir===(d+2)%4 && (t.rise??t.level??0)===(b.level??0));
+}
+
 export function entries(s: GameState, b: BeltTile) {
   if (b.elevated || b.bridge) return [(b.dir + 2) % 4 as Direction];
   const dirs: Direction[] = [];
-  const feeds = connections(s).incoming.get(b) ?? [];
   for (const i of [2, 1, 3]) {
     const d = (b.dir + i) % 4 as Direction;
-    const n = adjacent(s, b, d);
-    if ((n?.type === 'belt' && paths(n).some(t=>t.dir===(d+2)%4 && (t.rise??t.level??0)===(b.level??0))) || feeds.some(f => !f.sorter && f.entry === d)) dirs.push(d);
+    if (beltMouth(s,b,d)) dirs.push(d);
   }
   return dirs.length ? dirs : [(b.dir + 2) % 4 as Direction];
 }
@@ -150,6 +178,19 @@ function directDock(b:Pick<BeltTile,"level"|"rise"|"dir"|"feed"|"elevated">,side
   if((b.rise??b.level??0)===level && b.dir===(side+2)%4) return 'in';
 }
 
+// A precision lane must run along the socket normal to use the door.
+// A lane parallel to the wall stays independent even directly in front of it.
+function dockLanes(s:GameState,box:Tile,side:number,slot:number,level:number) {
+  const near=s.tiles[address(fineDock(box,side,slot))];
+  if(near?.type==='belt'&&near.fine){
+    const lanes=paths(near).filter(b=>directDock(b,side,level));
+    if(lanes.length)return lanes;
+  }
+  const cell=storageBeltCell(box,side,slot,s);
+  const root=cell&&s.tiles[address(cell)];
+  return root?.type==='belt'&&!root.fine?paths(root).filter(b=>directDock(b,side,level)):[];
+}
+
 // Index the landing cells once per preview/network rebuild. Crossing the
 // landing at right angles or on a different deck is still allowed.
 export function reservedDocks(s:GameState) {
@@ -158,11 +199,12 @@ export function reservedDocks(s:GameState) {
     const box=s.tiles[out?f.from:f.to],other=s.tiles[out?f.to:f.from];
     if(box?.type!=='storage'||!other) continue;
     const {side,slot}=(out?f.fromPort:f.toPort)??socket(box,other);
-    const cell=storageBeltCell(box,side,slot,s);
-    if(!cell) continue;
-    const key=address(cell),list=byCell.get(key)??[];
-    list.push({box,side,level:storageLevel((out?f.fromStorey:f.toStorey)??0)});
-    byCell.set(key,list);
+    for(const cell of [storageBeltCell(box,side,slot,s),fineDock(box,side,slot)]) {
+      if(!cell) continue;
+      const key=address(cell),list=byCell.get(key)??[];
+      list.push({box,side,level:storageLevel((out?f.fromStorey:f.toStorey)??0)});
+      byCell.set(key,list);
+    }
   }
   return (b:Pick<BeltTile,'x'|'y'|'dir'|'feed'|'level'|'rise'|'elevated'>,box?:Tile)=>
     byCell.get(address(b))?.some(r=>(!box||r.box===box)&&directDock(b,r.side,r.level));
@@ -193,9 +235,7 @@ export function sorterError(s:GameState,from:string,to:string,fromStorey=0,toSto
   for(const [t,key,p,storey] of [[a,from,pa,fromStorey],[b,to,pb,toStorey]] as const) {
     if(!t.wide) continue;
     if(t.type==='storage') {
-      const cell=storageBeltCell(t,p.side,p.slot,s);
-      const root=cell && s.tiles[address(cell)];
-      if(root?.type==='belt' && paths(root).some(b=>directDock(b,p.side,storageLevel(storey))))
+      if(dockLanes(s,t,p.side,p.slot,storageLevel(storey)).length)
         return '接口已有传送带';
     }
     if(s.sorters?.some(f=>{
@@ -248,6 +288,18 @@ export function detachSorter(s:GameState,index:number) {
 }
 
 export interface Link { sorter?:Sorter; source: Tile; target: Tile; entry: Direction; sourceStorey?:number; targetStorey?:number }
+// The inspector and production use the same bin selection, including a
+// stacked box's overflow when there is no dedicated outlet on that floor.
+export function storageOutput(layers:ReturnType<typeof bins>,links:Link[],link:Link) {
+  const {sourceStorey=0,sorter,target,targetStorey=0}=link;
+  const floor=sourceStorey||layers.findIndex((bin,i)=>Object.values(bin).some(n=>n)&&
+    (!i||!links.some(l=>l.sourceStorey===i)));
+  const bin=layers[floor];
+  if(!bin)return;
+  const id=(Object.keys(bin) as ItemId[]).find(k=>bin[k]&&
+    (!sorter||target.type==='belt'||acceptsAt(target,k,targetStorey)));
+  if(id)return {bin,id,floor};
+}
 interface Network {
   placed: number; removed: number;
   incoming: Map<Tile, Link[]>; outgoing: Map<Tile, Link[]>;
@@ -273,9 +325,9 @@ export function connections(s: GameState): Network {
       const dx=offset(box.x,belt.x)/(box.pitch??1),dy=belt.y-box.y;
       const side=source.type==='storage'?(link.entry+2)%4:link.entry;
       const lane=side%2?dy:dx;
-      const short=Math.max(Math.abs(dx),Math.abs(dy))===1;
+      const short=!belt.fine&&Math.max(Math.abs(dx),Math.abs(dy))===1;
       const floor=source.type==='storage'?link.sourceStorey:link.targetStorey;
-      const door={side,shift:-lane*.5,short,height:(floor??0)*STOREY_HEIGHT};
+      const door={side,shift:belt.fine?0:-lane*.5,short,height:(floor??0)*STOREY_HEIGHT};
       const extra=short?DOOR_RUN-1:DOOR_RUN;
       if(source.type==='storage') {
         range.input=door;
@@ -292,11 +344,8 @@ export function connections(s: GameState): Network {
   for (const source of Object.values(s.tiles)) {
     if(source.type==='storage') for(let storey=0;storey<=(source.stacked??0);storey++)
       for(const d of [0,1,2,3] as Direction[]) for(const slot of STORAGE_SLOTS) {
-      const cell=storageBeltCell(source,d,slot,s);
-      const root=cell&&s.tiles[address(cell)];
-      if(root?.type!=='belt') continue;
       const level=storageLevel(storey);
-      for(const belt of paths(root)) {
+      for(const belt of dockLanes(s,source,d,slot,level)) {
         const direction=directDock(belt,d,level);
         if(!direction||reserved(belt,source)) continue;
         if(direction==='out') connect({source,target:belt,entry:(d+2)%4 as Direction,sourceStorey:storey});
@@ -326,6 +375,27 @@ export function connections(s: GameState): Network {
   }
   const network = { placed, removed, incoming, outgoing,ranges };
   networks.set(s, network);
+  // A fine lane centres its last tile on the ordinary grid edge. Keep the
+  // whole small bend and trim the shared half-tile from the large deck.
+  for(const cell of Object.values(s.tiles)) {
+    if(cell.type!=='belt'||!cell.fine)continue;
+    for(const fine of paths(cell)) {
+      for(let d=0;d<4;d++) {
+        const other=adjacent(s,fine,d);
+        if(other?.type!=='belt'||other.fine)continue;
+        const input=d===fine.dir;
+        const b=input?downstream(fine,other):paths(other).find(t=>t.dir===(d+2)%4&&downstream(t,cell)===fine);
+        if(!b||b.elevated||b.bridge)continue;
+        const side=(d+2)%4;
+        if(input ? b.dir===side||entries(s,b).length!==1 : adjacent(s,b,b.dir)!==cell)continue;
+        const run=ranges.get(b)??{start:0,length:1};
+        if(input?run.input||run.start>0:run.output||run.start+run.length<1)continue;
+        if(input)run.start+=UNIT/2;
+        run.length-=UNIT/2;
+        ranges.set(b,run);
+      }
+    }
+  }
   return network;
 }
 
@@ -335,7 +405,7 @@ export function beltRun(s:GameState,b:BeltTile) {
 
 // A machine without a direct connector leaves the last half-cell clear for the sorter.
 export function endsAtMachine(s:GameState,b:BeltTile,side:number) {
-  if(b.level || b.rise || b.elevated) return false;
+  if(b.fine || b.level || b.rise || b.elevated) return false;
   const links=connections(s);
   // A direct door extension must never be clipped by a neighbouring casing.
   if(side===b.dir ? links.ranges.get(b)?.output :

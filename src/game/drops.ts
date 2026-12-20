@@ -1,3 +1,4 @@
+import {lengthOf} from './beltGrid';
 import {dirToUV,tileBasis,tilePoint,SPHERE_RADIUS} from '../geo/sphere';
 import {ITEMS,MAP_H,MAP_W} from './data';
 import {isKit,stow,take,type CargoId} from './inventory';
@@ -48,7 +49,7 @@ export function spillBin(s:GameState,p:Point,bin:Inventory,layer:number) {
 export function spillBelt(s:GameState,b:BeltTile) {
   const h=b.level??(b.elevated?1:0);
   for(const item of b.items){
-    const p=offset(b,-b.dir*Math.PI/2,(item.p-.5)*10);
+    const p=offset(b,-b.dir*Math.PI/2,(item.p-.5)*10*lengthOf(b));
     spill(s,item.id,1,p,2+BELT_HEIGHT*(h+((b.rise??h)-h)*item.p));
   }
 }

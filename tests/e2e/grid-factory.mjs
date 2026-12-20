@@ -21,6 +21,9 @@ try {
   await page.evaluate(()=>{
     const g=window.__starloom,s=structuredClone(g.state);
     s.tiles={};s.sorters=[];s.kits={belt:30,sorter:4,storage:4};
+    s._map.res.fill(null);
+    s.tiles['21,62']={type:'wind',x:21,y:62};
+    s.tiles['23,62']={type:'wind',x:23,y:62};
     s.tiles['20,60']={type:'storage',x:20,y:60,wide:true,size:2,capacity:24,slots:{iron_ingot:12},pulse:0};
     const machine={wide:true,tier:1,inbuf:{},outbuf:{},progress:0,working:false};
     s.tiles['24,60']={...machine,x:24,y:60,type:'assembler',recipe:'gear',size:4};
@@ -57,8 +60,14 @@ try {
   await action('cancel-remove');
   await build('belt');await frame();
   for(const yaw of [0,.78,-.56]) {
-    await page.evaluate(y=>{window.__starloom.stage.cam.yaw=y;},yaw);
+    await page.evaluate(y=>{window.__lastPad=null;window.__starloom.stage.cam.yaw=y;},yaw);
     await frame();
+    await page.waitForFunction(()=>{
+      const pt=window.__starloom.stage.projectDir(20.83,60.5,2.6);
+      const prev=window.__lastPad;
+      window.__lastPad=pt;
+      return prev && Math.hypot(pt.px-prev.px,pt.py-prev.py)<.05;
+    });
     await drag([20.83,60.5,2.6],[22.19,61,2.6]);
     await shot('dock-'+yaw);
     const state=await info();

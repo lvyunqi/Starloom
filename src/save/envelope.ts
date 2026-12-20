@@ -1,3 +1,4 @@
+import {fineAligned,DIVISIONS} from '../game/beltGrid';
 import { MAX_BELT_LEVEL } from '../game/layout';
 import {ATMOSPHERE_HEIGHT,BURST_FACTOR,type Velocity} from '../game/flight';
 import {validDrops} from '../game/drops';
@@ -94,6 +95,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
   for (const [k, v] of Object.entries(g.inv)) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return { ok: false, reason: '库存数据无效：' + k };
   }
+  if(g.beltQuarters!==undefined&&(!g.kits||!Number.isInteger(g.beltQuarters)||typeof g.beltQuarters!=='number'||g.beltQuarters<0||g.beltQuarters>=DIVISIONS))return {ok:false,reason:'传送带余料无效'};
   if(g.kits!==undefined && (!isObj(g.kits)||Object.entries(g.kits).some(([id,n])=>!isKit(id)||typeof n!=='number'||!Number.isSafeInteger(n)||n<0))) return {ok:false,reason:'设备库存无效'};
   if(g.jobs!==undefined && !validJobs(g.jobs)) return {ok:false,reason:'制造队列无效'};
   if (!isObj(g.tiles)) return { ok: false, reason: '存档缺少建筑数据' };
@@ -103,7 +105,8 @@ export function validateEnvelope(raw: unknown): ValidationResult {
     if (typeof t.x !== 'number' || typeof t.y !== 'number' || !Number.isFinite(t.x) || !Number.isFinite(t.y)) return { ok: false, reason: '建筑坐标无效：' + k };
     const [kx, ky] = k.split(',').map(Number);
     if (kx !== t.x || ky !== t.y) return { ok: false, reason: '建筑坐标与键不一致：' + k };
-    if (t.x < 0 || t.x >= MAP_W || t.y < 0 || t.y >= MAP_H || !Number.isInteger(t.x) || !Number.isInteger(t.y)) return { ok: false, reason: '建筑坐标越界：' + k };
+    if(t.fine!==undefined&&(!g.kits||t.type!=='belt'||t.fine!==true||t.bridge))return {ok:false,reason:'精铺标记无效'};
+    if (t.fine?!fineAligned({x:t.x,y:t.y}):t.x < 0 || t.x >= MAP_W || t.y < 0 || t.y >= MAP_H || !Number.isInteger(t.x) || !Number.isInteger(t.y)) return { ok: false, reason: '建筑坐标越界：' + k };
     const type = t.type as string;
     if (t.facing !== undefined && (typeof t.facing!=='number' || ![0,1,2,3].includes(t.facing))) return {ok:false,reason:'建筑朝向无效'};
     if(t.tier!==undefined&&(typeof t.tier!=='number'||![1,2,3].includes(t.tier as number))) return {ok:false,reason:'设备等级无效：'+k};
@@ -121,7 +124,7 @@ export function validateEnvelope(raw: unknown): ValidationResult {
       const decks=Array.isArray(t.decks)?t.decks:[];
       const heights=new Set<number>();
       for(const d of [t,...decks]) {
-        if(!isObj(d)||d.type!=='belt'||d.x!==t.x||d.y!==t.y||!Array.isArray(d.items)||typeof d.dir!=='number'||![0,1,2,3].includes(d.dir)||(d.tier!==undefined&&![1,2,3].includes(d.tier as number))) return {ok:false,reason:'高架带无效'};
+        if(!isObj(d)||d.fine!==t.fine||d.type!=='belt'||d.x!==t.x||d.y!==t.y||!Array.isArray(d.items)||typeof d.dir!=='number'||![0,1,2,3].includes(d.dir)||(d.tier!==undefined&&![1,2,3].includes(d.tier as number))) return {ok:false,reason:'高架带无效'};
         if(d.feed!==undefined && (typeof d.feed!=='number'||![0,1,2,3].includes(d.feed))) return {ok:false,reason:'出口方向无效'};
         const h=d.level??0,exit=d.rise??h;
         if(typeof h!=='number'||typeof exit!=='number'||![h,exit].every(v=>Number.isInteger(v)&&v>=0&&v<=MAX_BELT_LEVEL)||Math.abs(h-exit)>1||heights.has(h)||heights.has(exit)) return {ok:false,reason:'带层重叠'};
