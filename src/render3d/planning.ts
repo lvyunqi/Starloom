@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { offset,wrap,tripleFace,portPad,STORAGE_SLOTS,address,mounting as socket,STOREY_HEIGHT } from '../game/layout';
 import { buildDeck,elevation } from './beltKit';
 import { sorterTile,sorterHeight,downstream, adjacent, entries, track, connections } from '../game/logistics';
-import type { BeltTile, Tile, PortRef } from '../game/types';
+import type { BeltTile, Tile, PortRef, Dock } from '../game/types';
+export type { Dock } from '../game/types';
 import { TILE_ALT } from './geoKit';
 import {pitch} from '../game/rings';
 import { MAP_W, DIRS, type Direction, type GameState } from '../game';
@@ -55,7 +56,6 @@ warningFlow.uniforms.outage.value=true;
 const square=new THREE.PlaneGeometry(3.15,3.15).rotateX(-Math.PI/2);
 const plate=new THREE.MeshBasicMaterial({transparent:true,depthTest:false,depthWrite:false,toneMapped:false,side:THREE.DoubleSide,opacity:.86});
 
-export interface Dock { t:Tile;storey:number;port:PortRef }
 type Pad=Dock & {pad:Cell;key:string};
 function dockKey(d?:Dock) {
   return d && address(d.t)+'@'+d.storey+':'+d.port.side+'_'+d.port.slot;

@@ -1,7 +1,7 @@
 import {fineAligned,DIVISIONS} from '../game/beltGrid';
 import { MAX_BELT_LEVEL } from '../game/layout';
 import {ATMOSPHERE_HEIGHT,BURST_FACTOR,type Velocity} from '../game/flight';
-import {validDrops} from '../game/drops';
+import {validDrops,restoreBeltRemainder} from '../game/drops';
 import {validFelled} from '../game/forest';
 import { validOrbit, validParcels, type Orbit } from '../game/orbit';
 import {flightTier,FLIGHT_TIERS} from '../game/data';
@@ -12,7 +12,7 @@ import {validGeology} from '../game/deposits';
 import type { GameState } from '../game/types';
 import { isKit,used,BOX } from '../game/inventory';
 import { validJobs } from '../game/craftPlan';
-import { ITEMS, MAP_W, MAP_H } from '../game/data';
+import { ITEMS, MAP_W, MAP_H, START_X, START_Y } from '../game/data';
 
 export const SAVE_FORMAT = 'starloom-save';
 export const SAVE_VERSION = 1;
@@ -212,7 +212,12 @@ export function parseEnvelope(text: string): ValidationResult {
   if (typeof text !== 'string' || text.trim() === '') return { ok: false, reason: '存档内容为空' };
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { return { ok: false, reason: '存档不是合法的 JSON 文本' }; }
-  return validateEnvelope(raw);
+  const result=validateEnvelope(raw);
+  if(result.ok&&result.env){
+    const {game,view}=result.env;
+    restoreBeltRemainder(game,{x:view?.bx??START_X,y:view?.by??START_Y});
+  }
+  return result;
 }
 
 export interface SaveSummary { savedAt: string; seed: number; minutes: number; buildings: number; machines: number; sails: number; techs: number; placed: number }

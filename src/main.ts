@@ -1,12 +1,12 @@
 import {shiftBelt,nudgeAxis} from './game/fineStroke';
-import {BeltSteering} from './input/beltSteering';
-import {DIVISIONS,snapLane} from './game/beltGrid';
+import {BeltSteering,outletSwipe,sameDock} from './input/beltSteering';
+import {finePosition,snapLane} from './game/beltGrid';
 import {fieldAt,portless,setMechPosition} from './game/powerGrid';
 import {dockRoute} from './game/beltRouting';
 import {pitch,snapColumn} from './game/rings';
 import {STEP} from './game/rates';
 import {MineralHUD} from './mineralHUD';
-import {flightTier,walkSpeed} from './game/data';
+import {DIRS,flightTier,walkSpeed} from './game/data';
 import {scout,deploy} from './game/freight';
 import { goal,burn,refuel,fuelMJ,deliver,loadFuelChamber,unloadFuelChamber,loadBoostChamber,unloadBoostChamber,solarRecharge } from './game/expedition';
 import {solarEfficiency} from './game/astronomy';
@@ -30,11 +30,11 @@ import './holographic.css';
 import {createUpdater,prepareResources} from './platform/updates';
 import {removeSelection,removeStorageLayer,upgradeIndustry} from './game/sim';
 import {beltSegment,paths} from './game/logistics';
-import type {StorageTile} from './game/types';
+import type {Dock,StorageTile} from './game/types';
 import { workshop,enqueue,cancelLatest,transfer } from './game/inventory';
 import { relocate } from './game/relocate';
 import { beltLanding, beltOrigin, beltOwner, snap, owner, offset, socket, socketAt, portPad, STORAGE_SLOTS, storageBeltCell, wrap, span, radius, expandWorld, LAT_SHIFT, portName, storageLevel, STOREY_HEIGHT, BELT_HEIGHT, hasDockLevel, MAX_BELT_LEVEL } from './game/layout';
-import { extendRow, extendStroke, orient, type Draft } from './game/stroke';
+import { extendRow, extendStroke, retraceBelt, orient, type Draft } from './game/stroke';
 import { Demolition } from './input/demolition';
 import {onShore} from './game/coast';
 import { harvest } from './game/mining';
@@ -48,8 +48,8 @@ import {
   RECIPES, RECIPE_BY_BUILDING, BUILDINGS, ITEMS, TECHS, DIR_NAMES, SAIL_GOAL, MAP_W, MAP_H, START_X, START_Y, generateGalaxy,
 } from './game/index';
 import type { GameState, BuildingId, RecipeId, ItemId, Tile } from './game/index';
-import type {Dock} from './render3d/planning';
 import { Stage } from './render3d/stage';
+import {BELT_SURFACE} from './render3d/beltKit';
 import { StellarScene } from './render3d/launch';
 import { handcraft, cancelHandcraft } from './game/index';
 import { Gestures } from './input/gestures';
@@ -211,7 +211,7 @@ async function boot() {
     return {
       mode, height, fineLanes:!!(path[0]?.fine||fineLanes), canNudge:!!state.kits&&buildMode==='belt'&&!!path.length&&!path[0].reroute&&!moving.length&&!bridging, moving:moving.length, anchor, focus, stacking:!!stack, copied, sorting, bridging, pathCount:path.length,
       reason: moving.length?relocate(state,moving,delta.x,delta.y):sorting ? sortReason() : bridging ? bridgeReason() : planned?.reason || (stopped==='无法接通目标口'?stopped:''),
-      summary: stack?'储存箱 · 第 '+((stack.stacked??0)+2)+' 层':moving.length&&anchor?'目标  '+coord(anchor):planSummary(),
+      summary: stack?'储存箱 · 第 '+((stack.stacked??0)+2)+' 层':moving.length&&anchor?'目标  '+(moving[0].type==='belt'&&moving[0].fine?finePosition(anchor):coord(anchor)):planSummary(),
       buildMode, beltDir, selected, hoverTile, ghostOk, guide: guideText(), dysonMode: stage.mode === 'dyson',
       inspectLeft:!!selected?.details && stage.projectDir(selected.x,selected.y).px > stage.width*.53,
       lastSavedISO: save.lastSavedISO, storageKind: adapter.kind, showVictory: state.flags.victory,
@@ -239,7 +239,7 @@ async function boot() {
     if (!id || !BUILDINGS[id]) return;
     if (stage.mode === 'dyson') setDyson(false);
     clearPlan(); sorting=bridging=false;
-    const stock=state.kits?.[id] || (id==='belt' && state.beltQuarters);
+    const stock=state.kits?.[id];
     if (buildMode === id && stock) exitTool();
     else {
       if (!unlocked(state).buildings.has(id)) { ui.toast('尚未解锁：' + BUILDINGS[id].name, 'warn'); return; }
@@ -247,7 +247,6 @@ async function boot() {
       // field and intentionally keep unlimited placement. Only enforce stock
       // when the save has opted into kit inventory.
       if (state.kits && !stock) { buildMode=null; refreshUI(); ui.openPanel('bag'); ui.focusKit(id); return; }
-      if(id==='belt'&&state.kits&&!state.kits.belt) fineLanes=true;
       buildMode = id; selected = null;
       if (RECIPE_BY_BUILDING[id]) {
         const rec = defaultRecipeFor(id);
@@ -272,7 +271,7 @@ async function boot() {
       return anchor?label(sourceDock,sorterFromStorey)+' → '+(end?label(targetDock,sorterToStorey):'选择终点'):'分拣器';
     }
     if(path.length && buildMode==='belt') {
-      if(path[0].fine) return ['精铺',path.length+' 小格','带 ×'+(path.length-Number(!!path[0].reroute))/DIVISIONS,stopped].filter(Boolean).join(' · ');
+      if(path[0].fine) return [sourceDock?dockLabel(sourceDock)+(fromMachine?'出料':'需分拣器'):'精铺','传送带 ×'+(path.length-Number(!!path[0].reroute)),targetDock?dockLabel(targetDock)+(toMachine?'进料':''):'',stopped].filter(Boolean).join(' · ');
       const first=path[0],prev=neighbor(first.x,first.y,(first.dir+2)%4,state.geology?.rings);
       const supplier=prev && owner(state,prev,first);
       const a=fromMachine ? (sourceDock?dockLabel(sourceDock):portName(fromMachine,first))+'出料' :
@@ -305,6 +304,8 @@ async function boot() {
   // A tap on a building centre has no normal. Resolve it on the first drag
   // sample, then keep the selected source even inside another port's range.
   let pendingFace:Tile|null=null;
+  let pressedDock:Dock|undefined;
+  let grabbedDeck=false;
   const steering=new BeltSteering();
   let fineLanes=false;
   let gridStart=false,explicitSource=false;
@@ -318,16 +319,16 @@ async function boot() {
     }
     return chosen;
   }
-  function machineStart(machine:Tile,toward:Cell,selectedPort?:ReturnType<typeof socket>,storey=0) {
+  function machineStart(machine:Tile,toward:Cell,selectedPort?:ReturnType<typeof socket>,storey=0,fine=false) {
     const fixed=machine.type==='miner'||machine.type==='well'||machine.type==='pump';
     const p=fixed?socketAt(machine,machine.facing??1):selectedPort??socket(machine,toward);
     fromMachine=fixed||machine.type==='storage'?machine:null;
-    const cell=beltLanding(state,machine,p);
+    const cell=beltLanding(state,machine,p,fine);
     anchor=cell??{x:machine.x,y:machine.y};
     beltDir=p.side;
-    sourceDock=dock(machine,storey,p);targetDock=undefined;
+    sourceDock=dock(machine,storey,p);targetDock=undefined;toMachine=null;stopped='';
     height=machine.type==='storage'?storageLevel(storey):0;
-    const first:Draft={...anchor,dir:p.side as Direction,level:machine.type==='storage'?storageLevel(storey):0};
+    const first:Draft={...anchor,dir:p.side as Direction,level:height,...fine?{fine:true}:{}};
     if(fromMachine) {
       first.feed=first.dir;
       if(beltStart(state,first)?.source===fromMachine) first.reroute=true;
@@ -357,34 +358,93 @@ async function boot() {
   let beforeStroke:ReturnType<typeof snapshot>|null=null;
   function draw(px:number,py:number,start=false) {
     const belt=buildMode==='belt';
-    const raw=stage.pickGrid(px,py,belt&&!moving.length?height*BELT_HEIGHT:0);
+    if(start)grabbedDeck=false;
+    const base=belt&&!moving.length?height*BELT_HEIGHT:0;
+    let raw=stage.pickGrid(px,py,base+(grabbedDeck?BELT_SURFACE:0));
     if(!raw)return;
     const rings=state.geology?.rings;
     let t=snapLane(raw,rings);
-    if(start)steering.begin(raw);
+    if(start){steering.begin(raw);pressedDock=undefined;}
     let pad=(belt||sorting)&&!moving.length?stage.pickPort(px,py):undefined;
     let fine=moving.length>0&&moving.every(b=>b.type==='belt'&&b.fine);
+    let deliberate=false;
     if(fine||belt&&!moving.length&&state.kits) {
       const q=snapLane(raw,rings,true);
+      const pt=pad&&stage.projectDir(pad.pad.x,pad.pad.y,2.6+STOREY_HEIGHT*pad.storey);
+      deliberate=!!pt&&Math.hypot(px-pt.px,py-pt.py)<6;
       if(!moving.length) {
         fine=!!(path.length?path[0].fine:fineLanes);
         // Let a stroke on the casing's outer grid line pass a socket tangentially.
         // Only the bright centre of the pad wins over the first free lane.
         if(start&&!path.length&&!fine) {
           const box=owner(state,t);
-          const pt=pad&&stage.projectDir(pad.pad.x,pad.pad.y,2.6+STOREY_HEIGHT*pad.storey);
-          const deliberate=pt&&Math.hypot(px-pt.px,py-pt.py)<6;
           const edge=box?.type==='storage'&&box.wide?Math.max(Math.abs(offset(box.x,q.x))/(box.pitch??1),Math.abs(box.y-q.y)):0;
           const lane=state.tiles[coord(q)];
           const nearLane=state.tiles[coord(t)]?.type==='belt'&&coord(q)!==coord(t);
           fine=!deliberate&&!pad?.storey&&(edge>=1&&edge<=1.5||nearLane||lane?.type==='belt'&&!!lane.fine);
         }
       }
-      if(fine){t=q;pad=undefined;}
+      if(fine){
+        t=q;
+        if(pad) {
+          const box=pad.t;
+          const inside=Math.max(Math.abs(offset(box.x,q.x))/(box.pitch??1),Math.abs(box.y-q.y))<(box.size??2)/2;
+          if(!inside&&!deliberate)pad=undefined;
+        }
+      }
     }
-    if(!start&&belt&&!moving.length&&!dragOrigin&&path.length){
-      const guided=steering.guide(state,path,raw,t,height);
-      if(guided!==t){t=guided;pad=undefined;}
+    if(belt&&!moving.length&&path.length) {
+      // A second drag may start at the raised target marker, away from its
+      // ground cell. Resume the same preview instead of starting a new outlet.
+      if(start){
+        const tail=path.at(-1)!;
+        if(sameDock(pad,targetDock)){
+          dragOrigin=null;steering.begin(tail);return;
+        }
+        // The deck can project a full small cell behind its ground address.
+        // Grab the free end at the same height as its mesh and keep that
+        // plane for this gesture. Interior cells still move the whole plan.
+        if(fine&&!deliberate&&path.length>1){
+          const deck=stage.pickGrid(px,py,base+BELT_SURFACE);
+          if(deck&&coord(snapLane(deck,rings,true))===coord(tail)){
+            grabbedDeck=true;dragOrigin=null;steering.begin(deck);return;
+          }
+        }
+      }
+      if(!start&&!dragOrigin){
+        const home=gridStart?undefined:sourceDock;
+        const returning=home&&sameDock(pad,home)&&deliberate;
+        if(returning){
+          raw=t={x:path[0].x,y:path[0].y};
+          pad=undefined;
+        } else if(home && state.kits && !pendingFace){
+          const raised=home.t.type==='storage'&&(fine||path.length===1)
+            ?stage.pickGrid(px,py,2.6+STOREY_HEIGHT*home.storey):null;
+          const swipe=outletSwipe(home,path[0],raw,path.length===1,pad,raised,pressedDock);
+          if(swipe.turn) {
+            const {t:box,port:{side,slot},storey}=swipe.turn;
+            machineStart(box,t,socketAt(box,side,slot),storey,true);
+            fine=true;
+          }
+          raw=swipe.point;
+          t=snapLane(raw,rings,fine);
+          if(swipe.skipPad||fine&&pad?.t===home.t)pad=undefined;
+        }
+        // A real destination wins over any path cell under its projected pad.
+        if(!pad || !deliberate&&!fine){
+          const goal=steering.retreat(state,path,raw,t);
+          const tip=retraceBelt(path,goal);
+          if(tip||returning){
+            const last=path.at(-1)!;
+            if(returning&&last.feed!==undefined)last.dir=last.feed;
+            height=last.rise??last.level??0;beltDir=last.dir;
+            targetDock=undefined;toMachine=null;stopped='';focus=null;
+            steering.begin(raw);strokeDirty=true;return;
+          }
+          const guided=steering.guide(state,path,raw,t,height);
+          if(guided!==t){t=guided;pad=undefined;}
+        }
+      }
     }
     const pickedObject=!fine&&(sorting||!pad&&belt)&&!moving.length?stage.pickObjectDetail(state,px,py):undefined;
     // A belt is a real pickup surface, even where a projected pad overlaps it.
@@ -409,9 +469,9 @@ async function boot() {
       strokeDirty=true;return;
     }
     const first=path[0];
-    if(!start && !dragOrigin && buildMode==='belt' && first?.feed!==undefined && path.length===1) {
+    if(!start && !fine && !dragOrigin && buildMode==='belt' && first?.feed!==undefined && path.length===1) {
       const dx=offset(first.x,t.x),dy=t.y-first.y;
-      const [fx,fy]=[[0,-1],[1,0],[0,1],[-1,0]][first.feed];
+      const [fx,fy]=DIRS[first.feed];
       if(gridStart&&fromMachine?.type==='storage'&&!(dx*fx+dy*fy)&&(dx*fy||dy*fx)){
         delete first.feed;fromMachine=null;sourceDock=undefined;
       }
@@ -494,7 +554,8 @@ async function boot() {
           beltDir=head.dir;
         } else if(belt && (!height||hit?.type==='storage') && hit && hit.type!=='belt' && !portless(hit.type)) {
           if(!pad && coord(hit)===coord(t) && !['miner','well','pump'].includes(hit.type)) pendingFace=hit;
-          machineStart(hit,t,pad?socketAt(hit,pad.port.side,pad.port.slot):hit.type==='storage'?pickedStoragePort(hit,px,py,hitStorey):undefined,hitStorey);
+          machineStart(hit,t,pad?socketAt(hit,pad.port.side,pad.port.slot):hit.type==='storage'?pickedStoragePort(hit,px,py,hitStorey):undefined,hitStorey,fine);
+          if(pad)pressedDock=sourceDock;
           strokeDirty=true;
           return;
         } else if(belt && !height && !hit && !fine) {
@@ -529,23 +590,17 @@ async function boot() {
         // Keep the approach face when a finger overshoots the row and
         // reaches a perpendicular pad on the roof. Slide along that face.
         const approach=socket(hit,path.length<=6?first:tail);
-        const side=targetDock?.t===hit?targetDock.port.side:approach.side;
+        const side=fine&&pad?pad.port.side:targetDock?.t===hit?targetDock.port.side:approach.side;
         const p=pad?.port.side===side?socketAt(hit,side,pad.port.slot):
           targetDock?.t===hit?socketAt(hit,side,targetDock.port.slot):approach;
-        const outer=beltLanding(state,hit,p);
-        if(outer) {
-          const exit=(p.side+2)%4 as Direction;
-          const routed=dockRoute(state,path,outer,exit,height);
-          stopped=routed?'':extendStroke(path,outer,true,beltDir as Direction,state,height);
-          const last=path[path.length-1];
-          if(coord(last)===coord(outer) && (path.at(-2)?.dir??first.feed)!==p.side) {
-            targetDock=dock(hit,hitStorey,p);
-            toMachine=hit.type==='storage'?hit:null;
-            if(!toMachine) stopped='需分拣器';
-            beltDir=last.dir=exit;
-          } else if(stopped!=='已接入') {
-            targetDock=undefined;toMachine=null;stopped='无法接通目标口';
-          }
+        const outer=beltLanding(state,hit,p,fine);
+        const exit=(p.side+2)%4 as Direction;
+        if(outer && dockRoute(state,path,outer,exit,height)) {
+          targetDock=dock(hit,hitStorey,p);
+          toMachine=hit.type==='storage'?hit:null;
+          stopped=toMachine?'':'需分拣器';
+          beltDir=exit;
+          steering.begin(path.at(-1)!);
         } else stopped='无法接通目标口';
         strokeDirty=true; return;
       }
@@ -554,6 +609,10 @@ async function boot() {
         if(tail.dir%2!==previous%2)tail.dir=beltDir=previous;
       }
       if(coord(t)===coord(tail)) {
+        if(belt&&fine&&targetDock&&!pad){
+          targetDock=undefined;toMachine=null;strokeDirty=true;
+          beltDir=tail.dir=path.at(-2)?.dir??tail.feed??tail.dir;
+        }
         if(stopped) { stopped=''; strokeDirty=true; }
         return;
       }
@@ -844,7 +903,7 @@ async function boot() {
       case 'fine-lanes': {
         if(path.length){ui.toast('先确认或取消当前蓝图');break;}
         fineLanes=!fineLanes;
-        ui.toast(fineLanes?'精铺 · 每格四等分 · 关闭吸附':'常规铺设 · 自动吸附接口');
+        ui.toast(fineLanes?'精铺 · 一小格一件 · 从白口拖出':'常规铺设 · 自动吸附接口');
         refreshUI();break;
       }
       case 'height': {
@@ -922,7 +981,7 @@ async function boot() {
         path.pop(); toMachine=null;targetDock=undefined; focus=null; stopped='';
         height=path.at(-1)?.rise??path.at(-1)?.level??0;
         if(!path.length) clearPlan();
-        else if(buildMode==='belt' && path.length>1) beltDir=path[path.length-1].dir=path[path.length-2].dir;
+        else if(buildMode==='belt') beltDir=path[path.length-1].dir=path.at(-2)?.dir??path[0].feed??path[0].dir;
         refreshUI(); break;
       case 'confirm-line': {
         if(stopped==='无法接通目标口' && !moving.length && buildMode==='belt') break;
@@ -979,6 +1038,7 @@ async function boot() {
       case 'cancel-build': exitTool(); refreshUI(); break;
       case 'dir-button':
         beltDir=Number(id);
+        if(buildMode==='belt'&&targetDock){targetDock=undefined;toMachine=null;stopped='';}
         orient(path,buildMode==='belt'?path.length-1:focus,beltDir as Direction);
         refreshUI(); break;
       case 'research': await doResearch(id!); break;
@@ -1333,7 +1393,7 @@ async function boot() {
     stage.setGridVisible(showGhost,buildMode==='belt'&&!!state.kits);
     const ghost = showGhost ? anchor ?? hoverTile : null;
     const okGhost = !!ghost && (sorting ? !sortReason() : bridging ? !bridgeReason() :
-      planned ? !planned.reason : !!buildMode && canPlace(state,buildMode,ghost.x,ghost.y,beltDir as Direction).ok);
+      planned ? !planned.reason && stopped!=='无法接通目标口' : !!buildMode && canPlace(state,buildMode,ghost.x,ghost.y,beltDir as Direction).ok);
     // The opaque management sheets only need a frozen backdrop. Keep the
     // fixed-step simulation and their live values running independently.
     if(ui.panel==='atlas') {

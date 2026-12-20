@@ -5,6 +5,7 @@ import type { BuildingDef, BuildingId, ItemDef, ItemId, Recipe, RecipeId, Tech, 
 
 export const GAME_NAME = '星茧';
 export const GAME_TITLE = '星茧 Starloom';
+export const START_X = 24, START_Y = 18;
 export const MAP_W = 384;
 export const MAP_H = 192;
 export const SAIL_GOAL = 100;

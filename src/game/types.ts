@@ -232,6 +232,7 @@ export interface CraftJob {
 }
 export interface GameState {
   kits?:Partial<Record<Kit,number>>;
+  /** Legacy 1.47 save only. Each remaining piece becomes one small belt. */
   beltQuarters?:number;
   jobs?: CraftJob[];
   geology?: { spent: Record<number,number>; retained?: Record<number,ItemId>; veins?: boolean; legacySurvey?: boolean; surveyCut?: number; rings?: import('./rings').Rings };
@@ -277,6 +278,7 @@ export interface GameState {
 }
 
 export interface PortRef { side:number; slot:number }
+export interface Dock { t:Tile; storey:number; port:PortRef }
 export interface Sorter {
   fromPort?:PortRef;
   toPort?:PortRef;

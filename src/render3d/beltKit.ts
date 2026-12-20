@@ -8,6 +8,8 @@ import type { GameState, BeltTile } from '../game/types';
 import { BELT_HEIGHT } from '../game/layout';
 import { TILE_ALT } from './geoKit';
 
+export const BELT_SURFACE=TILE_ALT+.78;
+
 // Both the textured deck and the moving parcel follow the final incline
 // from a discrete belt level to the exact height of the storage door.
 export function elevation(b:BeltTile,p:number,run?:ReturnType<typeof beltRun>) {
@@ -43,7 +45,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
       const {x,y,dx,dy,h} = sample(p);
       const base = pos.length / 3;
       for (const [offset, rise, u] of profile) {
-        pos.push(...tilePoint(MAP_W - 1 - (x - dy * offset*stride), y + dx * offset, TILE_ALT + 0.78 + h + rise + layer * 0.06));
+        pos.push(...tilePoint(MAP_W - 1 - (x - dy * offset*stride), y + dx * offset, BELT_SURFACE + h + rise + layer * 0.06));
         uv.push(u,p);
       }
       if (i) for (let j = 1; j < profile.length; j++) {
@@ -56,7 +58,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
   // Sample plain steel on the fan so scrolling arrows stay on the strip.
   function cap({x,y,dx,dy,h}:Section,sign:1|-1,layer=0) {
     const vertex=(a:number,b:number,rise:number,u:number,v:number)=>{
-      pos.push(...tilePoint(MAP_W-1-x-a*stride,y+b,TILE_ALT+.78+h+rise+layer*.06));
+      pos.push(...tilePoint(MAP_W-1-x-a*stride,y+b,BELT_SURFACE+h+rise+layer*.06));
       uv.push(u,v);
     };
     const centre=pos.length/3;
@@ -78,7 +80,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     const plate=.16,half=lengthOf(b)/2;
     const vertex=(x:number,y:number,h:number,u:number,v:number)=>{
       const id=pos.length/3;
-      pos.push(...tilePoint(MAP_W-1-b.x-x*stride,b.y+y,TILE_ALT+.78+h));
+      pos.push(...tilePoint(MAP_W-1-b.x-x*stride,b.y+y,BELT_SURFACE+h));
       uv.push(u,v);
       return id;
     };

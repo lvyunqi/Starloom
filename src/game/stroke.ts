@@ -12,9 +12,21 @@ export type Draft = Cell & { dir:Direction; fine?:boolean; level?:number; rise?:
 const delta = (a:number,b:number) => ((b-a+MAP_W*1.5)%MAP_W)-MAP_W/2;
 const equal = (a:Cell,b:Cell) => a.x===b.x && a.y===b.y;
 
+// A fast reverse swipe can skip several samples, even a whole corner.
+// Reuse the original cells (including their levels and outlet binding).
+export function retraceBelt(path:Draft[],target:Cell) {
+  const index=path.findIndex(c=>equal(c,target));
+  if(index<0 || index===path.length-1)return;
+  path.length=index+1;
+  const tip=path[index];
+  tip.dir=path[index-1]?.dir??tip.feed??tip.dir;
+  return tip;
+}
+
 export function extendStroke(path:Draft[], target:Cell, belt:boolean, facing:Direction, state:GameState,height=0) {
   const last=path[path.length-1];
   if(!last || equal(last,target)) return '';
+  if(belt&&retraceBelt(path,target))return '';
   if(belt&&last.fine)return extendFine(path,target,state,height);
   // Walk cell boundaries in crossing order, preferring the current axis at a tie.
   const dx=delta(last.x,target.x), dy=target.y-last.y;

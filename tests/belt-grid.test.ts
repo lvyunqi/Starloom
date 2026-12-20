@@ -1,5 +1,6 @@
-import {BeltSteering} from '../src/input/beltSteering';
-import {snapLane} from '../src/game/beltGrid';
+import {BeltSteering,outletSwipe} from '../src/input/beltSteering';
+import {dockRoute} from '../src/game/beltRouting';
+import {fineDock,fineStep,snapLane} from '../src/game/beltGrid';
 import {it,expect} from 'vitest';
 import {newGame,getMap,advance,serialize,loadFromJSON,removeSelection} from '../src/game/sim';
 import {preview,buildLine} from '../src/game/construction';
@@ -8,11 +9,11 @@ import {shiftBelt,nudgeAxis} from '../src/game/fineStroke';
 import {connections,beltSegment,storageOutput,beltRun,adjacent,beltMouth} from '../src/game/logistics';
 import {lanePoint} from '../src/game/tracks';
 import {buildDeck} from '../src/render3d/beltKit';
-import {address,portName} from '../src/game/layout';
+import {address,portName,portPad} from '../src/game/layout';
 import {STEP} from '../src/game/rates';
 import {MAP_W} from '../src/game/data';
 import {relocate} from '../src/game/relocate';
-import {validateEnvelope,makeEnvelope} from '../src/save/envelope';
+import {validateEnvelope,makeEnvelope,parseEnvelope} from '../src/save/envelope';
 import type {BeltTile,StorageTile,GameState,Direction} from '../src/game/types';
 
 function factory(){
@@ -32,17 +33,17 @@ function row(x:number,y:number,count:number,dir:Direction=1):Draft[]{
 const plan=(path:Draft[])=>({path,count:path.length,origin:path[0],dir:path[0].dir,type:'belt' as const});
 const belts=(s:GameState)=>Object.values(s.tiles).filter((t):t is BeltTile=>t.type==='belt');
 
-it('keeps parallel rows separate across all three outlet pads and recovers every quarter',()=>{
+it('keeps parallel rows separate across all three outlet pads and recovers every piece',()=>{
   const s=factory(),crate=box(s);
-  crate.slots.magnet=428;
+  s.kits!.belt=40;crate.slots.magnet=428;
   for(const y of [73,73.25,73.5,73.75])expect(buildLine(s,plan(row(24,y,9))).reason).toBe('');
   expect(connections(s).outgoing.get(crate)).toBeUndefined();
   expect(beltSegment(s,belts(s)[0])).toHaveLength(9);
   advance(s,2,STEP);
   expect(crate.slots.magnet).toBe(428);
-  expect(s.kits!.belt).toBe(21);
+  expect(s.kits!.belt).toBe(4);
   expect(removeSelection(s,belts(s)).ok).toBe(true);
-  expect(s.kits!.belt).toBe(30);expect(s.beltQuarters).toBe(0);
+  expect(s.kits!.belt).toBe(40);expect(s.beltQuarters).toBeUndefined();
 });
 
 it('runs real magnets from a side socket to the corresponding opposite socket without loss',()=>{
@@ -61,12 +62,29 @@ it('runs real magnets from a side socket to the corresponding opposite socket wi
   expect(a.slots.magnet).toBeLessThan(37);
   advance(s,15,STEP);
   expect(b.slots).toEqual({magnet:37});
-  expect(s.kits!.belt).toBe(26);expect(s.beltQuarters).toBe(3);
+  expect(s.kits!.belt).toBe(17);expect(s.beltQuarters).toBeUndefined();
   const save=makeEnvelope(s);
   expect(validateEnvelope(save)).toMatchObject({ok:true});
   const loaded=loadFromJSON(serialize(s));
-  expect(loaded).toMatchObject({ok:true,state:{beltQuarters:3}});
+  expect(loaded).toMatchObject({ok:true,state:{kits:{belt:17}}});
   if(loaded.ok)expect(belts(loaded.state!)).toHaveLength(13);
+});
+
+it('converts legacy fine credits once, spilling only the overflow at the player',()=>{
+  const s=factory();s.beltQuarters=3;
+  const loaded=loadFromJSON(serialize(s));
+  expect(loaded.state?.kits?.belt).toBe(33);
+  expect(loaded.state?.beltQuarters).toBeUndefined();
+  const saved=makeEnvelope(s);
+  const restored=parseEnvelope(JSON.stringify(saved)).env!;
+  expect(restored.game.kits?.belt).toBe(33);
+  expect(parseEnvelope(JSON.stringify(restored)).env?.game.kits?.belt).toBe(33);
+  s.inv={iron_ingot:3800};s.kits!.belt=99;
+  const full=makeEnvelope(s);
+  full.view={yaw:0,pitch:1,dist:75,bx:31,by:72};
+  const game=parseEnvelope(JSON.stringify(full)).env!.game;
+  expect(game.kits?.belt).toBe(100);
+  expect(game.drops).toMatchObject([{id:'belt',count:2,x:31,y:72}]);
   s.beltQuarters=4;expect(loadFromJSON(serialize(s)).ok).toBe(false);
   expect(validateEnvelope(makeEnvelope(s)).ok).toBe(false);
 });
@@ -92,27 +110,90 @@ it('distinguishes a backed-up ingot from the current stock when a box changes co
   expect(dest.slots.magnet!+a.slots.magnet!+cargo().length).toBe(428);
 });
 
-it('locks turns, retraces, wraps the seam and conserves fractional inventory on a move',()=>{
-  const s=factory();s.kits!.belt=1;
+it('locks turns, retraces, wraps the seam and conserves whole pieces on a move',()=>{
+  const s=factory();s.kits!.belt=4;
   const path=row(MAP_W-.25,72,1);
   expect(extendStroke(path,{x:.25,y:72},true,1,s)).toBe('');
   expect(extendStroke(path,{x:.25,y:72.5},true,1,s)).toBe('');
   expect(path.map(c=>c.dir)).toEqual([1,1,2,2,2]);
-  expect(preview(s,plan(path)).reason).toContain('还缺');
+  expect(buildLine(s,plan(path)).reason).toBe('传送带 ×5 · 还缺 1 件');
+  expect(s.kits!.belt).toBe(4);
+  expect(belts(s)).toHaveLength(0);
   extendStroke(path,{x:.25,y:72},true,1,s);
   expect(path).toHaveLength(3);
   expect(buildLine(s,plan(path)).reason).toBe('');
-  expect(s.kits!.belt).toBe(0);expect(s.beltQuarters).toBe(1);
+  expect(s.kits!.belt).toBe(1);
   expect(relocate(s,belts(s),0,.25,true)).toBe('');
   expect(buildLine(s,plan(row(.5,72.25,1))).reason).toBe('');
-  expect(s.beltQuarters).toBe(0);
+  expect(s.kits!.belt).toBe(0);
   expect(removeSelection(s,belts(s)).ok).toBe(true);
-  expect(s.kits!.belt).toBe(1);
+  expect(s.kits!.belt).toBe(4);
+});
+
+it('turns at the exact outlet on both decks without tapping the next door',()=>{
+  for(const side of [0,1,2,3] as const)for(const delta of [1,3])for(const level of [0,2]){
+    const s=factory(),crate=box(s);
+    crate.stacked=1;crate.upper=[{}];
+    const corner=fineDock(crate,side,1);
+    const path:Draft[]=[{...corner,feed:side,dir:side,fine:true,level}];
+    const tangent=(side+delta)%4;
+    const next=fineStep(corner,tangent,s.geology?.rings,.5)!;
+    expect(extendStroke(path,next,true,side,s,level)).toBe('');
+    expect(extendStroke(path,fineStep(next,side,s.geology?.rings)!,true,side,s,level)).toBe('');
+    expect(path[0]).toMatchObject({dir:tangent,feed:side});
+    expect(buildLine(s,plan(path)).reason).toBe('');
+    const outputs=connections(s).outgoing.get(crate)!;
+    expect(outputs).toHaveLength(1);
+    expect(outputs[0].sourceStorey).toBe(level/2);
+    expect(outputs[0].target).toBe(belts(s)[0]);
+  }
+});
+
+it('retraces over a bend after the length limit and allows a new turn at the door',()=>{
+  for(const fine of [true,false]){
+    const s=factory(),unit=fine?.25:1;
+    const start={x:25,y:72},path:Draft[]=[{...start,fine,feed:2,dir:2}];
+    const turn={x:start.x+120*unit,y:72};
+    expect(extendStroke(path,turn,true,2,s)).toBe('');
+    expect(extendStroke(path,{...turn,y:82},true,2,s)).toContain('128');
+    expect(path).toHaveLength(128);
+    expect(extendStroke(path,{x:25+unit,y:72},true,2,s)).toBe('');
+    expect(path).toHaveLength(2);
+    expect(extendStroke(path,start,true,2,s)).toBe('');
+    expect(path).toEqual([{...start,fine,feed:2,dir:2}]);
+    expect(extendStroke(path,{x:25-unit,y:72},true,2,s)).toBe('');
+    expect(path[0]).toMatchObject({feed:2,dir:3});
+  }
+});
+
+it('ignores perpendicular pads at the seam of two cases for slow and fast swipes',()=>{
+  const s=factory(),crate=box(s),next=box(s,27);
+  const door=(t:StorageTile,side:number,slot:number)=>({t,port:{side,slot},storey:0});
+  const start=door(crate,2,1),switching=door(crate,2,2),side=door(next,3,2);
+  const head:Draft={x:26,y:74,dir:2,feed:2};
+  const ground={x:26.2,y:72.45};
+  const seam=outletSwipe(switching,head,ground,true,side,{x:26,y:72.83},start);
+  expect(seam).toMatchObject({turn:start,point:{x:26,y:73},skipPad:true});
+  const target=door(next,2,1);
+  const fast=outletSwipe(start,head,ground,true,target,portPad(next,2,1),start);
+  expect(fast).toMatchObject({turn:start,point:{x:27,y:73},skipPad:false});
+});
+
+it.each([true,false])('does not leave a spur after a blocked approach, fine=%s',fine=>{
+  const s=factory();
+  const path:Draft[]=[{x:25,y:72,dir:1,feed:2,fine},{x:fine?25.25:26,y:72,dir:1,fine}];
+  const before=structuredClone(path);
+  box(s,29);
+  expect(dockRoute(s,path,{x:37,y:72},0,0)).toBe(false);
+  expect(path).toEqual(before);
+  expect(dockRoute(s,path,{x:25,y:72},3,0)).toBe(true);
+  expect(path).toEqual([{...before[0],dir:3}]);
 });
 
 it('keeps buildings and mines clear on placement, relocation and later construction',()=>{
   const s=factory();box(s);
-  expect(preview(s,plan(row(25,72.75,1))).reason).toContain('占地');
+  expect(preview(s,plan(row(25.75,72,1))).reason).toBe('占地冲突 · 第 1 小格');
+  expect(preview(s,plan(row(25,72.75,1))).reason).toBe('占地冲突 · 第 1 小格');
   const map=getMap(s);
   map.res[74*MAP_W+25]='iron_ore';map.amounts![74*MAP_W+25]=10;
   expect(preview(s,plan(row(25.25,74,1))).reason).toContain('矿点');
