@@ -9,6 +9,7 @@ export const polarRows=40;
 // Sparse columns keep the original save addresses. Each coarser meridian
 // joins the next band, so north/south links are reversible on common columns.
 export function pitch(y:number,rings?:Rings) {
+  y=Math.round(y);
   if(!rings) return 1;
   const north=y<MAP_H/2;
   const row=north?y:MAP_H-1-y;

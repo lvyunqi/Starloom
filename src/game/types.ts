@@ -95,6 +95,7 @@ interface TileBase {
 }
 
 export interface BeltTile extends TileBase {
+  fine?:boolean;
   type: 'belt';
   tier?: 1 | 2 | 3;
   bridge?: BeltTile;
@@ -231,6 +232,7 @@ export interface CraftJob {
 }
 export interface GameState {
   kits?:Partial<Record<Kit,number>>;
+  beltQuarters?:number;
   jobs?: CraftJob[];
   geology?: { spent: Record<number,number>; retained?: Record<number,ItemId>; veins?: boolean; legacySurvey?: boolean; surveyCut?: number; rings?: import('./rings').Rings };
   charge?: number;

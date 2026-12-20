@@ -1,3 +1,4 @@
+import {DIVISIONS,fineBlocked,fineAligned,lengthOf,refundQuarter,spendQuarter} from './beltGrid';
 import {powerReport,isGenerator,type GridReport} from './powerGrid';
 import {clearTrees} from './harvest';
 import {validFelled} from './forest';
@@ -37,7 +38,7 @@ import { harvest, extract } from './mining';
 import { detachSorter, accepts, acceptsAt, connections, invalidateLinks, lane } from './logistics.js';
 import { coversDeposit } from './clearance';
 import { span } from './layout';
-import { beltRun,downstream,paths,remainingLanes,sorterTile } from './logistics';
+import { storageOutput,adjacent,beltRun,downstream,paths,remainingLanes,sorterTile } from './logistics';
 import { BAG,BOX,bag,bins,canReturn,fits,receiving,work } from './inventory';
 import { machineStatus, record, startWindow } from './production.js';
 import { migrateGeology, generateMap } from './mapgen.js';
@@ -70,7 +71,7 @@ export const START_Y = 18;
 export {MINER_TIME,EJECTOR_TIME};
 
 export interface Neighbor { x: number; y: number }
-export interface PlaceOptions { wide?:boolean; dir?: Direction; recipe?: RecipeId }
+export interface PlaceOptions { level?:number; fine?:boolean; wide?:boolean; dir?: Direction; recipe?: RecipeId }
 
 export interface ResearchResult extends OperationResult {}
 export interface PlacementResult extends OperationResult { tile?: Tile }
@@ -223,12 +224,13 @@ function completeResearch(state: GameState): void {
 export {powerStats,renewableOutputKW,planetWindPercent,type PowerStats} from './powerGrid';
 
 // Placement and inventory
-export function canPlace(state: GameState, type: BuildingId, x: number, y: number, facing: Direction = 1): OperationResult {
+export function canPlace(state: GameState, type: BuildingId, x: number, y: number, facing: Direction = 1, fine=false,level=0): OperationResult {
   const building = BUILDINGS[type];
   if (!building) return { ok: false, reason: '未知建筑' };
-  if (!inBounds(x, y)) return { ok: false, reason: '超出星球边界' };
-  if(x%pitch(y,state.geology?.rings)) return {ok:false,reason:'未对齐当前纬圈'};
+  if (fine?type!=='belt'||!state.kits||!fineAligned({x,y},state.geology?.rings):!inBounds(x, y)) return { ok: false, reason: '超出星球边界' };
+  if(!fine&&x%pitch(y,state.geology?.rings)) return {ok:false,reason:'未对齐当前纬圈'};
   if (state.tiles[key(x, y)]) return { ok: false, reason: '这里已经有建筑了' };
+  if(fine&&fineBlocked(state,{x,y},level))return {ok:false,reason:'占地冲突'};
   if(state.gridWidth && coversDeposit(getMap(state),type,x,y,span(type))) return {ok:false,reason:'矿点占用'};
   const available = unlocked(state);
   if (!available.buildings.has(type)) return { ok: false, reason: `尚未解锁：${building.name}` };
@@ -237,7 +239,7 @@ export function canPlace(state: GameState, type: BuildingId, x: number, y: numbe
   if (type === 'miner' && !harvest(getMap(state),{x,y,facing}).ore) {
     return { ok: false, reason: '采集扇区内无矿脉，旋转或移近矿区' };
   }
-  if(state.kits) return (state.kits[type]??0)>0?{ok:true}:{ok:false,reason:building.short+'库存不足'};
+  if(state.kits) return (fine&&state.beltQuarters)||(state.kits[type]??0)>0?{ok:true}:{ok:false,reason:building.short+'库存不足'};
   for (const item of Object.keys(building.cost) as ItemId[]) {
     const amount = building.cost[item] ?? 0;
     const owned = state.inv[item] ?? 0;
@@ -284,7 +286,7 @@ export function upgradeIndustry(state: GameState, tile: Tile, sorterIndex?: numb
 }
 
 export function place(state: GameState, type: BuildingId, x: number, y: number, options: PlaceOptions = {}): PlacementResult {
-  const check = canPlace(state, type, x, y, options.dir);
+  const check = canPlace(state, type, x, y, options.dir,options.fine,options.level);
   if (!check.ok) return check;
 
   let recipe = options.recipe ?? null;
@@ -293,13 +295,14 @@ export function place(state: GameState, type: BuildingId, x: number, y: number, 
     if (INDUSTRY_RECIPE_TIER[recipe] || !recipeDef || recipeDef.building !== type || !unlocked(state).recipes.has(recipe)) recipe = null;
   }
   const cost = BUILDINGS[type].cost;
-  if(state.kits) state.kits[type]!--;
+  if(options.fine) spendQuarter(state);
+  else if(state.kits) state.kits[type]!--;
   else for (const item of Object.keys(cost) as ItemId[]) state.inv[item] = (state.inv[item] ?? 0) - (cost[item] ?? 0);
 
   let tile: Tile;
   if (type === 'belt') {
     const dir = options.dir ?? 1;
-    tile = { type: 'belt', x, y, tier: 1, dir, items: [] };
+    tile = { type: 'belt', x, y, tier: 1, dir, items: [],...(options.fine?{fine:true,level:options.level}:{}) };
   } else if(type==='tower'||type==='relay'){
     tile=newTower(type,x,y);
   } else if (type === 'storage') {
@@ -341,13 +344,16 @@ export function canRemove(s:GameState,tiles:Tile[]) {
     for(const [id,n] of Object.entries(items)) load[id]=(load[id]??0)+(n??0);
   }
   for(const f of arms) if(f.cargo) add({[f.cargo.id]:1});
+  let quarters=s.beltQuarters??0;
   for(const t of tiles) {
+    if(t.type==='belt'&&t.fine){quarters++;continue;}
     load[t.type]=(load[t.type]??0)+(t.type==='storage'?bins(t).length:1);
     if(isTower(t))add(towerStock(t));
     if(t.type==='tank')add(t.stock);
     if('inbuf' in t) {add(t.inbuf);add(t.outbuf);if('recipe' in t&&t.recipe==='discharge'&&t.progress>0)add({battery_pack:1});}
     if(isGenerator(t)&&t.fire)add({[t.fire.id]:1});
   }
+  if(quarters>=DIVISIONS)load.belt=(load.belt??0)+Math.floor(quarters/DIVISIONS);
   return canReturn(s,load);
 }
 
@@ -405,7 +411,8 @@ export function removeSelection(state:GameState,tiles:Tile[]):RemovalResult {
     if (amount > 0) refund[item] = (refund[item] ?? 0) + amount;
   };
   for(const tile of chosen) {
-  if(state.kits) state.kits[tile.type]=(state.kits[tile.type]??0)+(tile.type==='storage'?bins(tile).length:1);
+  if(state.kits&&tile.type==='belt'&&tile.fine) refundQuarter(state);
+  else if(state.kits) state.kits[tile.type]=(state.kits[tile.type]??0)+(tile.type==='storage'?bins(tile).length:1);
   else for (const item of Object.keys(BUILDINGS[tile.type].cost) as ItemId[]) add(item, BUILDINGS[tile.type].cost[item] ?? 0);
   if (tile.type === 'belt') {
     spillBelt(state,tile);
@@ -503,6 +510,7 @@ export function changeBridge(s: GameState, t: BeltTile, action: 'add' | 'reverse
   if (s.tiles[key(t.x,t.y)] !== t) return {ok:false};
   const cost = BUILDINGS.belt.cost;
   if (action === 'add' && !t.bridge) {
+    if(t.fine)return {ok:false,reason:'精铺请使用升降'};
     if(t.level || t.rise || t.decks?.length) return {ok:false,reason:'仅独立地面带可架桥'};
     const ids = Object.keys(cost) as ItemId[];
     if(s.kits) {
@@ -573,7 +581,7 @@ function updateSorters(state:GameState,dt:number, grid:GridReport) {
     const run=dest.type==='belt'?beltRun(state,dest):null;
     const p=run?(.5-run.start)/run.length:0;
     const blocked=dest.type==='belt'
-      ? dest.items.some(it=>Math.abs(it.p-p)*run!.length<BELT_GAP)
+      ? dest.items.some(it=>Math.abs(it.p-p)*run!.length<parcelGap(dest))
       : !acceptsAt(dest,cargo.id,arm.toStorey??0);
     // Hold the load above the delivery shoe until there is space below.
     cargo.progress=blocked?.77:next;
@@ -585,6 +593,9 @@ function updateSorters(state:GameState,dt:number, grid:GridReport) {
     delete arm.cargo;
   }
 }
+
+// Gap is measured in local belt units. A short tile holds one parcel.
+function parcelGap(b:BeltTile){return BELT_GAP/lengthOf(b);}
 
 function updateBelts(state: GameState, dt: number, grid:GridReport): void {
   const belts = grid.tiles.filter((tile): tile is BeltTile => tile.type === 'belt');
@@ -615,16 +626,15 @@ function updateBelts(state: GameState, dt: number, grid:GridReport): void {
       }
       const front = belt.items[frontIndex];
       if (front.p < 1 - 1e-9) break;
-      const nextPosition = neighbor(belt.x, belt.y, belt.dir,state.geology?.rings);
+      const cell = adjacent(state,belt,belt.dir);
       let accepted = false;
-      if (nextPosition) {
-        const cell = state.tiles[key(nextPosition.x, nextPosition.y)];
+      if (cell) {
         const next = cell?.type === 'belt' ? downstream(belt,cell) : cell;
         if (next?.type === 'belt') {
           // A side feed joins at the grid edge, skipping any run inside a crate.
           const run=beltRun(state,next);
-          const p=-run.start/run.length;
-          if (next.dir !== (belt.dir + 2) % 4 && !next.items.some(item => Math.abs(item.p-p)*run.length < BELT_GAP)) {
+          const p=Math.max(0,-run.start/run.length);
+          if (next.dir !== (belt.dir + 2) % 4 && !next.items.some(item => Math.abs(item.p-p)*run.length < parcelGap(next))) {
             next.items.push({ id: front.id, p, from: (belt.dir + 2) % 4 as Direction });
             accepted = true;
           }
@@ -638,11 +648,11 @@ function updateBelts(state: GameState, dt: number, grid:GridReport): void {
   for (const belt of belts) {
     if(!belt.items.length) continue;
     const {length}=beltRun(state,belt);
-    for (const item of belt.items) item.p = Math.min(1, item.p + BELT_SPEED * INDUSTRY_RATE[belt.tier??1] * dt/length);
+    for (const item of belt.items) item.p = Math.min(1, item.p + BELT_SPEED * INDUSTRY_RATE[belt.tier??1] * dt/(length*lengthOf(belt)));
     if(belt.items.length<2) continue;
     belt.items.sort((a, b) => b.p - a.p);
     for (let i = 1; i < belt.items.length; i += 1) {
-      const maximum = belt.items[i - 1].p - BELT_GAP/length;
+      const maximum = belt.items[i - 1].p - parcelGap(belt)/length;
       if (belt.items[i].p > maximum) belt.items[i].p = Math.max(0, maximum);
     }
   }
@@ -656,21 +666,16 @@ function pushStorage(state: GameState, tile: import('./types').StorageTile, grid
   const layers=bins(tile);
   for(let i=0;i<links.length;i++) {
     const index=(offset+i)%links.length;
-    const {target,entry,sorter,sourceStorey=0,targetStorey=0}=links[index];
+    const {target,entry,sorter}=links[index];
     if(sorter && (sorter.cargo||!grid.bySorter.get(sorter)?.eff)) continue;
     if(!sorter&&target.type!=='belt') continue;
     if(target.type==='belt'&&!sorter) {
       const {length}=beltRun(state,target);
-      if(target.items.some(it=>it.p*length<BELT_GAP)) continue;
+      if(target.items.some(it=>it.p*length<parcelGap(target))) continue;
     }
-    // Keep the legacy bottom outlet's overflow drain, but never drain a
-    // floor with its own dedicated output through a competing ground belt.
-    const bin=sourceStorey>0?layers[sourceStorey]:layers.find((layer,i)=>
-      Object.values(layer).some(n=>n) && (!i || !links.some(l=>l.sourceStorey===i)));
-    if(!bin) continue;
-    const id=(Object.keys(bin) as ItemId[]).find(k=>bin[k]&&
-      (!sorter||target.type==='belt'||acceptsAt(target,k,targetStorey)));
-    if(!id) continue;
+    const output=storageOutput(layers,links,links[index]);
+    if(!output)continue;
+    const {bin,id}=output;
     if(sorter) sorter.cargo={id,progress:0};
     else (target as BeltTile).items.push({id,p:0,from:entry});
     bin[id]!--;
@@ -699,7 +704,7 @@ function pushGenerator(state:GameState,tile:BufferTile, grid:GridReport){
         arm.cargo={id:item,progress:0};
       }else if(link.target.type==='belt'){
         const run=beltRun(state,link.target),p=-run.start/run.length;
-        if(link.target.items.some(it=>Math.abs(it.p-p)*run.length<BELT_GAP))continue;
+        if(link.target.items.some(it=>Math.abs(it.p-p)*run.length<parcelGap(link.target as BeltTile)))continue;
         link.target.items.push({id:item,p,from:link.entry});
       }else if(!acceptItem(state,link.target,item,link.targetStorey??0))continue;
       tile.outbuf[item]!--;
@@ -718,7 +723,7 @@ function pushTank(state:GameState,tile:BufferTile, grid:GridReport){
         arm.cargo={id:item,progress:0};
       }else if(link.target.type==='belt'){
         const run=beltRun(state,link.target),p=-run.start/run.length;
-        if(link.target.items.some(it=>Math.abs(it.p-p)*run.length<BELT_GAP))continue;
+        if(link.target.items.some(it=>Math.abs(it.p-p)*run.length<parcelGap(link.target as BeltTile)))continue;
         link.target.items.push({id:item,p,from:link.entry});
       }else if(!acceptItem(state,link.target,item,link.targetStorey??0))continue;
       tile.stock[item]!--;
@@ -746,7 +751,7 @@ function pushOutputs(state: GameState, tile: MachineTile, grid:GridReport): void
       } else if (target.type === 'belt') {
         const run=beltRun(state,target);
         const p=-run.start/run.length;
-        if (target.items.some(it => Math.abs(it.p-p)*run.length<BELT_GAP)) continue;
+        if (target.items.some(it => Math.abs(it.p-p)*run.length<parcelGap(target))) continue;
         target.items.push({ id: item, p, from: entry });
         target.items.sort((a,b)=>b.p-a.p);
       } else if (!acceptItem(state, target, item,links[index].targetStorey)) continue;
@@ -1006,6 +1011,8 @@ export function loadFromJSON(text: string): LoadResult {
   if(!validGeology(raw.geology)) return {ok:false,reason:'矿点储量无效'};
   if(raw.jobs!==undefined&&!validJobs(raw.jobs)) return {ok:false,reason:'制造队列无效'};
   const state = raw as unknown as GameState;
+  if(state.beltQuarters!==undefined&&(!state.kits||!Number.isInteger(state.beltQuarters)||
+    state.beltQuarters<0||state.beltQuarters>=DIVISIONS))return {ok:false,reason:'传送带余料无效'};
   delete state._map;
   state.dyson = isRecord(raw.dyson) && typeof raw.dyson.sails === 'number' ? { sails: raw.dyson.sails } : { sails: 0 };
   state.flags = isRecord(raw.flags)
@@ -1059,10 +1066,12 @@ export function loadFromJSON(text: string): LoadResult {
     }
     const tile=state.tiles[tileKey];
     const step=pitch(tile.y,state.geology?.rings);
-    if(state.gridWidth!==320 && tile.x%step) return {ok:false,reason:'存档建筑未对齐纬圈'};
+    if(tile.type==='belt'&&tile.fine!==undefined&&(tile.fine!==true||!state.kits||tile.bridge))return {ok:false,reason:'精铺标记无效'};
+    if(tile.type==='belt'&&tile.fine?!fineAligned(tile,state.geology?.rings):!Number.isInteger(tile.y)||!Number.isInteger(tile.x)||state.gridWidth!==320 && tile.x%step) return {ok:false,reason:'存档建筑未对齐纬圈'};
     const layers=tile.type==='belt'?[tile,...tile.bridge?[tile.bridge]:[],...Array.isArray(tile.decks)?tile.decks:[]]:[tile];
     for(const layer of layers) {
       if(!isRecord(layer)) return {ok:false,reason:'存档建筑数据无效'};
+      if(tile.type==='belt' && layer.fine!==tile.fine)return {ok:false,reason:'带层格距不一致'};
       if(step>1) layer.pitch=step;
       else delete layer.pitch;
     }

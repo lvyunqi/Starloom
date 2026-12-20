@@ -1,3 +1,4 @@
+import {coversFineLane,crossesFine} from './beltGrid';
 import {gridNeighbor,pitch,snapColumn,type Rings} from './rings';
 import {coversDeposit} from './clearance';
 import { DIRS, MAP_H, MAP_W } from './data';
@@ -65,6 +66,8 @@ export function beltOwner(s:GameState,p:Point,approach?:Point) {
 }
 
 export function blocked(s:GameState,p:Point,size:number,type?:BuildingId,belt?:{dir:number;level?:number;rise?:number}) {
+  if(type!=='belt' && coversFineLane(s,p,size)) return true;
+  if(type==='belt'&&belt&&crossesFine(s,p,belt))return true;
   const r=Math.floor(size/2);
   if(p.y-r<0||p.y+r>=MAP_H) return true;
   const rings=s.geology?.rings;
@@ -72,6 +75,7 @@ export function blocked(s:GameState,p:Point,size:number,type?:BuildingId,belt?:{
   for(let j=-3;j<=3;j++) for(let i=-3;i<=3;i++) {
     const step=pitch(p.y+j,s.geology?.rings);
     const t=s.tiles[wrap(snapColumn(p.x,p.y+j,s.geology?.rings)+i*step)+','+(p.y+j)];
+    if(t?.type==='belt' && t.fine && (i||j))continue;
     if((i||j) && ((type==='belt' && t?.type==='smelter' && t.wide) ||
       (type==='smelter' && t?.type==='belt'))) continue;
     if((type==='belt' && t?.type==='assembler' && onEdge(t,p)) ||
@@ -119,7 +123,7 @@ export function storageBeltCell(a:PortOwner,side:number,slot:number,s:GameState)
   const outer=gridNeighbor(edge.x,edge.y,side,rings);
   if(a.wide && outer) {
     const installed=s.tiles[address(edge)];
-    if(installed?.type==='belt' && [installed,...installed.decks??[]].some(b=>b.rise===undefined && b.dir%2===side%2)) return edge;
+    if(installed?.type==='belt' && !installed.fine && [installed,...installed.decks??[]].some(b=>b.rise===undefined && b.dir%2===side%2)) return edge;
     const other=s.tiles[address(outer)];
     if(other?.type==='miner'||other?.type==='well'||other?.type==='pump') {
       if((other.facing??1)===(side+2)%4) return edge;
@@ -146,12 +150,12 @@ function isShortDock(s:GameState,a:PortOwner,p:Point,dir?:number) {
 }
 
 // Choose the face by its normal before resolving the channel, including at the seam.
-export function socket(a:PortOwner,b:Point & {dir?:number}) {
+export function socket(a:PortOwner,b:Point & {dir?:number;fine?:boolean}) {
   const dx=offset(a.x,b.x)/(a.pitch??1),dy=b.y-a.y;
   const corner=(a.type==='storage'||a.type==='smelter') && Math.abs(dx)===1 && Math.abs(dy)===1 && b.dir!==undefined;
   const east=corner?b.dir!%2===1:Math.abs(dx)>=Math.abs(dy);
   const side=east?(dx>0?1:3):(dy>0?2:0);
-  const cross=east?dy:dx;
+  const cross=Math.round((east?dy:dx)*(b.fine&&a.type==='storage'?2:1));
   const slot=a.type==='storage'?Math.min(2,Math.max(0,Math.round(cross)+1)):
     a.wide?Math.max(-1,Math.min(1,cross)):0;
   return socketAt(a,side,slot);

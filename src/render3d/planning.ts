@@ -319,12 +319,14 @@ export class Blueprint {
       this.belt.color.setHex(color);
       this.belt.opacity=0.68;
       mesh(this.group,this.deck,this.belt);
-      for(const b of belts) {
+      for(const [i,b] of belts.entries()) {
+        if(b.fine&&i%3&&i!==belts.length-1)continue;
         const mid=track(b,entries(temp,b)[0],0.5);
         const arrow=mesh(this.group,triangle,this.edge);
         arrow.position.copy(point(mid,2+elevation(b,.5)));
         arrow.up.copy(arrow.position).normalize();
         arrow.lookAt(point({x:mid.x+mid.dx*.1*(b.pitch??1),y:mid.y+mid.dy*.1},2+elevation(b,.5)));
+        if(b.fine)arrow.scale.setScalar(.68);
         arrow.renderOrder=13;
       }
       return;

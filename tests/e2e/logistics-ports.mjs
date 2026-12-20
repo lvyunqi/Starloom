@@ -20,6 +20,8 @@ try {
   await page.evaluate(()=>{
     const g=window.__starloom,s=structuredClone(g.state);
     s.tiles={};s.sorters=[];s.kits={belt:8,sorter:2,storage:2,smelter:1};
+    s._map.res.fill(null);
+    s.tiles['20,62']={type:'wind',x:20,y:62};
     s.tiles['20,60']={type:'smelter',x:20,y:60,wide:true,size:2,recipe:'smelt_iron',tier:1,inbuf:{},outbuf:{},progress:0,working:false};
     s.tiles['23,60']={type:'storage',x:23,y:60,wide:true,size:2,capacity:24,slots:{},pulse:0,stacked:0};
     g.applyLoaded(s);

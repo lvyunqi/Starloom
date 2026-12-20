@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { tilePoint } from '../geo/sphere';
 import { MAP_W, DIRS } from '../game/data';
+import {lengthOf} from '../game/beltGrid';
 import {lanePoint} from '../game/tracks';
-import { beltRun,doorTrack,endsAtMachine, junction, entries, connections } from '../game/logistics';
+import { beltRun,beltMouth,doorTrack,endsAtMachine, entries, connections } from '../game/logistics';
 import type { GameState, BeltTile } from '../game/types';
 import { BELT_HEIGHT } from '../game/layout';
 import { TILE_ALT } from './geoKit';
@@ -23,12 +24,20 @@ export function elevation(b:BeltTile,p:number,run?:ReturnType<typeof beltRun>) {
   return b.elevated ? 4.4 * Math.sin(Math.PI * p) ** 2 : 0;
 }
 
+type Section={x:number;y:number;dx:number;dy:number;h:number};
+const rail=.11,bed=.089;
+
+export function endInset(b:BeltTile,turn:boolean) {
+  // A corner follows a quarter circle of radius half a tile.
+  return Math.min(.44,rail/(lengthOf(b)*(turn?Math.PI/4:1)));
+}
+
 // Project the deck and its textured rails onto the same spherical path as the cargo.
 export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true, faces?:{start:number;lane:BeltTile}[]) {
   const pos: number[] = [], uv: number[] = [], index: number[] = [];
   let stride=1;
-  const strip = (sections: number, sample: (p: number) => {x:number; y:number; dx:number; dy:number; h:number}, layer = 0) => {
-    const profile = [[-0.11,-0.66,0],[-0.11,0.14,0.03],[-0.089,0,0.10],[0.089,0,0.90],[0.11,0.14,0.97],[0.11,-0.66,1]];
+  const strip = (sections: number, sample: (p: number) => Section, layer = 0) => {
+    const profile = [[-rail,-0.66,0],[-rail,0.14,0.03],[-bed,0,0.10],[bed,0,0.90],[rail,0.14,0.97],[rail,-0.66,1]];
     for (let i = 0; i <= sections; i++) {
       const p = i / sections;
       const {x,y,dx,dy,h} = sample(p);
@@ -43,11 +52,30 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
       }
     }
   };
+  // Sweep the same steel lip and skirt around the free end of the deck.
+  // Sample plain steel on the fan so scrolling arrows stay on the strip.
+  function cap({x,y,dx,dy,h}:Section,sign:1|-1,layer=0) {
+    const vertex=(a:number,b:number,rise:number,u:number,v:number)=>{
+      pos.push(...tilePoint(MAP_W-1-x-a*stride,y+b,TILE_ALT+.78+h+rise+layer*.06));
+      uv.push(u,v);
+    };
+    const centre=pos.length/3;
+    vertex(0,0,0,.16,.5);
+    for(let j=0;j<=12;j++) {
+      const t=j/12,c=sign*Math.cos(Math.PI*t),s=sign*Math.sin(Math.PI*t);
+      const a=dx*s-dy*c,b=dy*s+dx*c;
+      const k=pos.length/3,prev=k-3;
+      vertex(bed*a,bed*b,0,.10,t);
+      vertex(rail*a,rail*b,.14,.03,t);
+      vertex(rail*a,rail*b,-.66,0,t);
+      if(j)index.push(centre,prev,k,prev,prev+1,k,k,prev+1,k+1,prev+1,prev+2,k+1,k+1,prev+2,k+2);
+    }
+  }
   // Fill a single hub. Adjacent mouths share a tangent quarter-circle rail.
   function hub(b:BeltTile, mouths:number[]) {
     // Sample plain steel between the rail and the chevrons. A fan of
     // triangles cannot carry the scrolling arrow UVs without pinching them.
-    const plate=.16;
+    const plate=.16,half=lengthOf(b)/2;
     const vertex=(x:number,y:number,h:number,u:number,v:number)=>{
       const id=pos.length/3;
       pos.push(...tilePoint(MAP_W-1-b.x-x*stride,b.y+y,TILE_ALT+.78+h));
@@ -63,14 +91,14 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
       const height=(d:number)=>elevation(b,d===b.dir?1:0);
       const edge=(u:number,v:number)=>[x*u-y*v,y*u+x*v];
       const deck=(a:number,c:number,h:number)=>vertex(a,c,h,plate,.5+x*a+y*c);
-      const left=edge(.5,-.089),right=edge(.5,.089);
+      const left=edge(half,-.089),right=edge(half,.089);
       index.push(centre,deck(left[0],left[1],height(side)),deck(right[0],right[1],height(side)));
       let prev=0;
       for(let j=0;j<=steps;j++){
         const t=j/steps, angle=t*Math.PI/2;
         const point=(width:number)=>bend?
-          edge(.5-(.5-width)*Math.sin(angle),.5-(.5-width)*Math.cos(angle)):
-          edge(.5-t,width);
+          edge(half-(half-width)*Math.sin(angle),half-(half-width)*Math.cos(angle)):
+          edge(half*(1-2*t),width);
         const [a,c]=point(.089),[ra,rc]=point(.11);
         const h=height(side)+(height(next)-height(side))*t*t*(3-2*t);
         const k=vertex(a,c,h,plate,t);
@@ -88,24 +116,30 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     faces?.push({start:index.length/3,lane:b});
     const run=beltRun(state,b);
     const inputs=entries(state,b);
-    const lo=run.input?.short?run.start:0, hi=run.output?.short?run.start+run.length:1;
+    const lo=Math.max(0,run.start),hi=Math.min(1,run.start+run.length);
     const sample=(from:typeof b.dir,p:number,straight=false)=>lanePoint(b,from,p,run,straight);
     const stop=endsAtMachine(state,b,b.dir);
+    const open=!beltMouth(state,b,b.dir);
     if(inputs.length>1 && !stop && !run.input?.short && !run.output?.short) {
       hub(b,[...inputs,b.dir].sort((a,b)=>a-b));
+      if(open)cap({...sample(inputs[0],1),h:elevation(b,1,run)},1);
       continue;
     }
-    inputs.forEach((from, layer) => {
-      const start=endsAtMachine(state,b,from);
-      if(stop || start) {
-        const a=start ? .5 : lo,z=stop ? .5 : hi;
-        if(z>a) strip(8,p=>({...sample(from,a+p*(z-a),true),h:0}),layer);
-        else strip(2,p=>({...junction(b,from,.46+p*.08),h:0}),layer);
-        return;
-      }
-      strip(b.elevated || b.rise!==undefined || lo || hi!==1 ? 16 : (from + 2) % 4 === b.dir ? 3 : 10, p => ({
-        ...sample(from,lo+p*(hi-lo)), h: elevation(b,lo+p*(hi-lo),run)
-      }), layer);
+    inputs.forEach((from,layer)=>{
+      const start=endsAtMachine(state,b,from),clipped=stop||start;
+      const free=inputs.length===1&&!beltMouth(state,b,from);
+      const turn=!clipped&&(from+2)%4!==b.dir;
+      const inset=endInset(b,turn);
+      // Keep the rounded lip inside its cell, including on a one-piece belt.
+      const a=start?.5:lo+(free?inset:0);
+      const z=stop?.5:hi-(open?inset:0);
+      const section=(u:number)=>{
+        const p=a+u*(z-a);
+        return {...sample(from,p,clipped),h:elevation(b,p,run)};
+      };
+      if(free)cap(section(0),-1,layer);
+      if(z>a)strip(b.elevated||b.rise!==undefined||lo||hi!==1?16:turn?10:b.fine?1:3,section,layer);
+      if(open)cap(section(1),1,layer);
     });
   }
   const visible=includeLinks?new Set(belts):null;
@@ -125,8 +159,9 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     let x = a.x, y = a.y, tx = b.x, ty = b.y;
     if (tx - x > MAP_W/2) tx -= MAP_W;
     if (x - tx > MAP_W/2) tx += MAP_W;
-    if (a.type === 'belt') { x -= d[0]*stride/2; y -= d[1]/2; }
-    if (b.type === 'belt') { tx += d[0]*stride/2; ty += d[1]/2; }
+    const half=lengthOf(belt)/2;
+    if (a.type === 'belt') { x -= d[0]*stride*half; y -= d[1]*half; }
+    if (b.type === 'belt') { tx += d[0]*stride*half; ty += d[1]*half; }
     if(a.type==='well'||a.type==='pump'||a.type==='miner') {
       x-=d[0]*.43*stride; y-=d[1]*.43;
     }

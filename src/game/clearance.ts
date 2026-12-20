@@ -6,6 +6,7 @@ import type {BuildingId,GeneratedMap} from './types';
 // intersects the base, including the perimeter of an even-sized foundation.
 export function coversDeposit(map:GeneratedMap|undefined,type:BuildingId,x:number,y:number,size:number) {
   if(!map) return false;
+  if(type==='belt') y=Math.round(y);
   const radius=Math.floor(size/2);
   for(let j=-radius;j<=radius;j++) {
     const step=pitch(y+j,map.rings);

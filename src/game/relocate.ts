@@ -1,3 +1,4 @@
+import {fineAligned,fineBlocked} from './beltGrid';
 import {isTower,busy} from './freight';
 import {pitch} from './rings';
 import {onShore} from './coast';
@@ -32,11 +33,13 @@ export function relocate(s:GameState,group:Tile[],dx:number,dy:number,commit=fal
   for(const t of parts) {
     const p={x:wrap(t.x+dx),y:t.y+dy};
     const step=pitch(p.y,s.geology?.rings);
-    if(p.x%step || (parts.length>1 && step!==(t.pitch??1))) return '选区与目标纬圈格距不符';
+    const fine=t.type==='belt'&&t.fine;
+    if((fine?!fineAligned(p,s.geology?.rings):p.x%step||!Number.isInteger(p.y)) || (parts.length>1 && step!==(t.pitch??1))) return '选区与目标纬圈格距不符';
     if(s.gridWidth && coversDeposit(getMap(s),t.type,p.x,p.y,span(t.type))) return '矿点占用';
     const dest=grid.tiles[address(p)];
     const stack=dest?.type==='belt' && t.type==='belt' && !dest.bridge && !t.bridge;
-    if(!stack && blocked(grid,p,t.size??(t.wide?t.type==='smelter'?2:3:1),t.type,t.type==='belt'?t:undefined)) return '占地冲突';
+    if(stack&&!!(dest.type==='belt'&&dest.fine)!==!!fine)return '不同格距带段重叠';
+    if(!stack && (fine?fineBlocked(grid,p,t.level):blocked(grid,p,t.size??(t.wide?t.type==='smelter'?2:3:1),t.type,t.type==='belt'?t:undefined))) return '占地冲突';
     if(t.type==='pump' && (!s._map||!onShore(s._map,p.x,p.y,t.facing))) return '抽水机背面需要紧邻水域';
     if(t.type==='well' && (!s._map||!harvest(s._map,{...p,type:'well'}).ore))return '采油井必须压在未耗尽的油点上';
     if(t.type==='miner' && s._map && !harvest(s._map,{...p,facing:t.facing}).ore) return '采集范围内无矿';
