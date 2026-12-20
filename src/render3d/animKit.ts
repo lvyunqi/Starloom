@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PAL } from './geoKit';
 
-export type BuildingType = 'miner' | 'smelter' | 'assembler' | 'lab' | 'solar' | 'tower'|'relay' | 'ejector';
+export type BuildingType = 'miner' | 'smelter' | 'assembler' | 'solar' | 'tower'|'relay' | 'ejector';
 
 export interface RotorPart {
   geometry: THREE.BufferGeometry;
@@ -123,27 +123,6 @@ function assembler() {
     rotor([0,6.28,0],'y',-1.4,[arc(4.67,.18,.3,1.86,PAL.cyan,0,2.1)],{glow:true})];
 }
 
-function lab() {
-  const centre: V3 = [0, 3.96, 0];
-  // Keep each orbit on its own spherical shell outside the three fixed hoops.
-  function orbit(radius: number, tilt: number, hex: number, speed: number, phase: number) {
-    const pieces = [0, Math.PI].flatMap(a => [
-      paint(new THREE.TorusGeometry(radius, 0.09, 6, 14, 2.61), hex, 1.35).rotateZ(a),
-      paint(new THREE.TorusGeometry(radius, 0.12, 6, 2, 0.34), PAL.white, 1.45).rotateZ(a + 2.61),
-    ]);
-    return rotor(centre, 'y', speed, pieces.map(g => g.rotateX(tilt)), { glow: true, phase });
-  }
-  return [
-    orbit(2.94, Math.PI/2-.21, PAL.cyan, 0.83, 0),
-    orbit(3.25, Math.PI/2+.19, PAL.purple, -0.56, 1.3),
-    rotor(centre, 'y', 1.85, [
-      ball(0.22, PAL.white, [0, 0, 3.68], 1.55),
-      ball(0.13, PAL.cyan, [-0.42, 0, 3.66], 1.4),
-      ball(0.08, PAL.teal, [-0.72, 0, 3.61], 1.3),
-    ], { glow: true, phase: 2.4 }),
-  ];
-}
-
 /** Azimuth bearing, shallow reflector and a separate luminous feed on the same shaft. */
 function dish(pivot: V3, speed: number, trim: number, light: number, pendulum?: number) {
   const tilt = 0.88;
@@ -203,7 +182,6 @@ export function getAnimKit(): Partial<Record<BuildingType, RotorPart[]>> {
     miner: miner(),
     smelter: smelter(),
     assembler: assembler(),
-    lab: lab(),
     solar: solar(),
     tower:trafficBeacon(14,PAL.cyan),relay:trafficBeacon(22,PAL.amber),
     ejector: ejector(),

@@ -83,38 +83,6 @@ export function assemblyCell() {
 }
 
 
-// The four corner bearings carry the next deck. Keep the centre open for
-// the two moving orbits and the suspended crystal.
-export function matrixLab(){
-  const gates=gateBank(10.72,Math.PI*2);
-  const body=[
-    rbox(21.68,.55,21.68,P.gunmetal,[0,.28,0]),
-    rbox(21.12,1.83,21.12,P.navy,[0,1.4,0]),
-    rbox(21.5,.24,21.5,P.silver,[0,2.33,0]),
-    cyl(7.15,7.84,.28,P.steel,[0,2.57,0],undefined,32),
-    cyl(5.98,6.48,.22,P.charcoal,[0,2.8,0],undefined,24),
-    ...gates.body
-  ];
-  const glow=[...gates.light,
-    torus(5.62,.1,P.purple,[0,2.94,0],horizontal,2.6,5,40),
-    torus(4.25,.08,P.teal,[0,2.94,0],horizontal,2,5,32),
-    box(1.4,1.4,1.4,0x88faff,[0,3.94,0],[.61,.78,.61],2.2)
-  ];
-  for(let i=0;i<4;i++){
-    const a=i*Math.PI/2;
-    body.push(...[
-      rbox(3.2,2.5,3.2,P.steel,[8.78,3.7,8.78]),
-      rbox(3.62,.4,3.62,0xd1dbe1,[8.78,4.94,8.78]),
-      box(14.2,.37,.56,P.silver,[0,4.76,9.36]),
-      ...sides.map(s=>box(1.38,1.86,1.45,P.copper,[s*6.52,3.44,9.34])),
-      ...[-2,-1,0,1,2].map(j=>box(.76,.29,1.48,P.steel,[j*1.17,2.61,8.99]))
-    ].map(g=>g.rotateY(a)));
-    glow.push(box(12,.15,.19,P.cyan,[0,4.48,9.46],undefined,2).rotateY(a),
-      box(1.35,1.62,.13,P.purple,[8.78,3.58,10.42],undefined,2.5).rotateY(a));
-  }
-  return [merge(body),merge(glow)];
-}
-
 export function gradeFrame(type:'assembler'|'smelter',grade:2|3){
   const paint=grade===2?0x23c4ec:0xffaf34;
   const pieces:BufferGeometry[]=[];

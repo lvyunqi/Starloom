@@ -1,9 +1,10 @@
 import {stackable,topFloor} from '../game/labs';
 import {portless} from '../game/powerGrid';
 import * as THREE from 'three';
-import { offset,wrap,tripleFace,portPad,STORAGE_SLOTS,address,mounting as socket,STOREY_HEIGHT } from '../game/layout';
+import { offset,wrap,tripleFace,portPad,STORAGE_SLOTS,address,mounting as socket } from '../game/layout';
+import {floorAltitude,floorPort} from './storey';
 import { buildDeck,elevation } from './beltKit';
-import { sorterSpan,sorterTile,sorterHeight,downstream, adjacent, entries, track, connections } from '../game/logistics';
+import { sorterSpan,sorterTile,downstream, adjacent, entries, track, connections } from '../game/logistics';
 import type { BeltTile, Tile, PortRef, Dock } from '../game/types';
 export type { Dock } from '../game/types';
 import { TILE_ALT } from './geoKit';
@@ -84,7 +85,7 @@ export class PortHints {
     // A small hysteresis keeps the same channel under a resting fingertip.
     let nearest:Pad|undefined,best=14;
     for(const e of this.entries) {
-      const p=project(e.pad.x,e.pad.y,2.6+STOREY_HEIGHT*e.storey);
+      const p=project(e.pad.x,e.pad.y,2.6+floorAltitude(e.t,e.storey));
       if(!p.visible) continue;
       const d=Math.hypot(px-p.px,py-p.py);
       const score=e===this.currentFocus?d-1.3:d;
@@ -115,9 +116,9 @@ export class PortHints {
           if(fixed&&side!==(t.facing??1)) continue;
           for(const slot of lanes) {
             if(this.entries.length>=this.pads.instanceMatrix.count) break;
-            const pad=portPad(t,side,slot);
+            const pad=floorPort(t,portPad(t,side,slot),storey);
             const dock={t,storey,port:{side,slot}};
-            marker.position.copy(point(pad,2.6+STOREY_HEIGHT*storey));
+            marker.position.copy(point(pad,2.6+floorAltitude(t,storey)));
             marker.quaternion.copy(turn(t,0));marker.updateMatrix();
             this.pads.setMatrixAt(this.entries.length,marker.matrix);
             this.entries.push({...dock,pad,key:dockKey(dock)!});
@@ -143,7 +144,7 @@ export class PortHints {
     const from=this.previousFocus??to;
     const u=Math.min(1,(time-this.changedAt)/.16),ease=1-(1-u)**3;
     const pos={x:wrap(from.pad.x+offset(from.pad.x,to.pad.x)*ease),y:from.pad.y+(to.pad.y-from.pad.y)*ease};
-    this.focusMesh.position.copy(point(pos,2.72+STOREY_HEIGHT*(from.storey+(to.storey-from.storey)*ease)));
+    this.focusMesh.position.copy(point(pos,2.72+floorAltitude(to.t,from.storey+(to.storey-from.storey)*ease)));
     this.focusMesh.quaternion.copy(turn(pos,0));
     this.focusMesh.scale.setScalar(1.18+.26*Math.sin(u*Math.PI)+.04*Math.sin(time*6));
   }
@@ -204,16 +205,16 @@ export class RemovalPreview {
         body.scale.set(...cellScale(t.y,pitch(t.y,s.geology?.rings),t.facing??1,t.type)).multiplyScalar(t.type==='wind'?1:scale(t.type));
         if(stackable(t) && (stacking||storey!==undefined)) {
           const floor=stacking?topFloor(t)+1:storey!;
-          body.position.copy(point(t,TILE_ALT+STOREY_HEIGHT*floor));
+          body.position.copy(point(t,TILE_ALT+floorAltitude(t,floor)));
         } else if(stackable(t)) for(let i=1;i<=topFloor(t);i++){
           const layer=body.clone();
-          layer.position.copy(point(t,TILE_ALT+STOREY_HEIGHT*i));
+          layer.position.copy(point(t,TILE_ALT+floorAltitude(t,i)));
           this.group.add(layer);
         }
       }
       if(delta) continue;
       const mark=new THREE.Sprite(this.cross);
-      mark.position.copy(point(t,t.type==='belt'?1.6+elevation(t,.5):5));
+      mark.position.copy(point(t,t.type==='belt'?1.6+elevation(t,.5):5+floorAltitude(t,storey)));
       mark.scale.setScalar(6);
       mark.renderOrder=16;
       this.group.add(mark);
@@ -339,13 +340,15 @@ export class Blueprint {
       base.quaternion.copy(turn(a,a.dir));
       if(type==='sorter') {
         const src=sorterTile(s,address(a),startStorey);
-        base.position.copy(point(a,.45+sorterHeight(src??{},startStorey)));
+        base.position.copy(point(a,.45+floorAltitude(src??{},startStorey)));
         mesh(base,rim,this.edge);
         if(end && (a.x!==end.x||a.y!==end.y)) {
           const dst=sorterTile(s,address(end),endStorey);
           const span=src&&dst?sorterSpan(s,src,dst,startPort,endPort):null;
-          arm(this.group,span?.start??mount(src??a,dst??end,startPort),span?.end??mount(dst??end,src??a,endPort),this.edge,
-            sorterHeight(src??{},startStorey),sorterHeight(dst??{},endStorey));
+          arm(this.group,
+            floorPort(src??a,span?.start??mount(src??a,dst??end,startPort),startStorey),
+            floorPort(dst??end,span?.end??mount(dst??end,src??a,endPort),endStorey),this.edge,
+            floorAltitude(src??{},startStorey),floorAltitude(dst??{},endStorey));
         }
         continue;
       }

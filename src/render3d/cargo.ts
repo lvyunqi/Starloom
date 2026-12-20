@@ -1,4 +1,4 @@
-import {STOREY_HEIGHT} from '../game/layout';
+import {LAB_HEIGHT} from './storey';
 import {topFloor} from '../game/labs';
 import * as T from 'three';
 import {upload,type SurfaceView} from './visibility';
@@ -85,7 +85,7 @@ export class CargoView {
       const t=root.type==='lab'?root.floors?.at(-1)??root:root;
       if((t.type!=='smelter'&&t.type!=='assembler'&&t.type!=='lab')||!t.recipe) continue;
       const id=Object.keys(RECIPES[t.recipe].out)[0] as ItemId;
-      const base=new T.Vector3(...tilePoint(MAP_W-1-t.x,t.y,t.type==='lab'?14+topFloor(root)*STOREY_HEIGHT:t.type==='assembler'?23:19));
+      const base=new T.Vector3(...tilePoint(MAP_W-1-t.x,t.y,t.type==='lab'?4+(topFloor(root)+1)*LAB_HEIGHT:t.type==='assembler'?23:19));
       this.machines.push({base,id});
     }
   }

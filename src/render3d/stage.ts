@@ -24,11 +24,12 @@ import {escapeBase,obstructed,slide} from '../game/walking';
 import type {GameState as WalkMap} from '../game/types';
 import {terrain} from '../game/coast';
 import {skimVelocity,SKIM_HEIGHT} from '../game/flight';
-import { STOREY_HEIGHT,radius,socket as resolvePort } from '../game/layout';
+import {floorAltitude,floorPort} from './storey';
+import { radius,socket as resolvePort } from '../game/layout';
 import {cellScale, mount as socketPoint,assemblerScale,type Dock } from './planning';
 import { PortHints, Blueprint, RemovalPreview, arm, beamHeight, parcelSize, suspendedY } from './planning';
 import { OreMarkers } from './oreMarkers';
-import { sorterSpan,sorterTile,sorterHeight,beltRun,beltMouth,endsAtMachine,accepts,connections,entries,outputs } from '../game/logistics';
+import { sorterSpan,sorterTile,beltRun,beltMouth,endsAtMachine,accepts,connections,entries,outputs } from '../game/logistics';
 import { BELT_SPEED } from '../game/data';
 import type { BeltTile, Direction, Tile, Sorter } from '../game/types';
 import * as THREE from 'three';
@@ -724,7 +725,7 @@ export class Stage {
       if (t.type === 'belt') { belts.push(t); if (t.bridge) belts.push(t.bridge); if(t.decks) belts.push(...t.decks); }
       else if (t.type === 'wind') this.windTiles.push({ x: t.x, y: t.y });
       else if(stackable(t)) {
-        for(let i=0;i<=topFloor(t);i++) (groups[t.type]??=[]).push({x:t.x,y:t.y,alt:i*STOREY_HEIGHT,storey:i});
+        for(let i=0;i<=topFloor(t);i++) (groups[t.type]??=[]).push({x:t.x,y:t.y,alt:floorAltitude(t,i),storey:i});
       }
       else (groups[t.type] = groups[t.type] || []).push({ x: t.x, y: t.y });
     }
@@ -751,7 +752,11 @@ export class Stage {
     const bodies=new Map<string,InstanceWindow>();
     for (const type in groups) {
       const body = this.kit.bodies[type]; if (!body) continue;
-      const batch=new InstanceWindow(addInstanced(body, groups[type], type==='storage'||type==='assembler'||type==='lab'?this.alloy:this.matBody, machineScale(type)),8);
+      const lab=type==='lab';
+      const material=lab?this.powerLights.casing:type==='storage'||type==='assembler'?this.alloy:this.matBody;
+      const housing=addInstanced(body,groups[type],material,machineScale(type));
+      if(lab)this.powerLights.bind(housing,groups[type],state);
+      const batch=new InstanceWindow(housing,8);
       bodies.set(type,batch);
       this.batches.push(batch);
       if(type==='smelter'||type==='assembler')for(const grade of [2,3]){
@@ -760,7 +765,16 @@ export class Stage {
       }
       const glow = this.kit.lights[type];
       if (glow) {
-        const mesh=addInstanced(glow,groups[type],this.powerLights.material,machineScale(type));
+        const mesh=addInstanced(glow,groups[type],lab?this.powerLights.core:this.powerLights.material,machineScale(type));
+        if(lab){
+          const aura=addInstanced(this.powerLights.field,groups[type],this.powerLights.aura,machineScale(type));
+          aura.raycast=()=>{};
+          const glass=addInstanced(this.powerLights.glazing,groups[type],this.powerLights.glass,machineScale(type));
+          glass.renderOrder=1;
+          this.powerLights.bind(glass,groups[type],state);
+          this.powerLights.bind(aura,groups[type],state);
+          this.batches.push(new InstanceWindow(aura,2),new InstanceWindow(glass,2));
+        }
         this.powerLights.bind(mesh,groups[type],state);
         this.batches.push(new InstanceWindow(mesh,2));
       }
@@ -788,11 +802,13 @@ export class Stage {
       const {source,target,entry,sorter}=link;
       if(sorter) {
         const {start,end}=sorterSpan(state,source,target,sorter.fromPort,sorter.toPort);
-        this.carriers.set(sorter,arm(this.arms,start,end,undefined,
-          sorterHeight(source,sorter.fromStorey),sorterHeight(target,sorter.toStorey),sorter.tier));
+        this.carriers.set(sorter,arm(this.arms,
+          floorPort(source,start,sorter.fromStorey),floorPort(target,end,sorter.toStorey),undefined,
+          floorAltitude(source,sorter.fromStorey),floorAltitude(target,sorter.toStorey),sorter.tier));
       }
       const socket = (t:Tile, n:Tile, output:boolean,link:typeof links[number]) => {
-        if (t.type === 'belt') return;
+        // The research casting already contains three open channels on each face.
+        if (t.type === 'belt' || t.type==='lab') return;
         const storey=stackable(t)?(output?link.sourceStorey??0:link.targetStorey??0):0;
         const offset = !sorter && n.type === 'belt' ? (output ? 0.5 : -0.5) : 0;
         const choice=sorter && (output?sorter.fromPort:sorter.toPort);
@@ -800,7 +816,7 @@ export class Stage {
         const [dx,dy] = DIRS[sorter&&output?(side+2)%4:side];
         const origin=socketPoint(t,n,choice);
         const toward=stackable(t)
-          ? V(tilePoint(origin.x+dx*(output?-1:1)*(t.pitch??1),origin.y+dy*(output?-1:1),TILE_ALT+STOREY_HEIGHT*storey))
+          ? V(tilePoint(origin.x+dx*(output?-1:1)*(t.pitch??1),origin.y+dy*(output?-1:1),TILE_ALT+floorAltitude(t,storey)))
           : V(tilePoint(n.x+dx*offset,n.y+dy*offset,TILE_ALT));
         sockets.push({t,origin,toward,storey});
         this.ports.push({source,target,output});
@@ -813,7 +829,7 @@ export class Stage {
       mesh.frustumCulled = false;
       sockets.forEach((p, i) => {
         const { t, toward } = p;
-        dummy.position.fromArray(tilePoint(p.origin.x,p.origin.y,TILE_ALT+STOREY_HEIGHT*p.storey));
+        dummy.position.fromArray(tilePoint(p.origin.x,p.origin.y,TILE_ALT+floorAltitude(t,p.storey)));
         dummy.up.copy(dummy.position).normalize();
         const distance = Math.min(dummy.position.distanceTo(toward)*0.89,4.65*machineScale(t.type));
         dummy.lookAt(toward);
@@ -1077,7 +1093,7 @@ export class Stage {
   }
   setSelected(tile: Tile | null,storey=0) {
     if (!tile) { this.selectRing.visible = false; return; }
-    const p = tilePoint(tile.x, tile.y, tile.type==='belt'?1.4+elevation(tile,.5):2.9+(stackable(tile)?STOREY_HEIGHT*storey:0)); const q = tileQuat(tile.x, tile.y);
+    const p = tilePoint(tile.x, tile.y, tile.type==='belt'?1.4+elevation(tile,.5):2.9+(stackable(tile)?floorAltitude(tile,storey):0)); const q = tileQuat(tile.x, tile.y);
     this.selectRing.position.set(p[0], p[1], p[2]); this.selectRing.quaternion.set(q[0], q[1], q[2], q[3]); this.selectRing.visible = true;
   }
   // ===================================================================== bot + camera
