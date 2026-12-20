@@ -1,6 +1,6 @@
 import { it,expect } from 'vitest';
 import {newGame,MAP_W,getMap} from '../src/game';
-import {newMachine} from '../src/game/sim';
+import {canPlace,newMachine} from '../src/game/sim';
 import {expandWorld,owner,socket,footprint,beltOwner,blocked} from '../src/game/layout';
 import {preview,buildLine,type Plan} from '../src/game/construction';
 import {harvest} from '../src/game/mining';
@@ -58,4 +58,10 @@ it('allows compact power infrastructure in a clear gap between factories',()=>{
     expect(blocked(s,{x:29,y:70},1,type),type).toBe(false);
   s.tiles['29,70']={type:'belt',x:29,y:70,dir:1,items:[]};
   expect(blocked(s,{x:29,y:70},1,'pole')).toBe(true);
+});
+it('rejects placing a power building over any conveyor lane, including a fine lane',()=>{
+  const s=newGame();
+  s.tiles['29.5,70']={type:'belt',x:29.5,y:70,dir:1,fine:true,items:[]};
+  expect(canPlace(s,'wind',29,70).ok).toBe(false);
+  expect(canPlace(s,'pole',29,70).ok).toBe(false);
 });

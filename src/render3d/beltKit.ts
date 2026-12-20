@@ -9,6 +9,7 @@ import { BELT_HEIGHT } from '../game/layout';
 import { TILE_ALT } from './geoKit';
 
 export const BELT_SURFACE=TILE_ALT+.78;
+export const beltTextureDistance=(p:number,run:{start:number})=>p-run.start;
 
 // Both the textured deck and the moving parcel follow the final incline
 // from a discrete belt level to the exact height of the storage door.
@@ -26,7 +27,7 @@ export function elevation(b:BeltTile,p:number,run?:ReturnType<typeof beltRun>) {
   return b.elevated ? 4.4 * Math.sin(Math.PI * p) ** 2 : 0;
 }
 
-type Section={x:number;y:number;dx:number;dy:number;h:number};
+type Section={x:number;y:number;dx:number;dy:number;h:number;v?:number};
 const rail=.11,bed=.089;
 
 export function endInset(b:BeltTile,turn:boolean) {
@@ -42,11 +43,11 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     const profile = [[-rail,-0.66,0],[-rail,0.14,0.03],[-bed,0,0.10],[bed,0,0.90],[rail,0.14,0.97],[rail,-0.66,1]];
     for (let i = 0; i <= sections; i++) {
       const p = i / sections;
-      const {x,y,dx,dy,h} = sample(p);
+      const {x,y,dx,dy,h,v} = sample(p);
       const base = pos.length / 3;
       for (const [offset, rise, u] of profile) {
         pos.push(...tilePoint(MAP_W - 1 - (x - dy * offset*stride), y + dx * offset, BELT_SURFACE + h + rise + layer * 0.06));
-        uv.push(u,p);
+        uv.push(u,v??p);
       }
       if (i) for (let j = 1; j < profile.length; j++) {
         const k = base+j, prev = k-profile.length;
@@ -137,7 +138,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
       const z=stop?.5:hi-(open?inset:0);
       const section=(u:number)=>{
         const p=a+u*(z-a);
-        return {...sample(from,p,clipped),h:elevation(b,p,run)};
+        return {...sample(from,p,clipped),h:elevation(b,p,run),v:beltTextureDistance(p,run)};
       };
       if(free)cap(section(0),-1,layer);
       if(z>a)strip(b.elevated||b.rise!==undefined||lo||hi!==1?16:turn?10:b.fine?1:3,section,layer);
@@ -154,7 +155,10 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
       const start=input?run.start:1,end=input?0:run.start+run.length;
       if(end<=start) continue;
       faces?.push({start:index.length/3,lane:belt});
-      strip(10,p=>({...doorTrack(belt,entry,start+(end-start)*p,run),h:elevation(belt,start+(end-start)*p,run)}));
+      strip(10,p=>{
+        const at=start+(end-start)*p;
+        return {...doorTrack(belt,entry,at,run),h:elevation(belt,at,run),v:beltTextureDistance(at,run)};
+      });
       continue;
     }
     const d = DIRS[entry];
@@ -170,7 +174,7 @@ export function buildDeck(state: GameState, belts: BeltTile[], includeLinks=true
     const len = Math.hypot((tx-x)/stride,ty-y);
     if (!len) continue;
     faces?.push({start:index.length/3,lane:(a.type==='belt'?a:b) as BeltTile});
-    strip(4,p => ({x:x+(tx-x)*p, y:y+(ty-y)*p, dx:(tx-x)/stride/len,dy:(ty-y)/len,h:0}));
+    strip(4,p => ({x:x+(tx-x)*p, y:y+(ty-y)*p, dx:(tx-x)/stride/len,dy:(ty-y)/len,h:0,v:p*len}));
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

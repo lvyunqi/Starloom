@@ -39,7 +39,7 @@ import { validGeology } from './deposits';
 import { harvest, extract } from './mining';
 import { detachSorter, accepts, acceptsAt, connections, invalidateLinks, lane } from './logistics.js';
 import { coversDeposit } from './clearance';
-import { span } from './layout';
+import { overlaps, offset, span } from './layout';
 import { storageOutput,adjacent,beltRun,downstream,paths,remainingLanes,sorterTile } from './logistics';
 import { BAG,BOX,bag,bins,canReturn,fits,receiving,work } from './inventory';
 import { machineStatus, record, startWindow } from './production.js';
@@ -232,6 +232,18 @@ export function canPlace(state: GameState, type: BuildingId, x: number, y: numbe
   if(!fine&&x%pitch(y,state.geology?.rings)) return {ok:false,reason:'未对齐当前纬圈'};
   if (state.tiles[key(x, y)]) return { ok: false, reason: '这里已经有建筑了' };
   if(fine&&fineBlocked(state,{x,y},level))return {ok:false,reason:'占地冲突'};
+  // The preview also checks this, but placement must enforce it at the
+  // simulation boundary so direct callers cannot put a building on a belt.
+  const occupiesBelt=type==='wind'||type==='solar'||type==='thermal'||type==='nuclear'||type==='fusionPlant'||type==='pole'||type==='pylon'||type==='spaceRelay';
+  if(occupiesBelt&&Object.values(state.tiles).some(t=>{
+    if(t.type!=='belt')return false;
+    if(t.fine){
+      const reach=span(type)/2+1/8;
+      return Math.abs(offset(x,t.x)/pitch(t.y,state.geology?.rings))<reach&&Math.abs(y-t.y)<reach;
+    }
+    const dx=Math.abs(offset(x,t.x)/pitch(t.y,state.geology?.rings)),dy=Math.abs(y-t.y);
+    return overlaps({x,y},span(type),t,1,state.geology?.rings);
+  }))return {ok:false,reason:'建筑占地与现有传送带冲突'};
   if(state.gridWidth && coversDeposit(getMap(state),type,x,y,span(type))) return {ok:false,reason:'矿点占用'};
   const available = unlocked(state);
   if (!available.buildings.has(type)) return { ok: false, reason: `尚未解锁：${building.name}` };

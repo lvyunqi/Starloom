@@ -2,7 +2,8 @@ import { expect, it } from 'vitest';
 import { type StorageTile, DIRS, newGame, newMachine, changeBridge, tick, getMap, type BeltTile, type Direction, type GameState } from '../src/game';
 import {buildLine,preview} from '../src/game/construction';
 import { doorTrack,beltRun,beltStart,endsAtMachine,entries,connections, portBudget, installSorter } from '../src/game/logistics';
-import { beltOrigin,socket,storageBeltCell } from '../src/game/layout';
+import { beltOrigin,socket,sorterPortForTarget,storageBeltCell } from '../src/game/layout';
+import {beltTextureDistance} from '../src/render3d/beltKit';
 import { extendStroke, type Draft } from '../src/game/stroke';
 import { validateEnvelope, makeEnvelope } from '../src/save/envelope';
 import { PortHints } from '../src/render3d/planning';
@@ -10,6 +11,20 @@ import { PortHints } from '../src/render3d/planning';
 function belt(s: GameState,x:number,y:number,dir:Direction):BeltTile {
   return s.tiles[x+','+y] = { type:'belt',x,y,dir,items:[] };
 }
+
+it('locks an inferred sorter port once the destination is selected',()=>{
+  const s=newGame();
+  const machine=s.tiles['20,60']={...newMachine('smelter',20,60,'smelt_iron'),wide:true,size:2};
+  const first=sorterPortForTarget(machine,{x:25,y:60});
+  const moved=sorterPortForTarget(machine,{x:20,y:65},first,true);
+  expect(moved).toEqual(first);
+  expect(sorterPortForTarget(machine,{x:20,y:65},first,false)).not.toEqual(first);
+});
+it('keeps belt chevron scale constant across normal and extended dock runs',()=>{
+  expect(beltTextureDistance(.4,{start:0})).toBeCloseTo(.4);
+  expect(beltTextureDistance(-.6,{start:-.6})).toBeCloseTo(0);
+  expect(beltTextureDistance(1,{start:-.6})).toBeCloseTo(1.6);
+});
 
 it('redirects a loaded straight lane only on confirmation and leaves its old downstream intact',()=>{
   const s=newGame(); s.kits={belt:1};
