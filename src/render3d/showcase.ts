@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { createBloom } from './bloom';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { getBuildingKit } from './geoKit';
@@ -63,8 +63,6 @@ interface Placed {
   scale: number;
 }
 
-const BLOOM = { strength: 0.22, radius: 0.5, threshold: 0.9 };
-
 export class ShowcaseStage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -93,7 +91,7 @@ export class ShowcaseStage {
   private readonly rim = new THREE.DirectionalLight(0x9ad8ff, 0.9);
   private readonly content = new THREE.Group();
   private composer: EffectComposer | null = null;
-  private bloomPass: UnrealBloomPass | null = null;
+  private bloomPass: ReturnType<typeof createBloom> | null = null;
   private placed: Placed[] = [];
   private config: ShowcaseConfig;
   private elapsed = 0;
@@ -467,7 +465,7 @@ export class ShowcaseStage {
       try {
         const comp = new EffectComposer(this.renderer);
         comp.addPass(new RenderPass(this.scene, this.camera));
-        this.bloomPass = new UnrealBloomPass(new THREE.Vector2(this.width, this.height), BLOOM.strength, BLOOM.radius, BLOOM.threshold);
+        this.bloomPass = createBloom(this.width, this.height);
         comp.addPass(this.bloomPass);
         comp.addPass(new OutputPass());
         comp.setPixelRatio(this.renderer.getPixelRatio());

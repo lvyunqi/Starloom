@@ -36,7 +36,7 @@ import type { BeltTile, Direction, Tile, Sorter } from '../game/types';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { createBloom } from './bloom';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MAP_W, MAP_H, DIRS, ITEMS, START_X, START_Y, WALK_SPEED, FLIGHT_TIERS } from '../game/index';
@@ -213,7 +213,7 @@ export class Stage {
   private clouds!: THREE.Mesh;
   private atmosphere!: THREE.Mesh;
   private composer: EffectComposer | null = null;
-  private bloomPass: UnrealBloomPass | null = null;
+  private bloomPass: ReturnType<typeof createBloom> | null = null;
   private botModel: RobotModel | null = null;
   private botGroup = new THREE.Group();
   private botSmooth = new THREE.Vector3();
@@ -1510,7 +1510,7 @@ export class Stage {
       comp.setPixelRatio(this.renderer.getPixelRatio());
       comp.setSize(this.width, this.height);
       comp.addPass(new RenderPass(this.scene, this.camera));
-      const bloom = new UnrealBloomPass(new THREE.Vector2(this.width, this.height), 0.22, 0.5, 0.9);
+      const bloom = createBloom(this.width, this.height);
       comp.addPass(bloom);
       comp.addPass(new OutputPass());
       this.composer = comp; this.bloomPass = bloom;

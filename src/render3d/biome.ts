@@ -93,7 +93,11 @@ export function biosphere(map:GeneratedMap,mode:EcologyMode) {
       vec3 r1=cross(dy,normal),r2=cross(normal,dx);
       float det=dot(dx,r1);
       vec3 gradient=sign(det)*(dFdx(detailHeight)*r1+dFdy(detailHeight)*r2);
-      normal=normalize(abs(det)*normal-gradient);
+      // At grazing angles the screen derivatives can collapse to zero.
+      // Keep the sphere normal when the bump has no usable direction.
+      vec3 bump=abs(det)*normal-gradient;
+      float bumpLength2=dot(bump,bump);
+      if(bumpLength2>1e-12 && !isinf(bumpLength2)) normal=bump*inversesqrt(bumpLength2);
     `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(.24,roughnessFactor,smoothstep(-.01,.0,land));');
   };
   const group=new T.Group();
