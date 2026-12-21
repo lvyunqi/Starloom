@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PAL } from './geoKit';
 
-export type BuildingType = 'miner' | 'smelter' | 'assembler' | 'solar' | 'tower'|'relay' | 'ejector';
+export type BuildingType = 'miner' | 'smelter' | 'assembler' | 'well' | 'solar' | 'tower'|'relay' | 'ejector';
 
 export interface RotorPart {
   geometry: THREE.BufferGeometry;
@@ -53,6 +53,15 @@ function cyl(rt: number, rb: number, h: number, hex: number, y = 0, segments = 1
 
 function ball(r: number, hex: number, pos: V3, boost = 1) {
   return paint(new THREE.SphereGeometry(r, 10, 6), hex, boost).translate(...pos);
+}
+
+function rod(a: V3, b: V3, radius: number, hex: number) {
+  const start = new THREE.Vector3(...a);
+  const axis = new THREE.Vector3(...b).sub(start);
+  const mid = start.clone().addScaledVector(axis, .5);
+  return paint(new THREE.CylinderGeometry(radius, radius, axis.length(), 8), hex)
+    .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize()))
+    .translate(mid.x, mid.y, mid.z);
 }
 
 /** Bend a subdivided strip around Y, with an optional rise from end to end. */
@@ -123,6 +132,31 @@ function assembler() {
     rotor([0,6.28,0],'y',-1.4,[arc(4.67,.18,.3,1.86,PAL.cyan,0,2.1)],{glow:true})];
 }
 
+/** Large articulated pumpjack. The beam rocks slowly and the two crank
+ * counterweights rotate independently around the drive shaft. */
+function well() {
+  const beam = rotor([0,7.65,0], 'z', .68, [
+    box(7.45,.72,1.05,PAL.gunmetal,[0,0,0]),
+    box(6.9,.13,1.12,PAL.dark,[0,.39,0]),
+    box(1.12,2.05,1.3,PAL.orange,[-3.55,-.62,0]),
+    box(.76,1.12,1.02,PAL.silver,[-3.55,-1.97,0]),
+    rod([-3.55,-2.0,0],[-3.55,-4.05,0],.11,PAL.silver),
+    rod([2.45,-.15,.68],[2.45,-5.05,.68],.12,PAL.silver),
+    rod([2.45,-.15,-.68],[2.45,-5.05,-.68],.12,PAL.silver),
+  ], { pendulum:.14, phase:.3 });
+  const beamGlow = rotor([0,7.65,0], 'z', .68, [
+    box(5.65,.07,.055,PAL.cyan,[.1,.39,-.55],1.7),
+    box(.62,.48,.06,PAL.amber,[-3.55,-.65,-.67],1.45),
+  ], { glow:true, pendulum:.14, phase:.3 });
+  const crank = rotor([2.65,2.8,0], 'z', -1.15, [
+    paint(new THREE.CylinderGeometry(.88,.88,.25,20),PAL.dark).rotateX(HALF_PI),
+    box(1.42,.62,.38,PAL.orange,[0,.6,0]),
+    box(1.42,.62,.38,PAL.orange,[0,-.6,0]),
+    box(.22,1.75,.42,PAL.silver,[0,0,0]),
+  ]);
+  return [beam,beamGlow,crank];
+}
+
 /** Azimuth bearing, shallow reflector and a separate luminous feed on the same shaft. */
 function dish(pivot: V3, speed: number, trim: number, light: number, pendulum?: number) {
   const tilt = 0.88;
@@ -182,6 +216,7 @@ export function getAnimKit(): Partial<Record<BuildingType, RotorPart[]>> {
     miner: miner(),
     smelter: smelter(),
     assembler: assembler(),
+    well: well(),
     solar: solar(),
     tower:trafficBeacon(14,PAL.cyan),relay:trafficBeacon(22,PAL.amber),
     ejector: ejector(),
