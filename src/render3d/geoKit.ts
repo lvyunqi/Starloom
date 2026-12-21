@@ -53,16 +53,33 @@ export function getBuildingKit(): BuildingKit {
       strut([1.85,1.25,z*1.55],[0,7.55,z*1.55],.28,PAL.gunmetal),
       strut([-1.85,1.3,z*1.55],[1.85,1.3,z*1.55],.18,PAL.silver),
       strut([-1.12,3.4,z*1.55],[1.15,3.4,z*1.55],.14,PAL.silver),
+      rbox(.82,1.05,.62,PAL.silver,[z*1.85,1.52,z*1.55],undefined,1,.08),
+      strut([z*1.85,1.72,z*1.55],[z*1.85,2.62,z*1.55],.08,PAL.amber),
     ]),
     // transverse bearing housing and service deck
     cyl(.72,.92,3.7,PAL.silver,[0,7.65,0],[Math.PI/2,0,0],20),
     cyl(.44,.55,3.95,PAL.dark,[0,7.65,0],[Math.PI/2,0,0],16),
+    ...[-1,1].flatMap(z=>[
+      torus(.72,.10,PAL.silver,[0,7.65,z*1.92],undefined,1,10,24),
+      ...Array.from({length:6},(_,i)=>{
+        const a=i*Math.PI/3;
+        return sph(.085,PAL.amber,[Math.cos(a)*.7,7.65+Math.sin(a)*.7,z*1.99],8,5,1.15);
+      }),
+    ]),
+    // beam-side bearing brackets and a pair of cross braces
+    strut([-1.18,7.0,-1.62],[1.18,7.0,-1.62],.12,PAL.silver),
+    strut([-1.18,8.22,1.62],[1.18,8.22,1.62],.12,PAL.silver),
     rbox(6.9,.24,3.4,PAL.gunmetal,[0,2.05,0]),
     // gearbox, motor and twin counterweight housings
     rbox(1.55,1.6,1.85,PAL.slate,[2.55,2.2,0],undefined,1,.16),
     rbox(1.7,1.35,1.4,PAL.dark,[3.55,2.1,0],undefined,1,.15),
     cyl(.72,.86,1.25,PAL.silver,[3.82,2.1,0],[Math.PI/2,0,0],18),
+    ...Array.from({length:6},(_,i)=>box(.10,.82,1.05,PAL.silver,[3.25+i*.16,2.1,0])),
     ...[-1,1].map(z=>cyl(.92,.92,.34,PAL.orange,[2.65,2.8,z*1.28],[Math.PI/2,0,0],20)),
+    ...[-1,1].flatMap(z=>[
+      cyl(.48,.48,.42,PAL.dark,[2.65,2.8,z*1.5],[Math.PI/2,0,0],16),
+      torus(.78,.08,PAL.silver,[2.65,2.8,z*1.48],undefined,1,8,20),
+    ]),
     // wellhead and pipe manifold at the left end
     cyl(.8,1.05,1.1,PAL.dark,[-3.0,1.72,0],undefined,16),
     cyl(.54,.64,2.0,PAL.silver,[-3.0,3.15,0],undefined,16),
@@ -72,7 +89,21 @@ export function getBuildingKit(): BuildingKit {
     ...[-.65,.65].map(x=>cyl(.25,.31,1.75,PAL.silver,[x,2.05,2.25],undefined,14)),
     strut([-2.7,2.3,1.2],[-1.2,2.3,2.5],.1,PAL.copper),
     strut([-1.2,2.3,2.5],[2.3,2.3,2.5],.1,PAL.copper),
+    // Continuous amber safety rails around the elevated maintenance deck.
+    ...[-1,1].flatMap(z=>[
+      strut([-3.25,2.08,z*2.55],[-3.25,2.62,z*2.55],.055,PAL.amber),
+      strut([0,2.08,z*2.55],[0,2.62,z*2.55],.055,PAL.amber),
+      strut([3.25,2.08,z*2.55],[3.25,2.62,z*2.55],.055,PAL.amber),
+      strut([-3.25,2.62,z*2.55],[3.25,2.62,z*2.55],.065,PAL.amber),
+    ]),
+    ...[-1,1].flatMap(x=>[
+      strut([x*3.25,2.08,-2.55],[x*3.25,2.62,-2.55],.055,PAL.amber),
+      strut([x*3.25,2.62,-2.55],[x*3.25,2.62,2.55],.065,PAL.amber),
+    ]),
     rbox(2.3,1.05,.32,PAL.dark,[0,.95,4.0],undefined,1,.12),
+    box(2.55,.12,.18,PAL.silver,[0,1.48,4.18]),
+    box(.12,.62,.18,PAL.silver,[-1.22,1.18,4.18]),
+    box(.12,.62,.18,PAL.silver,[1.22,1.18,4.18]),
     box(2.0,.14,.08,PAL.cyan,[0,1.47,4.18],undefined,1.6),
     // stairs and handrails on the right side
     ...[0,1,2,3].map(i=>box(1.55,.12,.45,PAL.silver,[3.55,1.0+i*.35,2.7+i*.33])),

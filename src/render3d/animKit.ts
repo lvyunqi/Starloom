@@ -138,7 +138,12 @@ function well() {
   const beam = rotor([0,7.65,0], 'z', .68, [
     box(7.45,.72,1.05,PAL.gunmetal,[0,0,0]),
     box(6.9,.13,1.12,PAL.dark,[0,.39,0]),
+    box(6.85,.14,.12,PAL.silver,[0,.43,-.58]),
+    box(6.85,.14,.12,PAL.silver,[0,.43,.58]),
+    rod([-2.3,-.34,-.62],[2.15,-.34,-.62],.08,PAL.silver),
+    rod([-2.3,-.34,.62],[2.15,-.34,.62],.08,PAL.silver),
     box(1.12,2.05,1.3,PAL.orange,[-3.55,-.62,0]),
+    box(.18,1.72,1.42,PAL.silver,[-3.02,-.74,0]),
     box(.76,1.12,1.02,PAL.silver,[-3.55,-1.97,0]),
     rod([-3.55,-2.0,0],[-3.55,-4.05,0],.11,PAL.silver),
     rod([2.45,-.15,.68],[2.45,-5.05,.68],.12,PAL.silver),
@@ -150,6 +155,7 @@ function well() {
   ], { glow:true, pendulum:.14, phase:.3 });
   const crank = rotor([2.65,2.8,0], 'z', -1.15, [
     paint(new THREE.CylinderGeometry(.88,.88,.25,20),PAL.dark).rotateX(HALF_PI),
+    paint(new THREE.TorusGeometry(.78,.08,8,20),PAL.silver),
     box(1.42,.62,.38,PAL.orange,[0,.6,0]),
     box(1.42,.62,.38,PAL.orange,[0,-.6,0]),
     box(.22,1.75,.42,PAL.silver,[0,0,0]),
