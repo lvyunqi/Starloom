@@ -19,7 +19,7 @@ describe('rated throughput at the game tick rate',()=>{
       for(let i=12;i<=18;i++)s.tiles[i+',10']={type:'belt',x:i,y:10,tier,dir:1,items:[]};
       const target=s.tiles['20,10']={type:'storage' as const,x:20,y:10,pulse:0,slots:{iron_ore:0},capacity:24};
       const machine=s.tiles['10,15']=newMachine('smelter',10,15,'smelt_iron');
-      s.tiles['10,18']={type:'wind',x:10,y:18};
+      s.tiles['10,17']={type:'wind',x:10,y:17};
       const tower=s.tiles['11,15']=newTower('tower',11,15);
       configure(tower,0,'iron_ingot',3000);
       expect(installSorter(s,'10,15','11,15').ok).toBe(true);

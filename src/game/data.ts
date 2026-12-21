@@ -16,6 +16,7 @@ export const BELT_GAP = 0.28;        // min spacing between items on one tile
 export const MACHINE_IN_CAP = 24;
 export const MACHINE_OUT_CAP = 16;
 export const EJECTOR_CAP = 40;
+export const WIND_FIELD_DIAMETER = 5; // surface grid cells
 export const SAVE_KEY = 'starloom.save.v1';
 
 const batches=Object.entries(processes) as [Product,typeof processes[Product]][];
@@ -103,7 +104,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   },
   wind: {
     name: '风力涡轮机', short: '风机', cost: { iron_ingot: 12, gear: 4, coil: 2 }, power: -300, category: 'power',
-    desc: '供电直径 6 格 · 额定 300 kW',
+    desc: `供电直径 ${WIND_FIELD_DIAMETER} 格 · 额定 300 kW`,
     hint: '实际输出 = 额定功率 × 行星风力',
   },
   solar: {

@@ -1,4 +1,4 @@
-import {BUILDINGS,ITEMS,MACHINE_OUT_CAP,MAP_W,MAP_H} from './data';
+import {BUILDINGS,ITEMS,MACHINE_OUT_CAP,MAP_W,MAP_H,WIND_FIELD_DIAMETER} from './data';
 import {capacityMJ,machinePower,sorterPower,STEP} from './rates';
 import {flightProfile} from './expedition';
 import {isTower,specs} from './freight';
@@ -24,7 +24,11 @@ export const gridNode=(t:Site & {recipe?:string|null})=>isPole(t.type)||BUILDING
 // smaller field used for supplying nearby buildings.
 export const reach=(type:BuildingId)=>type==='pylon'?30:type==='spaceRelay'||type==='pole'?15:5;
 // The one-cell fringe on large generators begins at the outermost occupied cell.
-export const field=(type:BuildingId)=>type==='spaceRelay'?15:type==='wind'||isPole(type)?3:radius(type)+1;
+export function field(type:BuildingId){
+  if(type==='wind')return WIND_FIELD_DIAMETER/2;
+  if(type==='spaceRelay')return 15;
+  return isPole(type)?3:radius(type)+1;
+}
 export function distance(s:GameState,a:Point,b:Point){
   const rings=s.geology?.rings;
   return Math.hypot(offset(a.x,b.x)/Math.max(pitch(Math.round(a.y),rings),pitch(Math.round(b.y),rings)),a.y-b.y);
