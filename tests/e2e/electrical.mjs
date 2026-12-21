@@ -18,6 +18,7 @@ const aim=async(x,y,h=6)=>{
 try {
   await p.goto('http://127.0.0.1:4198/');
   await tap('start-new');
+  await p.locator('#start-seed').fill('20261221');
   await tap('start-new-confirm');
   await tap('close-panel');
   await p.evaluate(()=>{
@@ -41,6 +42,7 @@ try {
   await p.waitForTimeout(350);
   await shot('inspector');
   assert.match(await p.locator('.circuit').innerText(),/2 节点/);
+  assert.match(await p.locator('.power-range').innerText(),/供电直径 5 格/);
   assert.equal(await p.locator('[data-dyn=power-status]').innerText(),'供电正常');
   const hud=await p.locator('.power-hud').boundingBox();
   const fly=await p.locator('#actions .act:visible').first().boundingBox();
@@ -103,7 +105,8 @@ try {
   await tap('close-inspector');
   await p.evaluate(()=>{
     const g=window.__starloom,s=g.state;
-    const machine=x=>({...s.tiles['27,70'],x});
+    // An idle smelter also lights red. Keep both fed to isolate loss of power.
+    const machine=x=>({...s.tiles['27,70'],x,inbuf:{iron_ore:24},outbuf:{}});
     s.tiles={'17,70':machine(17),'25,70':machine(25),
       '12,70':{type:'pole',x:12,y:70},'28,70':{type:'wind',x:28,y:70}};
     s.stats.placed+=4;

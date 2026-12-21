@@ -70,6 +70,7 @@ describe('matrix production and stacked research stations',()=>{
     buildFloor(s,root);
     root.inbuf.coil=24;
     s.tiles['20,56']=belt(20,56);
+    s.tiles['19,56']={type:'pole',x:19,y:56};
     expect(installSorter(s,'20,56','20,60',0,0,undefined,{side:0,slot:0})).toEqual({ok:true});
     s.sorters![0].cargo={id:'coil',progress:.9};
     for(let i=0;i<10;i++)tick(s,.05);

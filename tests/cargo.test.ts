@@ -47,7 +47,7 @@ it('joins the output of a crate at the grid edge when merging from the side',()=
 
 it('holds a parcel over a blocked destination and returns it on a recipe change',()=>{
   const s=newGame();
-  s.tiles['6,43']={type:'wind',x:6,y:43};
+  s.tiles['6,42']={type:'wind',x:6,y:42};
   const t=s.tiles['6,40']=newMachine('smelter',6,40,'smelt_iron');
   s.tiles['7,40']={type:'belt',x:7,y:40,dir:3,items:[{id:'iron_ore',p:.9}]};
   expect(installSorter(s,'7,40','6,40').ok).toBe(true);
@@ -65,7 +65,7 @@ it('holds a parcel over a blocked destination and returns it on a recipe change'
 
 it('saves a single load in flight and refunds it once when detached',()=>{
   const s=newGame();s.kits={sorter:1};
-  s.tiles['6,43']={type:'wind',x:6,y:43};
+  s.tiles['6,42']={type:'wind',x:6,y:42};
   const t=s.tiles['6,40']=newMachine('smelter',6,40,'smelt_iron');
   t.outbuf.iron_ingot=2;
   s.tiles['7,40']={type:'belt',x:7,y:40,dir:1,items:[]};

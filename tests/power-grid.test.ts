@@ -23,11 +23,11 @@ it('meters only local spare power into a moving mech after production',()=>{
   s.tiles['18,70']=newMachine('smelter',18,70);
   expect(powerReport(s,1).mechKW).toBe(0);
   expect(s.charge).toBeCloseTo(60.03);
-  setMechPosition(s,50,73.01,0);
+  setMechPosition(s,50,72.51,0);
   expect(powerReport(s,1).mechKW).toBe(0);
-  setMechPosition(s,50,73,5.01);
+  setMechPosition(s,50,72.5,5.01);
   expect(powerReport(s,1).mechKW).toBe(0);
-  setMechPosition(s,50,73,0);
+  setMechPosition(s,50,72.5,0);
   expect(powerReport(s,1).mechKW).toBe(210);
   expect(s.charge).toBeCloseTo(60.24);
 });
@@ -65,10 +65,20 @@ it('keeps demand local even when global generation exceeds total demand',()=>{
   expect(grid.total.eff).toBe(.5);
   expect(powerHeaderState(grid)).toBe('warn');
   expect(grid.byTile.get(dark)).toBe(grid.offline);
-  expect(fieldAt(s,{x:14,y:70},grid.nodes)).toBe(s.tiles['11,70']);
+  expect(fieldAt(s,{x:13.5,y:70},grid.nodes)).toBe(s.tiles['11,70']);
   advance(s,.25);
   expect(powered.progress).toBeGreaterThan(0);
   expect(dark.progress).toBe(0);
+});
+
+it('includes a cell touching the wind field but excludes the next diagonal cell',()=>{
+  const s=newGame();
+  const wind=s.tiles['10,70']={type:'wind' as const,x:10,y:70};
+  const touching=s.tiles['13,70']=newMachine('miner',13,70);
+  const outside=s.tiles['13,71']=newMachine('miner',13,71);
+  const grid=powerReport(s);
+  expect(grid.byTile.get(touching)).toBe(grid.byTile.get(wind));
+  expect(grid.byTile.get(outside)).toBe(grid.offline);
 });
 
 it('powers a large building when only part of its footprint enters a field',()=>{
@@ -102,7 +112,9 @@ it('connects across the seam at five cells, without merging overlapping fields',
   expect(powerReport(s).regions).toHaveLength(1);
   n.x--;
   expect(powerReport(s).regions).toHaveLength(1);
-  for(const type of ['wind','pole','pylon'] as const)expect(field(type)).toBe(3);
+  expect(field('wind')).toBe(2.5);
+  expect(reach('wind')).toBe(5);
+  for(const type of ['pole','pylon'] as const)expect(field(type)).toBe(3);
   expect(field('spaceRelay')).toBe(15);
   expect(reach('pole')).toBe(15);
   expect(reach('pylon')).toBe(reach('pole')*2);
@@ -151,9 +163,14 @@ it('stops both sorter pickup and suspended cargo when its circuit drops',()=>{
   expect(t.outbuf.iron_ingot).toBe(2);
   s.tiles['10,40']={type:'wind',x:10,y:40};
   advance(s,.25);
+  expect(t.outbuf.iron_ingot).toBe(2);
+  expect(powerReport(s).bySorter.get(s.sorters![0])?.eff).toBe(0);
+  delete s.tiles['10,40'];
+  s.tiles['9,40']={type:'wind',x:9,y:40};
+  advance(s,.25);
   const arm=s.sorters![0],progress=arm.cargo?.progress;
   expect(progress).toBeGreaterThan(0);
-  delete s.tiles['10,40'];
+  delete s.tiles['9,40'];
   advance(s,.5);
   expect(arm.cargo?.progress).toBe(progress);
 });

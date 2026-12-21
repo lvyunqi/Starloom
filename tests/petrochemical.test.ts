@@ -69,6 +69,7 @@ describe('oil to red science',()=>{
     const s=newGame();
     s.galaxy!.systems[0].planets[0].windPercent=200;
     for(let i=9;i<13;i++)s.tiles[i+',8']={type:'wind',x:i,y:8};
+    s.tiles['7,11']={type:'pole',x:7,y:11};
     const refine=s.tiles['10,10']=newMachine('refinery',10,10,'naphtha');
     const crack=s.tiles['11,10']=newMachine('refinery',11,10,'cracking');
     const second=s.tiles['13,10']=newMachine('lab',13,10,'red_matrix');

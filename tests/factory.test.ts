@@ -30,7 +30,7 @@ it('distinguishes production, consumption and tower receipts, then expires inact
   const tower=s.tiles['24,18']=newTower('tower',24,18);
   configure(tower,0,'iron_ingot',3000);
   const t = s.tiles['23,18'] = newMachine('smelter', 23, 18, 'smelt_iron');
-  s.tiles['23,15'] = { type: 'wind', x: 23, y: 15 };
+  s.tiles['23,16'] = { type: 'wind', x: 23, y: 16 };
   expect(installSorter(s,'23,18','24,18').ok).toBe(true);
   t.inbuf.iron_ore = 1;
   advance(s, 3);
@@ -55,6 +55,7 @@ it('advances on the matching receipt, not starting inventory or arbitrary delive
   const t = place(s, 'assembler', 24, 17, { recipe: 'circuit' }).tile;
   if (t?.type !== 'assembler') throw new Error('Assembler placement failed');
   expect(place(s,'wind',24,14).ok).toBe(true);
+  s.tiles['27,17'] = { type: 'pole', x: 27, y: 17 };
   const tower=s.tiles['24,18']=newTower('tower',24,18);
   configure(tower,0,'circuit',3000);
   expect(installSorter(s,'24,17','24,18').ok).toBe(true);
